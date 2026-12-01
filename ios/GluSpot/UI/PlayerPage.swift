@@ -61,6 +61,8 @@ struct PlayerPage: View {
             try? await Task.sleep(for: .seconds(5))
             if !Task.isCancelled, drag == nil { controls = false }
         }
+        // The root's notices are behind this cover.
+        .overlay(alignment: .top) { Notice() }
         .statusBarHidden(!controls && lyricMode)
         .sheet(isPresented: $queueOpen) { QueueSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { dismiss() } }

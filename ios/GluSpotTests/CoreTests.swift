@@ -103,4 +103,22 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(SeaClimax.normal("Hold me (hold me)"), "holdme")
         XCTAssertEqual(SeaClimax.lyricLines([.init(ms: 0, text: "作词：某人"), .init(ms: 1, text: "real words here")]).count, 1)
     }
+
+    /// Android's Palette leaves out near-black, near-white and skin-like colours before counting.
+    func testPaletteFilter() {
+        let parts: [(rgb: [UInt8], n: Int)] = [([0, 0, 0], 40), ([255, 255, 255], 30), ([200, 152, 112], 20), ([16, 64, 200], 10)]
+        var px: [UInt8] = []
+        for p in parts { for _ in 0..<p.n { px += p.rgb + [255] } }
+        let pool = CoverPalette.swatches(px)
+        XCTAssertEqual(pool, [SeaColors.Swatch(color: Rgb(r: 16.0 / 255, g: 64.0 / 255, b: 200.0 / 255), share: 1)])
+    }
+
+    /// Past sixteen colours boxes are split, and every counted pixel stays in one of them.
+    func testPaletteQuantizes() {
+        var px: [UInt8] = []
+        for i in 0..<32 { for j in 0..<32 { px += [64, UInt8(i * 8), UInt8(j * 8), 255] } }
+        let pool = CoverPalette.swatches(px)
+        XCTAssertTrue(pool.count > 8 && pool.count <= 16)
+        XCTAssertEqual(pool.reduce(0) { $0 + $1.share }, 1, accuracy: 1e-9)
+    }
 }

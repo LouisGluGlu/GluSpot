@@ -57,7 +57,8 @@ final class AppModel {
     func loggedIn() async {
         account = try? await api.account()
         loginOpen = false
-        await refresh()
+        // Closing the sheet cancels the sign-in task this runs in, so the library loads in its own.
+        Task { await refresh() }
     }
 
     func logout() async {

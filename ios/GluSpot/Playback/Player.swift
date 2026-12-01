@@ -22,7 +22,7 @@ final class Player {
         didSet { UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeat") }
     }
     var quality = UserDefaults.standard.string(forKey: "quality") ?? "exhigh" {
-        didSet { UserDefaults.standard.set(quality, forKey: "quality"); prefetched = nil }
+        didSet { UserDefaults.standard.set(quality, forKey: "quality"); dropPrefetched() }
     }
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
@@ -55,7 +55,8 @@ final class Player {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.playing = self.av.timeControlStatus != .paused
-                self.loading = self.av.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                // With no item yet the address is still being asked for.
+                self.loading = self.wantsPlay && (self.av.currentItem == nil || self.av.timeControlStatus == .waitingToPlayAtSpecifiedRate)
                 self.publish()
             }
         }
@@ -97,7 +98,14 @@ final class Player {
     }
 
     func playNext(_ song: Song) {
-        if queue.isEmpty { play([song], at: 0) } else { queue.insert(song, at: index + 1); prefetched = nil }
+        if queue.isEmpty { play([song], at: 0) } else { queue.insert(song, at: index + 1); dropPrefetched() }
+    }
+
+    /// What comes next changed: an address already asked for, or on its way, no longer fits.
+    private func dropPrefetched() {
+        prefetchTask?.cancel()
+        prefetchTask = nil
+        prefetched = nil
     }
 
     func jump(to i: Int) { if queue.indices.contains(i) { index = i; failures = 0; load(autoplay: true) } }
@@ -113,7 +121,7 @@ final class Player {
         av.play()
     }
 
-    func pause() { wantsPlay = false; av.pause() }
+    func pause() { wantsPlay = false; resumeAfterInterruption = false; av.pause() }
 
     func step(_ by: Int) {
         guard !queue.isEmpty else { return }
@@ -219,10 +227,12 @@ final class Player {
         detailTask = Task { [weak self, api] in
             async let words = LyricService(api: api).load(song)
             async let chorus = api.chorusStartMs(song.id)
-            async let cover = Player.image(song.artworkUrl)
-            let image = await cover
+            async let cover = Player.image(song.artworkUrl, 600)
+            // The size Android picks colours from; another size gives other colours.
+            async let small = Player.image(song.artworkUrl, 200)
+            let image = await cover, sample = await small
             guard !Task.isCancelled, let self else { return }
-            let pool = image.map { CoverPalette.pool($0) } ?? []
+            let pool = (sample ?? image).map { CoverPalette.pool($0) } ?? []
             let dark = SeaColors.pick(pool), light = SeaColors.pickLight(pool)
             self.artwork = image
             // Without a cover the page stays the plain theme surface.
@@ -237,8 +247,8 @@ final class Player {
         }
     }
 
-    nonisolated private static func image(_ url: String) async -> UIImage? {
-        guard let u = Art.sized(url, 600), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
+    nonisolated private static func image(_ url: String, _ px: Int) async -> UIImage? {
+        guard let u = Art.sized(url, px), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
         return UIImage(data: d)
     }
 
@@ -266,10 +276,13 @@ final class Player {
     private func interrupted(type: UInt?, options: UInt) {
         guard let type, let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
         if kind == .began {
-            resumeAfterInterruption = wantsPlay
+            // A second interruption before the first ends must not forget that music was playing.
+            let again = resumeAfterInterruption || wantsPlay
             pause()
-        } else if resumeAfterInterruption, AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
-            resume()
+            resumeAfterInterruption = again
+        } else if resumeAfterInterruption {
+            resumeAfterInterruption = false
+            if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { resume() }
         }
     }
 

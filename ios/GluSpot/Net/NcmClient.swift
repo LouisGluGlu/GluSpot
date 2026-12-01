@@ -131,6 +131,7 @@ actor NcmClient {
         r.httpBody = Data(form.map { Self.enc($0.key) + "=" + Self.enc($0.value) }.joined(separator: "&").utf8)
         let answer: (Data, URLResponse)
         do { answer = try await session.data(for: r) } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw NcmError(code: "network", message: "网络连接失败")
         }
         guard let json = JsonText.object(answer.0) else {

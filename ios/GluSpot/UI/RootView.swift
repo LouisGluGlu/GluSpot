@@ -25,7 +25,7 @@ struct RootView: View {
 }
 
 /// Short messages from the app or the player, gone after three seconds.
-private struct Notice: View {
+struct Notice: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     private var text: String? { model.error ?? player.message }
