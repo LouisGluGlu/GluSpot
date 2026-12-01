@@ -1,6 +1,6 @@
 import Foundation
 
-struct Song: Identifiable, Hashable, Sendable {
+struct Song: Identifiable, Hashable, Sendable, Codable {
     var id: String
     var title: String
     var artist: String
@@ -11,7 +11,7 @@ struct Song: Identifiable, Hashable, Sendable {
     var playable: Bool?
 }
 
-struct Playlist: Identifiable, Hashable, Sendable {
+struct Playlist: Identifiable, Hashable, Sendable, Codable {
     var id: String
     var title: String
     var artworkUrl: String

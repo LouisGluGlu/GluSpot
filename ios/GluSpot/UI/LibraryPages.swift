@@ -1,42 +1,5 @@
 import SwiftUI
 
-struct HomePage: View {
-    @Environment(AppModel.self) private var model
-    private let columns = [GridItem(.adaptive(minimum: 105), spacing: 12, alignment: .top)]
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 18) {
-                if !model.daily.isEmpty {
-                    NavigationLink { SongListPage(title: "每日推荐", songs: model.daily) } label: {
-                        HStack(spacing: 14) {
-                            Cover(url: model.daily[0].artworkUrl, px: 200, radius: 12).frame(width: 72, height: 72)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("每日推荐").font(.headline)
-                                Text("\(model.daily.count) 首，每天更新").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                        }
-                        .padding(12)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 20, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-                if model.ready, model.account == nil {
-                    Button("登录网易云音乐") { model.loginOpen = true }.buttonStyle(.glassProminent).controlSize(.large)
-                }
-                Text("推荐歌单").font(.title3.bold())
-                LazyVGrid(columns: columns, spacing: 16) { ForEach(model.recommended) { PlaylistTile(playlist: $0) } }
-            }
-            .padding(.horizontal, 16)
-        }
-        .barsPage()
-        .navigationTitle("推荐")
-        .refreshable { await model.refresh() }
-    }
-}
-
 struct PlaylistTile: View {
     let playlist: Playlist
 
@@ -105,6 +68,11 @@ struct PlaylistPage: View {
         .navigationTitle(playlist.title)
         .navigationBarTitleDisplayMode(.inline)
         .task { if songs == nil { await load() } }
+        .toolbar {
+            if model.account != nil {
+                Button(model.pinned(playlist.id) ? "取消置顶" : "置顶到首页", systemImage: model.pinned(playlist.id) ? "pin.slash" : "pin") { Haptics.confirm(); model.togglePin(playlist) }
+            }
+        }
     }
 
     private func load() async {
@@ -212,53 +180,6 @@ struct SearchPage: View {
                 model.report(error)
             }
             busy = false
-        }
-    }
-}
-
-struct MePage: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Player.self) private var player
-    @State private var confirmLogout = false
-    @State private var fontOpen = false
-
-    var body: some View {
-        @Bindable var model = model
-        @Bindable var player = player
-        Form {
-            Section {
-                if let a = model.account {
-                    HStack(spacing: 14) {
-                        Cover(url: a.avatarUrl, px: 150, radius: 28).frame(width: 56, height: 56)
-                        Text(a.nickname).font(.headline)
-                    }
-                    Button("退出登录", role: .destructive) { confirmLogout = true }
-                } else {
-                    Button("登录网易云音乐") { model.loginOpen = true }
-                }
-            }
-            Section("播放") {
-                Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
-                Toggle("显示译文", isOn: $model.showTranslation)
-            }
-            Section("外观") {
-                Picker("主题", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
-                Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-                })) { Text("纯色").tag(true); Text("灵动").tag(false) }
-                if model.background.solidFamily {
-                    Toggle("随副歌变色", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
-                }
-                Toggle("播放条显示歌词", isOn: $model.barLyrics)
-                Button("歌词字体") { fontOpen = true }.foregroundStyle(.primary)
-                Picker("震动", selection: $model.haptics) { Text("无").tag(0); Text("轻度").tag(1); Text("重度").tag(2) }
-            }
-        }
-        .barsPage()
-        .navigationTitle("我的")
-        .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
-        .confirmationDialog("退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
-            Button("退出登录", role: .destructive) { Task { await model.logout() } }
         }
     }
 }

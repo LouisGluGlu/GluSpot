@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor @Observable
 final class Bars {
     private(set) var fold: CGFloat = 0
+    /// A page is being edited: the bars make way.
+    var away = false
     @ObservationIgnored private var travelled: CGFloat = 0
     @ObservationIgnored private var leading = false
     @ObservationIgnored private var heading = 0

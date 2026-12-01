@@ -190,4 +190,87 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(Reading.asideLive(timed, nil, 900 + Reading.dissolveMs))
         XCTAssertTrue(!Reading.asideLive(timed, nil, 900 + Reading.dissolveMs + 500))
     }
+
+    func testBlocksPack() {
+        // Two halves side by side, then a full row under them, then one that fits nowhere higher.
+        let p = BlockPacking.place([.init(w: 2, height: 200), .init(w: 2, height: 100), .init(w: 2, height: 80), .init(w: 4, height: 50)], cols: 4, gap: 10)
+        XCTAssertEqual(p.spots.map(\.col), [0, 2, 2, 0])
+        XCTAssertEqual(p.spots.map(\.top), [0, 0, 110, 210])
+        XCTAssertEqual(p.height, 260)
+        // A pulled block stays in its column.
+        XCTAssertEqual(BlockPacking.place([.init(w: 1, height: 10, column: 3)], cols: 4, gap: 0).spots[0].col, 3)
+    }
+
+    func testPulledCornerCommits() {
+        XCTAssertEqual([2.2, 2.31, 3.4].map { BlockPacking.next(2, $0) }, [2, 3, 4])
+        XCTAssertEqual([1.3, 1.2].map { BlockPacking.next(2, $0) }, [2, 1])
+        let s = BlockPacking.nearest(1, 3, cols: 4, current: (w: 1, h: 2))
+        // Android's cost: 1x2 (one short, and the size it has) is 11, 2x3 is 10.
+        XCTAssertEqual([s.w, s.h], [2, 3])
+    }
+
+    func testStackPose() {
+        XCTAssertEqual(StackPose(0), StackPose(-0.0))
+        XCTAssertEqual(StackPose(1).x, 0.56, accuracy: 1e-9)
+        XCTAssertEqual(StackPose(-2).turn, 52, accuracy: 1e-9)
+        XCTAssertTrue(StackPose(3).x - StackPose(2).x < StackPose(2).x - StackPose(1).x)
+    }
+
+    // MARK: FLAC
+
+    /// A fixed-blocksize frame header (4096 samples, rate and depth from STREAMINFO) with its checksum.
+    private func flacFrame(_ number: Int) -> [UInt8] {
+        var b: [UInt8] = [0xFF, 0xF8, 0xC0, 0x10]
+        if number < 0x80 { b.append(UInt8(number)) } else { b += [0xC0 | UInt8(number >> 6), 0x80 | UInt8(number & 63)] }
+        var c: UInt8 = 0
+        for x in b { c ^= x; for _ in 0..<8 { c = c & 128 != 0 ? (c << 1) ^ 7 : c << 1 } }
+        return b + [c]
+    }
+
+    /// 1000 frames of uneven size at 44100 Hz, with bytes inside that look like frames but are not.
+    private func flacFile() -> Data {
+        var info: [UInt8] = [0x10, 0, 0x10, 0] + [UInt8](repeating: 0, count: 6) + [0x0A, 0xC4, 0x42, 0xF0]
+        let samples = 1000 * 4096
+        info += (0..<4).map { UInt8(samples >> (24 - 8 * $0) & 255) } + [UInt8](repeating: 7, count: 16)
+        var out = Array("fLaC".utf8) + [0, 0, 0, 34] + info + [0x84, 0, 0, 4, 1, 2, 3, 4]
+        for i in 0..<1000 {
+            out += flacFrame(i)
+            out += [UInt8](repeating: 0x55, count: 300 + (i * 37) % 900) + [0xFF, 0xF8, 0xC0, 0x10, 0x05, 0x00]
+        }
+        return Data(out)
+    }
+
+    func testFlacInfoAndPrefix() throws {
+        let file = flacFile()
+        let i = try XCTUnwrap(Flac.info(file.prefix(4096), length: file.count))
+        XCTAssertEqual([i.rate, i.block, i.samples, i.audioStart], [44100, 4096, 4_096_000, 50])
+        let p = Flac.prefix(i, from: .init(offset: 50, sample: 4096 * 250))
+        let again = try XCTUnwrap(Flac.info(p + Data(count: 64), length: 1000))
+        XCTAssertEqual(again.samples, 4096 * 750)
+        XCTAssertNil(Flac.info(Data("ID3 not a flac, but long enough to look at anyway".utf8), length: 1000))
+    }
+
+    func testFlacLocatesTheFrame() async throws {
+        let file = flacFile()
+        let i = try XCTUnwrap(Flac.info(file.prefix(4096), length: file.count))
+        for target in [0, 4095, 4096, 1_000_000, 2_222_222, 4_095_999] {
+            var read = 0
+            let f = try await Flac.locate(target, i, window: 8192) { at, n in read += 1; return file.subdata(in: at..<(at + n)) }
+            XCTAssertEqual(f?.sample, target / 4096 * 4096)
+            XCTAssertTrue(read <= 8)
+        }
+    }
+
+    @MainActor func testPlayHistory() {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let defaults = UserDefaults(suiteName: "test-" + UUID().uuidString)!
+        let h = PlayHistory(file: file, defaults: defaults)
+        func song(_ id: String) -> Song { Song(id: id, title: id, artist: "", album: "", artworkUrl: "", durationMs: 0, playable: nil) }
+        for id in ["1", "2", "1"] { h.record(song(id)) }
+        XCTAssertEqual(h.entries.map(\.song.id), ["1", "2"])
+        XCTAssertEqual(h.entries.map(\.count), [2, 1])
+        for _ in 0..<8 { h.heard(250, "123") }
+        XCTAssertEqual(h.listenMs, ["netease": 2000])
+        XCTAssertEqual(["qq:x", "12", "gs-1"].map { PlayHistory.platform($0) }, ["qq", "netease", "other"])
+    }
 }

@@ -69,7 +69,38 @@ struct NeteaseApi: Sendable {
             .obj("data").list("dailySongs").map { Self.song($0) }
     }
 
+    /// The signed-in user's daily playlists, topped up with the general picks when there are few.
     func recommendedPlaylists() async throws -> [Playlist] {
+        let body = try? ok(await client.request("/api/v1/discovery/recommend/resource", [:], .weapi))
+        var out = (body?.list("recommend") ?? []).map {
+            Playlist(id: $0.str("id"), title: $0.str("name"), artworkUrl: Art.https($0.str("picUrl")),
+                     trackCount: $0.int("trackcount", $0.int("trackCount")), owned: false)
+        }
+        if out.count >= 30 { return Array(out.prefix(30)) }
+        if out.isEmpty { return try await personalizedPlaylists() }
+        for p in (try? await personalizedPlaylists()) ?? [] where !out.contains(where: { $0.id == p.id }) { out.append(p) }
+        return Array(out.prefix(30))
+    }
+
+    func hotPlaylists(offset: Int) async throws -> [Playlist] {
+        let body = try ok(await client.request("/api/playlist/list", ["cat": "全部", "order": "hot", "limit": 30, "offset": offset, "total": true], .weapi))
+        return body.list("playlists").map {
+            Playlist(id: $0.str("id"), title: $0.str("name"), artworkUrl: Art.https($0.str("coverImgUrl")), trackCount: $0.int("trackCount"), owned: false)
+        }
+    }
+
+    /// 私人漫游 in one of NetEase's styles; a style the service does not answer falls back to the default.
+    func personalFm(_ mode: RoamMode) async throws -> [Song] {
+        if mode.mode != "DEFAULT" {
+            var data: Json = ["mode": mode.mode, "limit": 3]
+            if !mode.sub.isEmpty { data["subMode"] = mode.sub }
+            let songs = (try? ok(await client.request("/api/v1/radio/get", data, .weapi)))?.list("data").map { Self.song($0) } ?? []
+            if !songs.isEmpty { return songs }
+        }
+        return try ok(await client.request("/api/v1/radio/get", [:], .weapi)).list("data").map { Self.song($0) }
+    }
+
+    func personalizedPlaylists() async throws -> [Playlist] {
         let body = try ok(await client.request("/api/personalized/playlist", ["limit": 30, "total": true, "n": 1000], .weapi))
         return body.list("result").map {
             Playlist(id: $0.str("id"), title: $0.str("name"), artworkUrl: Art.https($0.str("picUrl")),

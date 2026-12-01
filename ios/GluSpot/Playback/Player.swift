@@ -20,6 +20,11 @@ final class Player {
     private(set) var tint: Rgb?
     /// Which way the last skip went (1 next, -1 previous): song-change motion follows it.
     private(set) var direction = 1
+    private var roam: (() async -> [Song])?
+    @ObservationIgnored private var roamTask: Task<Void, Never>?
+    let history = PlayHistory()
+    @ObservationIgnored private var heardMs = 0
+    @ObservationIgnored private var counted = false
     /// Coarse position for the slider; animations read livePositionMs.
     private(set) var positionMs = 0
     var message: String?
@@ -32,14 +37,14 @@ final class Player {
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
     var durationMs: Int {
-        let d = av.currentItem?.duration.seconds ?? .nan
-        return d.isFinite && d > 0 ? Int(d * 1000) : current?.durationMs ?? 0
+        // Never asked of the item here: that can wait for the network, on the main thread.
+        itemDurationMs > 0 ? itemDurationMs : current?.durationMs ?? 0
     }
     var livePositionMs: Int {
         // Until a seek lands the clock may still be at the old place: the new one counts from the tap.
         if let t = seekTarget { return t }
         let t = av.currentTime().seconds
-        return t.isFinite ? max(0, Int(t * 1000)) : 0
+        return base + (t.isFinite ? max(0, Int(t * 1000)) : 0)
     }
 
     @ObservationIgnored private let api: NeteaseApi
@@ -56,6 +61,12 @@ final class Player {
     @ObservationIgnored private var wantsPlay = false
     @ObservationIgnored private var seekTarget: Int?
     @ObservationIgnored private var seeking = false
+    /// Where the item playing starts in the song (a FLAC sought in starts at the frame sought).
+    @ObservationIgnored private var base = 0
+    @ObservationIgnored private var itemDurationMs = 0
+    @ObservationIgnored private var flac: FlacSource?
+    @ObservationIgnored private var flacTask: Task<FlacSource?, Never>?
+    @ObservationIgnored private var durationWatch: NSKeyValueObservation?
     /// Counts seeks, for views that show the position while nothing plays.
     private(set) var seeks = 0
 
@@ -105,6 +116,7 @@ final class Player {
         queue = songs
         index = i
         failures = 0
+        roam = nil
         load(autoplay: true)
     }
 
@@ -117,6 +129,24 @@ final class Player {
         prefetchTask?.cancel()
         prefetchTask = nil
         prefetched = nil
+    }
+
+    /// 私人漫游: more songs are asked for as the queue runs out.
+    func playRoam(_ songs: [Song], more: @escaping () async -> [Song]) {
+        play(songs, at: 0)
+        roam = more
+    }
+
+    var roaming: Bool { roam != nil }
+
+    private func feedRoam() {
+        guard let more = roam, index >= queue.count - 2, roamTask == nil else { return }
+        roamTask = Task { [weak self] in
+            let songs = await more()
+            guard let self else { return }
+            self.roamTask = nil
+            if self.roam != nil { self.queue += songs.filter { s in !self.queue.contains { $0.id == s.id } } }
+        }
     }
 
     func jump(to i: Int) { if queue.indices.contains(i) { index = i; failures = 0; load(autoplay: true) } }
@@ -164,14 +194,29 @@ final class Player {
     private func land() {
         guard let ms = seekTarget, let item = av.currentItem else { seekTarget = nil; seeking = false; return }
         seeking = true
-        item.seek(to: CMTime(value: CMTimeValue(ms), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.av.currentItem === item else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            // A FLAC is started again at the very frame; anything else the player seeks well by itself.
+            let source = await self.flacTask?.value
+            guard self.av.currentItem === item else { return }
+            if self.seekTarget != ms { self.land(); return }
+            if let made = await source?.item(at: ms) {
+                guard self.av.currentItem === item else { return }
                 if self.seekTarget != ms { self.land(); return }
-                self.seekTarget = nil
-                self.seeking = false
-                self.publish()
+                self.flac = source
+                self.base = made.startMs
+                self.attach(made.item)
+                await made.item.seek(to: CMTime(value: CMTimeValue(max(0, ms - made.startMs)), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+                guard self.av.currentItem === made.item else { return }
+                if self.wantsPlay { self.av.play() }
+            } else {
+                await item.seek(to: CMTime(value: CMTimeValue(max(0, ms - self.base)), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero)
+                guard self.av.currentItem === item else { return }
             }
+            if self.seekTarget != ms { self.land(); return }
+            self.seekTarget = nil
+            self.seeking = false
+            self.publish()
         }
     }
 
@@ -180,6 +225,7 @@ final class Player {
         detailTask?.cancel()
         prefetchTask?.cancel()
         wantsPlay = false
+        roam = nil
         av.replaceCurrentItem(with: nil)
         queue = []
         index = 0
@@ -208,7 +254,8 @@ final class Player {
         seeking = false
         av.replaceCurrentItem(with: nil)
         publish()
-        if start == 0 { loadDetails(song) }
+        if start == 0 { loadDetails(song); heardMs = 0; counted = false }
+        feedRoam()
         // Between songs in the background there is no audio to keep the app running.
         let hold = BackgroundHold()
         loadTask = Task { [weak self, api, quality] in
@@ -229,8 +276,22 @@ final class Player {
 
     private func start(_ s: AudioStream, at ms: Int) {
         stream = s
-        // Without precise timing a seek in a FLAC lands up to two seconds from where the player says it is.
-        let item = AVPlayerItem(asset: AVURLAsset(url: s.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
+        base = 0
+        itemDurationMs = 0
+        flac = nil
+        flacTask = s.type.lowercased() == "flac" ? Task { await FlacSource.open(s.url) } : nil
+        let item = AVPlayerItem(url: s.url)
+        attach(item)
+        durationWatch = item.observe(\.duration) { [weak self] item, _ in
+            let d = item.duration.seconds
+            Task { @MainActor [weak self] in if d.isFinite, d > 0, item === self?.av.currentItem { self?.itemDurationMs = Int(d * 1000) } }
+        }
+        if ms > 1 { seek(ms) }
+        if wantsPlay { activate(); av.play() } else { loading = false }
+        if s.trial { message = "只有试听片段" }
+    }
+
+    private func attach(_ item: AVPlayerItem) {
         statusWatch = item.observe(\.status) { [weak self] item, _ in
             Task { @MainActor [weak self] in
                 guard let self, item === self.av.currentItem else { return }
@@ -243,9 +304,6 @@ final class Player {
             }
         }
         av.replaceCurrentItem(with: item)
-        if ms > 1 { seek(ms) }
-        if wantsPlay { activate(); av.play() } else { loading = false }
-        if s.trial { message = "只有试听片段" }
     }
 
     private func failed(_ song: Song, _ why: String) {
@@ -269,9 +327,14 @@ final class Player {
             async let small = Player.image(song.artworkUrl, 200)
             let image = await cover, sample = await small
             guard !Task.isCancelled, let self else { return }
-            let pool = (sample ?? image).map { CoverPalette.pool($0) } ?? []
+            // Counting colours would hold the page up for a moment, so it is done elsewhere.
+            let (pool, tint) = await Task.detached { () -> ([SeaColors.Swatch], Rgb?) in
+                let cover = sample ?? image
+                return (cover.map { CoverPalette.pool($0) } ?? [], Tint.album(cover.map { CoverPalette.pool($0, 12) } ?? []))
+            }.value
+            guard !Task.isCancelled else { return }
             self.pool = pool
-            self.tint = Tint.album((sample ?? image).map { CoverPalette.pool($0, 12) } ?? [])
+            self.tint = tint
             let dark = SeaColors.pick(pool), light = SeaColors.pickLight(pool)
             self.artwork = image
             // Without a cover the page stays the plain theme surface.
@@ -293,6 +356,12 @@ final class Player {
 
     private func tick() {
         if av.currentItem != nil { positionMs = livePositionMs }
+        if av.timeControlStatus == .playing, let song = current {
+            heardMs += 250
+            history.heard(250, song.id)
+            // A listen counts after thirty seconds, or half of a shorter song.
+            if !counted, heardMs >= (durationMs > 0 ? min(30_000, durationMs / 2) : 30_000) { counted = true; history.record(song) }
+        }
         // The next address is ready before this song ends.
         guard durationMs > 0, durationMs - positionMs < 40_000, queue.count > 1, repeatMode == .all, prefetchTask == nil else { return }
         let song = queue[(index + 1) % queue.count]

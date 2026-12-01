@@ -1,0 +1,575 @@
+import SwiftUI
+
+enum Brand {
+    static let netease = Color(red: 0.925, green: 0.255, blue: 0.255)
+    static let gluspot = Color(red: 1, green: 0.584, blue: 0)
+}
+
+/// Which platform a block comes from.
+struct PlatformTag: View {
+    let account: String
+    var body: some View {
+        Text(account == "local" ? "GluSpot" : "网易云").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(account == "local" ? Brand.gluspot : Brand.netease, in: .rect(cornerRadius: 6))
+    }
+}
+
+/// Covers' main colours, found once each.
+@MainActor @Observable
+final class CoverTints {
+    static let shared = CoverTints()
+    private(set) var found: [String: Rgb] = [:]
+    @ObservationIgnored private var asked: Set<String> = []
+
+    func want(_ url: String) {
+        guard !url.isEmpty, asked.insert(url).inserted, let u = Art.sized(url, 120) else { return }
+        Task {
+            guard let (d, _) = try? await URLSession.shared.data(from: u) else { asked.remove(url); return }
+            let c = await Task.detached { UIImage(data: d).flatMap { Tint.album(CoverPalette.pool($0, 12)) } }.value
+            if let c { withAnimation(.easeInOut(duration: 1.2)) { found[url] = c } }
+        }
+    }
+}
+
+/// 推荐: blocks from the signed-in account and this phone, in the user's order. Hold one to edit.
+struct HomePage: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    @Environment(Bars.self) private var bars
+    @State private var editor = BlockEditor()
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var offset: CGFloat = 0
+    @State private var view = CGRect.zero
+    @State private var daily = false
+    @State private var opened: Playlist?
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: Date()) {
+        case 5...10: "早上好"
+        case 11...13: "中午好"
+        case 14...17: "下午好"
+        default: "晚上好"
+        }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let width = max(120, min(g.size.width, 560) - 32)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    header
+                    if model.ready, model.account == nil {
+                        Button("登录网易云音乐") { model.loginOpen = true }.buttonStyle(.glassProminent).controlSize(.large)
+                    }
+                    BlockGrid(editor: editor, specs: specs, cols: model.homeCols, width: width,
+                              resize: { id, w, h in model.change(id) { $0.w = w; $0.h = h } },
+                              remove: { id in model.sections.removeAll { $0.id == id } },
+                              extra: { chip($0.id) }) { block($0.id, width) }
+                    if editor.editing { addList }
+                }
+                .frame(width: width)
+                .padding(.top, 8)
+                .padding(.bottom, editor.editing ? 140 : 12)
+                .frame(maxWidth: .infinity)
+                .background { Color.clear.contentShape(.rect)
+                    .onTapGesture { if editor.editing { finish() } }
+                    .onLongPressGesture(minimumDuration: 0.5) { if !editor.editing { Haptics.threshold(); withAnimation(.compose(0.7, 300)) { editor.editing = true } } }
+                }
+            }
+            .scrollPosition($scroll)
+            .scrollDisabled(editor.dragging != nil || editor.resizing != nil)
+            .scrollIndicators(.hidden)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offset = y }
+            .barsPage()
+            .refreshable { await model.refresh() }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { view = $0 }
+        .overlay { CarriedBlock(editor: editor) { block($0, max(120, min(view.width, 560) - 32)) } }
+        .overlay(alignment: .bottom) { if editor.editing { tray.transition(.move(edge: .bottom).combined(with: .opacity)) } }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: $daily) { SongListPage(title: "每日推荐", songs: model.daily) }
+        .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
+        .onChange(of: editor.editing) { _, on in withAnimation(.compose(0.9, 260)) { bars.away = on } }
+        .onAppear { editor.onMove = { model.move($0, onto: $1) } }
+        .onDisappear { if editor.editing { finish() } }
+        .task(id: editor.dragging) { await edgeScroll() }
+    }
+
+    private var specs: [BlockSpec] { model.liveSections.map { BlockSpec(id: $0.id, w: $0.w, h: $0.h, full: $0.list) } }
+
+    private func finish() { Haptics.tick(); withAnimation(.compose(0.8, 300)) { editor.editing = false } }
+
+    /// Near the top or bottom the page scrolls under the carried block.
+    private func edgeScroll() async {
+        while editor.dragging != nil, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(16))
+            let up = (view.minY + 130 - editor.pointer.y) / 96, down = (editor.pointer.y - (view.maxY - 96)) / 96
+            let speed = up > 0 ? -min(1, up) * 11 : down > 0 ? min(1, down) * 11 : 0
+            if speed != 0, editor.lifted { scroll.scrollTo(y: max(0, offset + speed)); editor.hover() }
+        }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(greeting).font(.system(size: 32, weight: .bold))
+                Spacer()
+                if editor.editing { Button("完成") { finish() }.font(.system(size: 17, weight: .semibold)).transition(.scale.combined(with: .opacity)) }
+            }
+            .frame(height: 44)
+            if let a = model.account {
+                HStack(spacing: 6) {
+                    Cover(url: a.avatarUrl, px: 100, radius: 12).frame(width: 24, height: 24)
+                    Text("网易云 · \(a.nickname)").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var tray: some View {
+        @Bindable var model = model
+        return VStack(spacing: 8) {
+            Text("列数").font(.system(size: 12)).foregroundStyle(.secondary)
+            Picker("列数", selection: $model.homeCols.animation(.compose(0.82, 420))) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
+                .pickerStyle(.segmented)
+        }
+        .padding(16)
+        .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder private var addList: some View {
+        let add = model.addableSections
+        if !add.isEmpty {
+            Text("添加卡片").font(.system(size: 20, weight: .bold)).padding(.top, 16)
+            ForEach(add) { s in
+                Button { Haptics.confirm(); withAnimation(.compose(0.82, 420)) { model.sections.append(s) } } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "plus").font(.system(size: 17, weight: .bold)).foregroundStyle(.tint)
+                        PlatformTag(account: s.account)
+                        Text(s.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder private func chip(_ id: String) -> some View {
+        if let s = model.sections.first(where: { $0.id == id }), s.list {
+            Button(s.layout == "grid" ? "向下展开" : "横向滑动") {
+                Haptics.threshold()
+                withAnimation(.compose(0.82, 420)) { model.change(id) { $0.layout = $0.layout == "grid" ? "row" : "grid" } }
+            }
+            .font(.system(size: 12)).foregroundStyle(.black).buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color(white: 0.92).opacity(0.94), in: .capsule).shadow(radius: 2).padding(8)
+        }
+    }
+
+    /// Letting go of a block that was held is not a tap on it.
+    private func tap(_ run: () -> Void) { if !editor.editing { run() } }
+
+    // MARK: blocks
+
+    @ViewBuilder private func block(_ id: String, _ width: CGFloat) -> some View {
+        if let s = model.sections.first(where: { $0.id == id }) {
+            let cell = (width - 12 * CGFloat(model.homeCols - 1)) / CGFloat(model.homeCols)
+            switch s.kind {
+            case .daily:
+                FeatureCard(title: "每日推荐", subtitle: "根据你的口味，每天 6:00 更新", plain: (Rgb(r: 1, g: 0.36, b: 0.478), Rgb(r: 0.69, g: 0.188, b: 0.43)),
+                            mark: "网", arts: Array(model.daily.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { daily = true } }
+            case .fm:
+                FeatureCard(title: "网易云漫游", subtitle: "风格：\(model.roamMode.label)", plain: (Rgb(r: 0.227, g: 0.482, b: 0.835), Rgb(r: 0.106, g: 0.165, b: 0.42)),
+                            mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { Task { await model.playRoam() } } }
+            case .playlist:
+                PinnedCard(section: s) { tap { opened = model.playlists.first { $0.id == s.ref } ?? Playlist(id: s.ref, title: s.title, artworkUrl: s.art, trackCount: 0, owned: false) } }
+            case .recommended:
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("推荐歌单").font(.system(size: 20, weight: .bold))
+                        PlatformTag(account: s.account)
+                        Spacer()
+                        if !editor.editing {
+                            Button { Haptics.tick(); Task { await model.shuffleRecommended() } } label: {
+                                Label("换一批", systemImage: "arrow.clockwise").font(.system(size: 14))
+                                    .symbolEffect(.rotate, isActive: model.recommendedLoading)
+                            }
+                        }
+                    }
+                    covers(model.recommended, s, width, cell, art: \.artworkUrl, title: \.title, sub: { "\($0.trackCount) 首" }) { p in tap { opened = p } }
+                }
+                .padding(.top, 12)
+            case .recent, .again:
+                let songs = s.kind == .recent ? Array(player.history.entries.prefix(20).map(\.song)) : player.history.again
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) { Text(s.name).font(.system(size: 20, weight: .bold)); PlatformTag(account: "local") }
+                    if songs.isEmpty {
+                        Text("播放过的歌曲将显示在这里").font(.system(size: 13)).foregroundStyle(.secondary).padding(.vertical, 8)
+                    } else {
+                        covers(songs, s, width, cell, art: \.artworkUrl, title: \.title, sub: \.artist) { song in
+                            tap { player.play(songs, at: songs.firstIndex(of: song) ?? 0) }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 12)
+            }
+        }
+    }
+
+    /// A row of covers: stacked sideways, or opening downwards on the page's columns; while editing just the first row.
+    @ViewBuilder private func covers<T: Identifiable & Equatable>(_ items: [T], _ s: HomeSection, _ width: CGFloat, _ cell: CGFloat, art: @escaping (T) -> String,
+                                                                  title: @escaping (T) -> String, sub: @escaping (T) -> String, open: @escaping (T) -> Void) -> some View {
+        if items.isEmpty {
+            if s.kind == .recommended, model.recommendedLoading { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+        } else if editor.editing || s.layout == "grid" {
+            let shown = editor.editing ? Array(items.prefix(model.homeCols)) : items
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 12, alignment: .top), count: model.homeCols), spacing: 14) {
+                ForEach(shown) { item in
+                    Button { open(item) } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Cover(url: art(item), radius: 14).frame(width: cell, height: cell)
+                            Text(title(item)).font(.system(size: 14)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                            Text(sub(item)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(CardPress())
+                }
+            }
+        } else {
+            CoverStack(items: items, width: width + 32, size: max(112, min(210, cell * 1.55)), art: art, title: title, sub: sub, open: open)
+                .padding(.horizontal, -16)
+        }
+    }
+}
+
+/// A quick spring down to 96 %.
+struct CardPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).animation(.appleBouncy, value: configuration.isPressed)
+    }
+}
+
+/// A sideways pan that leaves up and down to the page.
+private struct SidePan: UIGestureRecognizerRepresentable {
+    let moved: (CGFloat) -> Void
+    let ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let p = g as? UIPanGestureRecognizer else { return true }
+            let v = p.velocity(in: p.view)
+            return abs(v.x) > abs(v.y)
+        }
+    }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        let x = g.translation(in: g.view).x
+        switch g.state {
+        case .changed: moved(x)
+        case .ended, .cancelled, .failed: ended(x, g.state == .ended ? g.velocity(in: g.view).x : 0)
+        default: break
+        }
+    }
+}
+
+/// Covers stacked from the centre out, running to the screen's edges (Android CoverStack.kt). Only the
+/// covers that can be seen exist: a lazy stack would make hundreds to start from the middle.
+private struct CoverStack<T: Identifiable & Equatable>: View {
+    let items: [T]
+    let width: CGFloat
+    let size: CGFloat
+    let art: (T) -> String
+    let title: (T) -> String
+    let sub: (T) -> String
+    let open: (T) -> Void
+    @State private var at = 0.0
+    @State private var from: Double?
+    @State private var centre = 0
+    @State private var started = false
+
+    private var loop: Bool { items.count >= 5 }
+
+    var body: some View {
+        let n = items.count, small = size < 120
+        let spread = min(1.75, max(0.9, (width / 2 - size * 0.34) / (size * StackPose(4).x)))
+        let shown = loop ? Array((centre - 5)...(centre + 5)) : Array(0..<n)
+        ZStack {
+            ForEach(shown, id: \.self) { i in
+                let item = items[((i % n) + n) % n]
+                Button {
+                    if i == centre { Haptics.confirm(); open(item) } else { settle(Double(i)) }
+                } label: { face(item, small) }
+                    .buttonStyle(CardPress())
+                    .frame(width: size, height: size)
+                    .modifier(Posed(d: Double(i) - at, size: size, spread: spread))
+                    .zIndex(-abs(Double(i) - at))
+                    .accessibilityLabel(title(item))
+            }
+        }
+        .frame(width: width, height: size + 28)
+        .contentShape(.rect)
+        .gesture(SidePan(moved: { x in
+            if from == nil { from = at }
+            at = clamp((from ?? at) - x / (size * 0.56))
+            note()
+        }, ended: { x, v in
+            from = nil
+            // Thrown, it runs on as far as the throw carries it and settles on whichever cover that is.
+            settle((at - v / (size * 0.56) * 0.28).rounded())
+        }))
+        .onAppear { if !started { started = true; reset() } }
+        .onChange(of: items) { reset() }
+    }
+
+    private func clamp(_ x: Double) -> Double { loop ? x : min(Double(items.count) - 0.6, max(-0.4, x)) }
+    private func reset() { centre = loop ? 0 : min(2, items.count - 1); at = Double(centre) }
+
+    private func note() {
+        let c = Int(at.rounded())
+        if c != centre { centre = c; Haptics.tick() }
+    }
+
+    private func settle(_ to: Double) {
+        let target = loop ? to : min(Double(items.count - 1), max(0, to))
+        // A long throw keeps to what exists around the target.
+        let far = target - Double(centre)
+        withAnimation(.compose(0.82, abs(far) > 2 ? 90 : 160)) { at = target; centre = Int(target) }
+        Haptics.tick()
+    }
+}
+
+/// Where a cover stands, recomputed for every step of an animation (not just its ends).
+private struct Posed: ViewModifier, Animatable {
+    var d: Double
+    let size: CGFloat
+    let spread: CGFloat
+    var animatableData: Double { get { d } set { d = newValue } }
+
+    func body(content: Content) -> some View {
+        let pose = StackPose(d)
+        content
+            // Side covers fall into shade.
+            .overlay { RoundedRectangle(cornerRadius: size < 120 ? 14 : 20, style: .continuous).fill(.black.opacity(min(0.5, abs(d) * 0.16))).allowsHitTesting(false) }
+            .scaleEffect(pose.scale)
+            .rotation3DEffect(.degrees(pose.turn), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .offset(x: pose.x * spread * size)
+            .opacity(min(1, max(0, 5.4 - abs(d))))
+    }
+}
+
+extension CoverStack {
+    private func face(_ item: T, _ small: Bool) -> some View {
+        Cover(url: art(item), radius: small ? 14 : 20)
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title(item)).font(.system(size: small ? 12 : 14, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(sub(item)).font(.system(size: small ? 10 : 12)).opacity(0.75).lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .padding(small ? 8 : 11)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .background(LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: .black.opacity(0.82), location: 1)], startPoint: .top, endPoint: .bottom),
+                            in: .rect(cornerRadius: small ? 14 : 20, style: .continuous))
+            }
+            .shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+    }
+}
+
+/// The covers of a card, one behind another and a little higher.
+private struct StackedCovers: View {
+    let arts: [String]
+    var body: some View {
+        GeometryReader { g in
+            ForEach(Array(arts.prefix(3).enumerated()).reversed(), id: \.offset) { i, art in
+                let d = Double(i)
+                Cover(url: art, radius: 14).frame(width: g.size.width, height: g.size.width)
+                    .scaleEffect(0.86 - d * 0.07).offset(y: g.size.width * (0.07 - d * 0.075)).opacity(1 - d * 0.22)
+                    .shadow(color: .black.opacity(0.25), radius: 6 - d)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// A feature card at any size of the grid, laid out for the room it really has (Android GridFeature).
+private struct FeatureCard: View {
+    let title: String
+    let subtitle: String
+    let plain: (Rgb, Rgb)
+    let mark: String
+    let arts: [String]
+    let open: () -> Void
+
+    var body: some View {
+        let tint = arts.first.flatMap { CoverTints.shared.found[$0] }
+        let top = tint?.mixed(.black, 0.12) ?? plain.0, bottom = tint?.mixed(.black, 0.6) ?? plain.1
+        Button(action: { Haptics.confirm(); open() }) {
+            GeometryReader { g in inside(g.size) }
+                .background { LivingGradient(top: Color(top), bottom: Color(bottom)) }
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+                .contentShape(.rect)
+        }
+        .buttonStyle(CardPress())
+        .foregroundStyle(.white)
+        .onChange(of: arts, initial: true) { if let a = arts.first { CoverTints.shared.want(a) } }
+    }
+
+    @ViewBuilder private func inside(_ s: CGSize) -> some View {
+        let w = s.width, h = s.height, low = h < 118, slim = w < 118
+        if low, slim {
+            ZStack(alignment: .topLeading) {
+                if let a = arts.first { Cover(url: a, radius: 0) }
+                shade(0.25, 0.72)
+                platformMark(16).padding(8)
+                Text(title).font(.system(size: min(14, max(11, w / 6.6)), weight: .bold)).lineLimit(2).padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        } else if low {
+            let side = h - 20
+            HStack(spacing: 12) {
+                if !arts.isEmpty { pile(side, w > 300 ? 3 : 1, side * 0.3) }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) { platformMark(16); Text(title).font(.system(size: w > 240 ? 17 : 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8) }
+                    if h > 64 { Text(subtitle).font(.system(size: 11)).opacity(0.8).lineLimit(h > 90 ? 2 : 1) }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .frame(width: w, height: h)
+        } else if slim || h > w * 1.3 {
+            VStack(alignment: .leading, spacing: 4) {
+                if slim, let a = arts.first { Cover(url: a, radius: 14).aspectRatio(1, contentMode: .fit) } else if !arts.isEmpty { StackedCovers(arts: arts) }
+                Spacer(minLength: 0)
+                HStack(spacing: 6) { if !slim { platformMark(18) }; Text(title).font(.system(size: slim ? 13 : 18, weight: .bold)).lineLimit(2) }
+                if !slim || h > 190 { Text(subtitle).font(.system(size: slim ? 10 : 12)).opacity(0.8).lineLimit(slim ? 2 : 3) }
+            }
+            .multilineTextAlignment(.leading)
+            .padding(slim ? 9 : 14)
+            .frame(width: w, height: h, alignment: .leading)
+        } else if w > h * 1.45 {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    platformMark(22)
+                    Text(title).font(.system(size: w > 280 ? 23 : 18, weight: .bold)).lineLimit(2)
+                    Spacer(minLength: 0)
+                    Text(subtitle).font(.system(size: 13)).opacity(0.8).lineLimit(2)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                if !arts.isEmpty { let side = min(h - 44, w * 0.34); pile(side, 3, side * 0.16) }
+            }
+            .padding(16)
+            .frame(width: w, height: h)
+        } else {
+            ZStack(alignment: .top) {
+                if !arts.isEmpty { StackedCovers(arts: arts).frame(width: min(w, h) * 0.74).padding(.top, 10) }
+                shade(0.5, 0.62)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) { platformMark(20); Text(title).font(.system(size: 17, weight: .bold)).lineLimit(1) }
+                    Text(subtitle).font(.system(size: 11)).opacity(0.8).lineLimit(h > 220 ? 2 : 1)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            .frame(width: w, height: h)
+        }
+    }
+
+    // Not "badge": with a whole number that is SwiftUI's own View.badge, of this card, inside this card, without end.
+    private func platformMark(_ size: CGFloat) -> some View {
+        Text(mark).font(.system(size: size * 0.5, weight: .black)).frame(width: size, height: size)
+            .background(arts.isEmpty ? Color.white.opacity(0.25) : mark == "网" ? Brand.netease : Brand.gluspot, in: .rect(cornerRadius: size * 0.3))
+    }
+
+    private func shade(_ from: Double, _ dark: Double) -> some View {
+        LinearGradient(stops: [.init(color: .clear, location: from), .init(color: .black.opacity(dark), location: 1)], startPoint: .top, endPoint: .bottom)
+    }
+
+    /// Covers one behind another, the first in front.
+    private func pile(_ size: CGFloat, _ most: Int, _ step: CGFloat) -> some View {
+        let n = max(1, min(most, arts.count))
+        return ZStack(alignment: .leading) {
+            ForEach(Array(arts.prefix(n).enumerated()).reversed(), id: \.offset) { i, art in
+                let d = Double(i)
+                Cover(url: art, radius: size * 0.16).frame(width: size, height: size)
+                    .scaleEffect(1 - 0.09 * d).opacity(1 - 0.2 * d).shadow(color: .black.opacity(0.25), radius: 5)
+                    .offset(x: step * CGFloat(n - 1 - i))
+            }
+        }
+        .frame(width: size + step * CGFloat(n - 1), height: size, alignment: .leading)
+    }
+}
+
+/// The card's two colours turning slowly about each other, with a soft light drifting across.
+private struct LivingGradient: View {
+    let top: Color
+    let bottom: Color
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: still)) { time in
+            let a = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 28) / 14 * 2 * Double.pi
+            let x = 0.5 + 0.5 * cos(a), y = 0.5 + 0.5 * sin(a)
+            LinearGradient(colors: [top, bottom], startPoint: UnitPoint(x: x, y: y), endPoint: UnitPoint(x: 1 - x, y: 1 - y))
+                .overlay {
+                    GeometryReader { g in
+                        RadialGradient(colors: [.white.opacity(0.16), .clear], center: UnitPoint(x: 0.3 + 0.4 * sin(a * 0.5 + 1), y: 0.35 + 0.3 * cos(a)),
+                                       startRadius: 0, endRadius: max(g.size.width, g.size.height) * 0.6)
+                    }
+                }
+        }
+    }
+}
+
+private struct PinnedCard: View {
+    let section: HomeSection
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: { Haptics.confirm(); open() }) {
+            GeometryReader { g in
+                if g.size.height < 118, g.size.width >= 150 {
+                    HStack(spacing: 12) {
+                        Cover(url: section.art, radius: 12).frame(width: g.size.height - 24, height: g.size.height - 24)
+                        VStack(alignment: .leading) {
+                            Text(section.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                            Text("置顶歌单").font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .frame(width: g.size.width, height: g.size.height)
+                    .background(.primary.opacity(0.07))
+                } else {
+                    let small = g.size.width < 118
+                    Cover(url: section.art, px: 600, radius: 0)
+                        .overlay { LinearGradient(stops: [.init(color: .clear, location: 0.5), .init(color: .black.opacity(0.6), location: 1)], startPoint: .top, endPoint: .bottom) }
+                        .overlay(alignment: .bottomLeading) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(section.title).font(.system(size: small ? 12 : 18, weight: .bold)).lineLimit(2)
+                                if !small { Text("置顶歌单").font(.system(size: 12)).opacity(0.75) }
+                            }
+                            .multilineTextAlignment(.leading).foregroundStyle(.white).padding(small ? 8 : 16)
+                        }
+                }
+            }
+            .clipShape(.rect(cornerRadius: 24, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(CardPress())
+    }
+}

@@ -48,6 +48,8 @@ final class ReadingLayerView: UIView {
         stop()
         guard window != nil else { return }
         let l = CADisplayLink(target: Ticker(self), selector: #selector(Ticker.tick))
+        // As fast as the display goes (120 Hz on Pro phones).
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
         tick()

@@ -37,7 +37,22 @@ final class AppModel {
 
     private(set) var account: Account?
     private(set) var playlists: [Playlist] = []
-    private(set) var recommended: [Playlist] = []
+    var recommended: [Playlist] = []
+    var recommendedLoading = false
+    /// The home page's blocks in the user's order.
+    var sections: [HomeSection] = UserDefaults.standard.data(forKey: "home.sections").flatMap { try? JSONDecoder().decode([HomeSection].self, from: $0) } ?? [] {
+        didSet { if let d = try? JSONEncoder().encode(sections) { UserDefaults.standard.set(d, forKey: "home.sections") } }
+    }
+    var homeCols = UserDefaults.standard.object(forKey: "home.cols") as? Int ?? 4 { didSet { UserDefaults.standard.set(homeCols, forKey: "home.cols") } }
+    var roamMode = RoamMode.of(UserDefaults.standard.string(forKey: "roam.netease") ?? "") {
+        didSet { UserDefaults.standard.set(roamMode.id, forKey: "roam.netease"); roamNext = [] }
+    }
+    var roamNext: [Song] = []
+    @ObservationIgnored var roamAt = Date.distantPast
+    /// 配色: "follow" the playing cover, or "custom" (accentColor; also used while nothing plays).
+    var accentMode = UserDefaults.standard.string(forKey: "accentMode") ?? "follow" { didSet { UserDefaults.standard.set(accentMode, forKey: "accentMode") } }
+    var accentColor = UserDefaults.standard.object(forKey: "accentColor") as? Int ?? 0x007AFF { didSet { UserDefaults.standard.set(accentColor, forKey: "accentColor") } }
+    var hideStatusBar = UserDefaults.standard.bool(forKey: "hideStatusBar") { didSet { UserDefaults.standard.set(hideStatusBar, forKey: "hideStatusBar") } }
     private(set) var daily: [Song] = []
     private(set) var liked: Set<String> = []
     private(set) var ready = false
@@ -71,13 +86,17 @@ final class AppModel {
     }
 
     func refresh() async {
-        if let l = try? await api.recommendedPlaylists() { recommended = l }
+        adoptSections()
+        if recommended.isEmpty { recommendedLoading = true }
+        if let l = try? await api.recommendedPlaylists(), !l.isEmpty { recommended = l }
+        recommendedLoading = false
         guard let a = account else { return }
         do {
             playlists = try await api.playlists(userId: a.userId)
             daily = try await api.dailySongs()
             liked = try await api.likedIds(userId: a.userId)
         } catch { report(error) }
+        await prefetchRoam()
     }
 
     func loggedIn() async {

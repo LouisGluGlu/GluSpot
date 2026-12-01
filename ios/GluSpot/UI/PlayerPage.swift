@@ -59,6 +59,7 @@ struct PlayerPage: View {
         .background { RouteHost(opener: routes) }
         .overlay(alignment: .top) { Notice() }
         .presentationBackground(.clear)
+        .statusBarHidden(model.hideStatusBar)
         .preferredColorScheme(tone(turn).value > 0.5 ? .dark : .light)
         .animation(.appleSheet, value: hidden)
         .onChange(of: lyricMode) { _, on in withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 } }
@@ -172,6 +173,20 @@ struct PlayerPage: View {
         HStack {
             Button { close() } label: { Image(systemName: "chevron.down").frame(width: 40, height: 40) }
                 .glassEffect(.regular.interactive(), in: .circle).accessibilityLabel("收起")
+            if player.roaming {
+                // The style now playing; picking another restarts the roaming in it.
+                Menu {
+                    Section("网易云漫游") {
+                        Picker("风格", selection: Binding(get: { model.roamMode.id }, set: { id in
+                            if id != model.roamMode.id { model.roamMode = RoamMode.of(id); Task { await model.playRoam() } }
+                        })) { ForEach(RoamMode.netease) { Text($0.label).tag($0.id) } }.pickerStyle(.inline).labelsHidden()
+                    }
+                } label: {
+                    HStack(spacing: 2) { Text(model.roamMode.label); Image(systemName: "chevron.down").font(.system(size: 11)).opacity(0.7) }
+                        .font(.system(size: 14, weight: .semibold)).padding(.horizontal, 12).frame(height: 40).contentShape(.rect)
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
             Spacer()
             HStack(spacing: 0) {
                 Button { Haptics.tick(); model.showTranslation.toggle() } label: {

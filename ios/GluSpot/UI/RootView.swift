@@ -36,7 +36,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         let base = base
-        let accent = Color(player.tint.map { Tint.accent($0, base: base, dark: dark) } ?? Rgb(r: 0, g: 122.0 / 255, b: 1))
+        let accent = Color(Tint.accent((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor), base: base, dark: dark))
         ZStack(alignment: .bottom) {
             Group {
                 if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !playerOpen) }
@@ -49,11 +49,12 @@ struct RootView: View {
                         .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
                 }
             }
-            barsView.ignoresSafeArea(.keyboard)
+            barsView.offset(y: bars.away ? 240 : 0).opacity(bars.away ? 0 : 1).ignoresSafeArea(.keyboard)
             SeaWatch(turned: $turned)
         }
         .tint(accent)
         .environment(bars)
+        .statusBarHidden(model.hideStatusBar)
         .fullScreenCover(isPresented: $playerOpen) {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)

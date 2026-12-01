@@ -5,7 +5,7 @@ struct GluSpotApp: App {
     @State private var model: AppModel
 
     init() {
-        URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: 256 << 20)
+        URLCache.shared = URLCache(memoryCapacity: 32 << 20, diskCapacity: (UserDefaults.standard.object(forKey: "cacheMB") as? Int ?? 256) << 20)
         _model = State(initialValue: AppModel())
     }
 
