@@ -1,0 +1,106 @@
+import XCTest
+@testable import GluSpot
+
+/// Ported from Android's NcmCryptoTest, LyricsTest, SeaColorsTest and SeaClimaxTest, with the same expected values.
+final class CoreTests: XCTestCase {
+    func testEapi() {
+        XCTAssertEqual(NcmCrypto.eapi(uri: "/api/song/lyric/v1", json: #"{"id":"186016","e_r":false}"#)["params"],
+            "04AE33D34A93FE3EC22DA8FA305D290AB337D0FE5F36D211DE0D338CC6AA89D0CA9EDAC952AB97471C639FF084828F50E794FD12AFDE3A6A9E486FE65854C9000E496C37995220F32432DE608B7AD34EE85185CBECD0484FCE590A1C1281495A4CB86C3C3AF02FCEBD7079FC1FC1F25F")
+    }
+
+    func testWeapi() {
+        let out = NcmCrypto.weapi(#"{"type":3,"csrf_token":""}"#, secretKey: "abcdefghijklmnop")
+        XCTAssertEqual(out["params"], "hF6PNHJUfpyQ63BomrD9i6sXEl/V/fqlWv5Gp/XPf1samRTRnO6XuhmaZv1dEHl2")
+        XCTAssertEqual(out["encSecKey"], "d15a1683c992095d0c234c19966605c5c5964911268bbeda8cb8d08d834913e59d53b32358903a121b5fca784c1f5ae44951fd02524df58ecc98e52cc7cf8689b42c2e93ddf05b0592512d87f5960467e2f086c018849d76014d323500e30f13ef4cafbb0cf5a66731a3f1776c75ca35d0062dac70a3e33245afabcf47938487")
+    }
+
+    private func lines(yrc: String = "", lrc: String = "", translation: String = "") -> [LyricLine] {
+        Lyrics.parse(LyricSource(yrc: yrc, lrc: lrc, translation: translation)).lines
+    }
+
+    func testYrcWordsKeepTheirOwnTiming() {
+        let l = Lyrics.parse(LyricSource(yrc: "{\"t\":0,\"c\":[{\"tx\":\"作词: \"}]}\n[1000,2000](1000,500,0)你(1500,700,0)好(2200,800,0)啊\n[3500,1000](3500,1000,0)Hello world"))
+        XCTAssertEqual(l.lines.map(\.text), ["你好啊", "Hello world"])
+        XCTAssertEqual(l.lines[0].words[1].startMs, 1500)
+        XCTAssertEqual(l.lines[0].endMs, 3000)
+        XCTAssertEqual([l.index(at: 2000), l.index(at: 500), l.index(at: 9000)], [0, -1, 1])
+    }
+
+    func testMalformedYrcFallsBackToLrc() {
+        let l = lines(yrc: "garbage", lrc: "[00:01.00]first\n[00:03.50][00:10.000]repeat\n[00:05.5]third",
+                      translation: "[00:01.10]第一\n[00:05.50]第三")
+        XCTAssertEqual(l.map(\.startMs), [1000, 3500, 5500, 10000])
+        XCTAssertEqual(l.prefix(3).map(\.translation), ["第一", "", "第三"])
+    }
+
+    func testCreditsAreDropped() {
+        XCTAssertEqual(lines(lrc: "[00:00.00]作词：A\n[00:00.50]作曲 : B\n[00:12.00]real line").map(\.text), ["real line"])
+    }
+
+    func testBackingVocal() {
+        let l = lines(yrc: "[1000,3000](1000,300,0)You (1300,300,0)wanna (1600,300,0)get (1900,500,0)high (2600,800,0)(High)")
+        XCTAssertEqual(l.first?.text, "You wanna get high")
+        XCTAssertEqual(l.first?.aside, "High")
+        XCTAssertEqual(l.first?.asideWords.map(\.startMs), [2600])
+        XCTAssertEqual(l.first?.words.count, 4)
+    }
+
+    func testUntimedAside() {
+        let l = lines(lrc: "[00:01.00]我在这里（我在这里）\n[00:05.00]keep () going")
+        XCTAssertEqual(l.map(\.text), ["我在这里", "keep () going"])
+        XCTAssertEqual(l.map(\.aside), ["我在这里", ""])
+    }
+
+    func testStandaloneBracketJoins() {
+        let l = lines(yrc: "[1000,2000](1000,1000,0)And I ain't (2000,1000,0)your girlfriend\n[3100,900](3100,900,0)(Girlfriend)\n[4200,2000](4200,2000,0)But you")
+        XCTAssertEqual(l.count, 2)
+        XCTAssertEqual(l[0].aside, "Girlfriend")
+        XCTAssertEqual([l[0].asideStartMs, l[0].asideEndMs], [3100, 4000])
+    }
+
+    func testStraddledBracket() {
+        let l = lines(yrc: "[0,2000](0,1000,0)stay with (1000,1000,0)me(oh)")
+        XCTAssertEqual(l.first?.text, "stay with me")
+        XCTAssertEqual(l.first?.asideWords.first?.startMs, 1500)
+    }
+
+    func testGreyCover() {
+        let p = SeaColors.pick([.init(color: Rgb(r: 0.5, g: 0.5, b: 0.5), share: 1)])
+        XCTAssertEqual([p.before.ink, p.after.ink], [.white, .black])
+    }
+
+    func testMatchesDesktopPickColors() {
+        let p = SeaColors.pick([.init(color: Rgb(r: 0.10, g: 0.25, b: 0.70), share: 0.7), .init(color: Rgb(r: 0.95, g: 0.55, b: 0.10), share: 0.2)])
+        for (c, e) in [(p.before.color, [0x68, 0x7a, 0x18]), (p.after.color, [0xeb, 0x7c, 0x00])] {
+            for (v, x) in zip([c.r, c.g, c.b], e) { XCTAssertEqual(v * 255, Double(x), accuracy: 3.5) }
+        }
+        XCTAssertEqual([p.before.ink, p.after.ink], [.white, .black])
+    }
+
+    func testChorus() throws {
+        let v1 = ["walking down the empty street tonight", "every window shining like a star", "I keep the radio low and bright", "counting all the miles to where you are"]
+        let pre = ["and the city hums along", "like it always knew the song"]
+        let chorus = ["hold me under the neon rain", "say my name like the first time again", "we are burning in the slow lane", "hold me under the neon rain now"]
+        let v2 = ["morning comes and paints the harbour gold", "seagulls arguing above the pier", "every story that we never told", "waiting in the quiet of the year"]
+        let bridge = ["if the night forgets", "I will still remember it"]
+        let all = v1 + pre + chorus + v2 + pre + chorus + bridge + chorus
+        let song = all.enumerated().map { SeaClimax.Line(ms: $0.offset * 4000 + 2000, text: $0.element) }
+        let s = try XCTUnwrap(SeaClimax.lyricSection(song, durationMs: 120_000))
+        XCTAssertEqual(s.pickMs, song[6].ms)
+        XCTAssertEqual(s.headMs, song[4].ms)
+    }
+
+    func testChoose() {
+        let s = SeaClimax.Section(pickMs: 26_000, headMs: 18_000, endMs: 38_000, unbroken: false)
+        XCTAssertEqual(SeaClimax.choose(20_000, s, durationMs: 200_000), 20_000)
+        XCTAssertEqual(SeaClimax.choose(60_000, s, durationMs: 200_000), 26_000)
+        XCTAssertEqual(SeaClimax.choose(50_000, nil, durationMs: 200_000), 50_000)
+        XCTAssertNil(SeaClimax.choose(190_000, nil, durationMs: 200_000))
+    }
+
+    func testFillers() {
+        XCTAssertEqual(SeaClimax.normal("Oh oh oh (yeah)"), "")
+        XCTAssertEqual(SeaClimax.normal("Hold me (hold me)"), "holdme")
+        XCTAssertEqual(SeaClimax.lyricLines([.init(ms: 0, text: "作词：某人"), .init(ms: 1, text: "real words here")]).count, 1)
+    }
+}
