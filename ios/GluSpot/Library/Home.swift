@@ -167,7 +167,7 @@ extension AppModel {
     /// The next roaming songs, fetched ahead: their covers are on the card and a tap plays exactly them.
     func prefetchRoam() async {
         guard account != nil, roamNext.isEmpty || Date().timeIntervalSince(roamAt) > 1800 else { return }
-        if let songs = try? await api.personalFm(roamMode), !songs.isEmpty { roamNext = songs; roamAt = Date() }
+        if let songs = try? await roamBatch(), !songs.isEmpty { roamNext = songs; roamAt = Date() }
     }
 
     func playRoam() async {
@@ -175,13 +175,9 @@ extension AppModel {
         var songs = Date().timeIntervalSince(roamAt) < 1800 ? roamNext : []
         roamNext = []
         do {
-            if songs.isEmpty { songs = try await api.personalFm(roamMode) }
+            if songs.isEmpty { songs = try await roamBatch() }
             if songs.isEmpty { return }
-            let api = api
-            player.playRoam(songs) { [weak self] in
-                guard let mode = self?.roamMode else { return [] }
-                return (try? await api.personalFm(mode)) ?? []
-            }
+            player.playRoam(songs) { [weak self] in (try? await self?.roamBatch()) ?? [] }
         } catch { report(error) }
     }
 }

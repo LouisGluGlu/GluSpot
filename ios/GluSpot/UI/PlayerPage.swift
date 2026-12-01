@@ -19,6 +19,8 @@ struct PlayerPage: View {
     @State private var axis = 0
     @State private var skipped = false
     /// 0 the cover page, 1 the lyrics; in between while a finger carries the cover from one to the other.
+    @State private var motion: (id: String, url: URL)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var morph: CGFloat = UserDefaults.standard.bool(forKey: "lyricMode") ? 1 : 0
     @State private var morphBase: CGFloat = 0
     @State private var turn = 0.0
@@ -63,7 +65,12 @@ struct PlayerPage: View {
         .statusBarHidden(model.hideStatusBar)
         .preferredColorScheme(tone(turn).value > 0.5 ? .dark : .light)
         .animation(.appleSheet, value: hidden)
-        .onChange(of: lyricMode) { _, on in withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 } }
+        .onChange(of: lyricMode && !speaking, initial: true) { _, on in if morph != (on ? 1 : 0) { withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 } } }
+        .task(id: player.current?.id) {
+            motion = nil
+            guard let song = player.current, !reduceMotion, let u = await model.motionCover(song), !Task.isCancelled else { return }
+            motion = (id: song.id, url: u)
+        }
         .animation(.appleBouncy, value: panel)
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
         .sheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
@@ -211,7 +218,7 @@ struct PlayerPage: View {
         .padding(.vertical, 4)
     }
 
-    /// 更多. Rows for what is not built yet (来源、睡眠定时、DJ) come with their own features.
+    /// 更多. (睡眠定时 comes with its own feature.)
     private var more: some View {
         @Bindable var model = model
         return Menu {
@@ -230,6 +237,14 @@ struct PlayerPage: View {
                     Picker("随副歌变色", selection: $model.background) { Text("开").tag(Background.sea); Text("关").tag(Background.solid) }.pickerStyle(.menu)
                 }
                 Picker("深浅色", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }.pickerStyle(.menu)
+            }
+            if player.roaming {
+                Section {
+                    Toggle("私人 DJ", systemImage: "person.wave.2", isOn: $model.djEnabled)
+                    if model.djEnabled, !model.djVoices.isEmpty {
+                        Picker("DJ 音色", selection: Binding(get: { model.djChosen }, set: { model.djVoice = $0; model.previewDj($0) })) { ForEach(model.djVoices) { Text($0.name).tag($0.id) } }.pickerStyle(.menu)
+                    }
+                }
             }
         } label: { Image(systemName: "ellipsis").frame(width: 44, height: 40).contentShape(.rect) }
             .menuOrder(.fixed)
@@ -271,15 +286,25 @@ struct PlayerPage: View {
         }
     }
 
+    /// 私人 DJ is talking: always the large page, its face in the cover's place.
+    private var speaking: Bool { Dj.isVoice(player.current?.id ?? "") }
+
     private func artwork(_ radius: CGFloat) -> some View {
         // Inside its container, so the old cover is there to slide out.
         ZStack {
-            Cover(url: player.current?.artworkUrl ?? "", px: 800, radius: radius)
-                .id(player.current?.id)
+            Group {
+                if speaking {
+                    DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle, accent: player.tint ?? Rgb(hex: 0x555555), seed: player.current?.id ?? "")
+                } else {
+                    Cover(url: player.current?.artworkUrl ?? "", px: 800, radius: radius)
+                        .overlay { if let motion, motion.id == player.current?.id { LoopVideo(url: motion.url, playing: player.playing).clipShape(.rect(cornerRadius: radius, style: .continuous)) } }
+                }
+            }
+            .id(player.current?.id)
                 .transition(.push(from: player.direction > 0 ? .trailing : .leading))
         }
         .clipShape(.rect(cornerRadius: radius, style: .continuous))
-        .shadow(color: .black.opacity(0.28), radius: 16, y: 8)
+        .shadow(color: .black.opacity(speaking ? 0 : 0.28), radius: 16, y: 8)
         .animation(.compose(0.86, 340), value: player.current?.id)
     }
 

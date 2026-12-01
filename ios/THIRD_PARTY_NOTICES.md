@@ -19,3 +19,9 @@
 - Ported, not bundled: `GluSpot/Net/QqMusic.swift` re-implements in Swift the QR sign-in channel and the authenticated
   playlist and play-URL calls of version 3.1.4, by way of GluSpot Android's `QqMusic.kt`.
 - License: MIT.
+
+## bloub (the 私人 DJ face)
+
+- `GluSpot/UI/DjFace.swift` follows the face measurements of Jérémy Perret's bloub, by way of GluSpot Android's
+  `BroadcastIndicator.kt`. No code is bundled.
+- License: MIT.

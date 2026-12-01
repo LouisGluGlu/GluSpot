@@ -56,12 +56,13 @@ struct RootView: View {
         }
         .tint(accent)
         .environment(bars)
-        .statusBarHidden(model.hideStatusBar)
+        .statusBarHidden(model.hideStatusBar || model.wallUp)
         .fullScreenCover(isPresented: $playerOpen) {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)
         }
         .onChange(of: playerOpen) { model.playerUp = playerOpen }
+        .onChange(of: model.wantsPlayer) { _, on in if on { model.wantsPlayer = false; playerOpen = true } }
         .onChange(of: model.route) { _, r in
             guard let r else { return }
             model.route = nil
@@ -438,6 +439,7 @@ extension View {
                 switch r {
                 case .artist(let name, let id): ArtistPage(name: name, id: id)
                 case .album(let a): AlbumPage(album: a)
+                case .wall: AlbumWallPage()
                 case .charts(let kind): ChartsPage(kind: kind)
                 }
             }

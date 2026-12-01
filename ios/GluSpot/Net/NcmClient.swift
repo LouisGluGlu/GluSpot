@@ -82,8 +82,8 @@ actor NcmClient {
     }
 
     /// One request; `uri` starts with /api/. Returns the decoded body.
-    func request(_ uri: String, _ payload: Json = [:], _ crypto: Crypto = .eapi) async throws -> Json {
-        let cookie = processed(crypto)
+    func request(_ uri: String, _ payload: Json = [:], _ crypto: Crypto = .eapi, cookies: [String: String] = [:], domain: String? = nil) async throws -> Json {
+        let cookie = processed(crypto).merging(cookies) { $1 }
         let csrf = cookie["__csrf"] ?? ""
         var data = payload
         data["e_r"] = false
@@ -110,7 +110,7 @@ actor NcmClient {
             data["header"] = h
             headers = ["User-Agent": Self.uaEapi, "Cookie": Self.cookieText(h)]
             form = NcmCrypto.eapi(uri: uri, json: JsonText.encode(data))
-            base = Self.eapiDomain
+            base = domain ?? Self.eapiDomain
             path = "/eapi/"
         }
         return try await post(base + path + String(uri.dropFirst(5)), form, headers, keepCookies: true)

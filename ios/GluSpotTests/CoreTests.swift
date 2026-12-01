@@ -394,4 +394,68 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(MvMatch.start(mv("a", 100_000), songMs: 200_000, chorus: 98_000), 47_500)
         XCTAssertEqual(MvMatch.start(mv("a", 100_000), songMs: 0, chorus: nil), 47_500)
     }
+
+    /// MosaicTest.coversEveryCellOnceWithEverySong.
+    func testMosaicCoversEveryCellOnce() {
+        let counts = [40, 30, 12, 9, 5, 3, 2, 2, 1, 1, 1, 1, 1], cols = 6
+        let tiles = Mosaic.layout(counts, cols: cols, seed: 7)
+        let rows = tiles.map { $0.row + $0.span }.max() ?? 0
+        var seen: Set<[Int]> = []
+        for t in tiles { for y in t.row..<(t.row + t.span) { for x in t.col..<(t.col + t.span) { XCTAssertTrue(seen.insert([x, y]).inserted) } } }
+        XCTAssertEqual(seen.count, cols * rows)
+        XCTAssertEqual(Set(tiles.map(\.index)), Set(counts.indices))
+        XCTAssertEqual(tiles.first { $0.index == 0 }?.span, 3)
+    }
+
+    /// Round653Test.planeIsGaplessEverywhere.
+    func testPlaneIsGapless() {
+        let plane = WallPlane((0..<37).map { 40 - $0 }, cols: 6, seed: 5)
+        for (c, r) in [(0, 0), (-50, -300), (70, 400), (-33, 250), (90, -120)] {
+            var hits: [[Int]: Int] = [:]
+            for t in plane.visible(c, r, c + 9, r + 12) { for x in t.col..<(t.col + t.span) { for y in t.row..<(t.row + t.span) { hits[[x, y], default: 0] += 1 } } }
+            for x in c...(c + 9) { for y in r...(r + 12) { XCTAssertEqual(hits[[x, y]], 1, "\(x),\(y)") } }
+        }
+    }
+
+    /// Round653Test.grownBlockLeavesWholeCells.
+    func testGrownBlockLeavesWholeCells() {
+        let plane = WallPlane((0..<40).map { 41 - $0 }, cols: 7, seed: 9)
+        for t in plane.visible(-10, -10, 12, 14).prefix(60) { for n in 3...5 {
+            let a = WallPlane.area(t, n)
+            XCTAssertTrue(t.col >= a.col && t.row >= a.row && t.col + t.span <= a.col + a.cells && t.row + t.span <= a.row + a.cells)
+            let touched = plane.visible(a.col, a.row, a.col + a.cells - 1, a.row + a.cells - 1)
+            let fills = WallPlane.fills(a, touched, albums: 40)
+            XCTAssertFalse(fills.contains { a.has($0.col, $0.row) })
+            let want = touched.filter { $0.span > 1 }.flatMap { q in (0..<q.span).flatMap { x in (0..<q.span).map { y in [q.col + x, q.row + y] } } }.filter { !a.has($0[0], $0[1]) }
+            XCTAssertEqual(Set(want), Set(fills.map { [$0.col, $0.row] }))
+        } }
+    }
+
+    /// Round653Test.albumsGatherTheirSongs.
+    func testAlbumsGatherTheirSongs() {
+        func e(_ id: String, _ album: String, _ artist: String, _ n: Int, _ art: String = "") -> PlayHistory.Entry {
+            PlayHistory.Entry(song: Song(id: id, title: "t" + id, artist: artist, album: album, artworkUrl: art, durationMs: 1000, playable: nil), playedAt: Date(timeIntervalSince1970: 0), count: n, firstAt: Date(timeIntervalSince1970: 0))
+        }
+        let l = WallAlbum.gather([e("1", "叶惠美", "周杰伦", 2), e("2", "叶惠美 (Deluxe)", "A/周杰伦", 5), e("3", "", "x", 1), e("4", "", "x", 1), e("5", "叶惠美", "别人", 1),
+                                  e("6", "合辑", "甲", 1, "https://p1.music.126.net/a/b.jpg?param=1y1"), e("7", "合辑", "乙", 1, "http://p2.music.126.net/a/b.jpg")])
+        XCTAssertEqual(l.count, 5)
+        XCTAssertEqual(l.first?.songs.map(\.song.id), ["2", "1"])
+        XCTAssertEqual(Set(l.first { $0.songs.contains { $0.song.id == "6" } }?.songs.map(\.song.id) ?? []), ["6", "7"])
+    }
+
+    /// BroadcastIndicatorTest.blinksLandWhereTheDesktopsDo.
+    @MainActor func testBlinks() {
+        for (a, b) in zip([1.4, 3.3, 3.54, 5.44, 5.68, 7.58], DjFace.blinks) { XCTAssertEqual(a, b, accuracy: 1e-4) }
+    }
+
+    func testDjKeepsOnlyIntroductionsOfTheNextSong() {
+        func song(_ id: Int) -> Json { ["type": "song", "value": ["songId": id, "songData": ["id": id, "name": "s\(id)"] as Json] as Json] }
+        func voice(_ id: String, _ about: [Int]) -> Json {
+            ["type": "audio", "value": ["audioList": [["audioId": id, "audioUrl": "http://a.b/\(id).mp3", "duration": 3.5, "introductionRelatedSongIds": about] as Json]] as Json]
+        }
+        let l = Dj.batch([voice("a", [1]), song(1), voice("b", [1]), song(2), voice("c", [3])])
+        XCTAssertEqual(l.map(\.id), ["dj:a", "1", "2"])
+        XCTAssertEqual(l.first?.durationMs, 3500)
+        XCTAssertEqual(Dj.url("dj:a")?.absoluteString, "https://a.b/a.mp3")
+    }
 }

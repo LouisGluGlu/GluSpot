@@ -22,6 +22,12 @@ struct MePage: View {
                 Picker("漫游风格", selection: Binding(get: { model.roamMode.id }, set: { model.roamMode = RoamMode.of($0) })) {
                     ForEach(RoamMode.netease) { Text($0.label).tag($0.id) }
                 }
+                Toggle(isOn: $model.djEnabled.animation()) { note("私人 DJ", "私人漫游时，在歌曲之间插播 DJ 串场语音") }
+                    .onChange(of: model.djEnabled) { Haptics.toggle() }
+                    .task(id: model.djEnabled) { if model.djEnabled { await model.loadDjVoices() } }
+                if model.djEnabled, !model.djVoices.isEmpty {
+                    Picker("DJ 音色", selection: Binding(get: { model.djChosen }, set: { model.djVoice = $0 })) { ForEach(model.djVoices) { Text($0.name).tag($0.id) } }
+                }
             } header: { Text("播放") } footer: { Text("网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。") }
                 .listRowBackground(row)
             Section("性能与存储") {
@@ -230,8 +236,9 @@ extension Rgb {
     var hex: Int { Int((r * 255).rounded()) << 16 | Int((g * 255).rounded()) << 8 | Int((b * 255).rounded()) }
 }
 
-/// 播放历史, newest or most played first. (专辑块 comes with its own feature.)
+/// 播放历史, newest or most played first, or as 专辑块.
 struct HistoryPage: View {
+    @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @State private var most = false
     @State private var down = true
@@ -247,6 +254,7 @@ struct HistoryPage: View {
             } else {
                 HStack {
                     Picker("排序", selection: $most) { Text("最近播放").tag(false); Text("最多播放").tag(true) }.pickerStyle(.segmented)
+                    Button("专辑块", systemImage: "square.grid.3x3.fill") { Haptics.tick(); model.open(.wall) }.labelStyle(.iconOnly).buttonStyle(.borderless)
                     Button { Haptics.tick(); withAnimation { down.toggle() } } label: { Image(systemName: "arrow.down").rotationEffect(.degrees(down ? 0 : 180)) }
                         .buttonStyle(.borderless).accessibilityLabel(down ? "从新到旧" : "从旧到新")
                 }
@@ -262,7 +270,7 @@ struct HistoryPage: View {
                             Spacer(minLength: 0)
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("\(e.count) 次").font(.system(size: 13, weight: .semibold))
-                                Text(e.playedAt, format: .relative(presentation: .named)).font(.system(size: 12)).foregroundStyle(.secondary)
+                                Text(Self.when(e.playedAt)).font(.system(size: 12)).foregroundStyle(.secondary)
                             }
                         }
                         .contentShape(.rect)
@@ -277,5 +285,11 @@ struct HistoryPage: View {
         .navigationTitle("播放历史")
         .navigationSubtitle("\(sorted.count) 首 · 共 \(sorted.reduce(0) { $0 + $1.count }) 次")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private static func when(_ at: Date) -> String {
+        let m = Int(Date().timeIntervalSince(at) / 60)
+        return m < 1 ? "刚刚" : m < 60 ? "\(m) 分钟前" : m < 1440 ? "\(m / 60) 小时前" : m < 43_200 ? "\(m / 1440) 天前"
+            : at.formatted(.iso8601.year().month().day())
     }
 }

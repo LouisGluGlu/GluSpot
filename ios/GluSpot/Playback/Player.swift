@@ -364,7 +364,7 @@ final class Player {
         artwork = nil
         plan = .plain
         detailTask = Task { [weak self, api] in
-            async let words = LyricService(api: api).load(song)
+            async let words = Player.words(song, api)
             async let chorus = LyricService.isNetease(song.id) ? api.chorusStartMs(song.id) : nil
             async let cover = Player.image(song.artworkUrl, 600)
             // The size Android picks colours from; another size gives other colours.
@@ -395,6 +395,11 @@ final class Player {
         }
     }
 
+    /// An introduction has no lyrics to look for.
+    nonisolated private static func words(_ song: Song, _ api: NeteaseApi) async -> (lyrics: Lyrics, origin: LyricOrigin?) {
+        Dj.isVoice(song.id) ? (.empty, nil) : await LyricService(api: api).load(song)
+    }
+
     nonisolated private static func image(_ url: String, _ px: Int) async -> UIImage? {
         guard let u = Art.sized(url, px), let (d, _) = try? await URLSession.shared.data(from: u) else { return nil }
         return UIImage(data: d)
@@ -406,7 +411,7 @@ final class Player {
             heardMs += 250
             history.heard(250, song.id)
             // A listen counts after thirty seconds, or half of a shorter song.
-            if !counted, heardMs >= (durationMs > 0 ? min(30_000, durationMs / 2) : 30_000) { counted = true; history.record(song) }
+            if !counted, !Dj.isVoice(song.id), heardMs >= (durationMs > 0 ? min(30_000, durationMs / 2) : 30_000) { counted = true; history.record(song) }
         }
         // The next address is ready before this song ends.
         guard durationMs > 0, durationMs - positionMs < 40_000, queue.count > 1, repeatMode == .all, prefetchTask == nil else { return }

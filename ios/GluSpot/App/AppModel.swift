@@ -1,3 +1,4 @@
+import AVFoundation
 import Observation
 import SwiftUI
 
@@ -138,6 +139,55 @@ final class AppModel {
     var playerUp = false
     func open(_ r: Route) { route = r }
 
+    /// Set to bring the player up.
+    var wantsPlayer = false
+    /// 专辑块 hides the status bar.
+    var wallUp = false
+
+    /// 私人 DJ: voices between the songs of NetEase's default roaming.
+    var djEnabled = UserDefaults.standard.bool(forKey: "dj") { didSet { UserDefaults.standard.set(djEnabled, forKey: "dj"); roamNext = [] } }
+    var djVoice = UserDefaults.standard.string(forKey: "djVoice") ?? "" { didSet { UserDefaults.standard.set(djVoice, forKey: "djVoice"); roamNext = [] } }
+    private(set) var djVoices: [DjVoice] = []
+    var djChosen: String { djVoices.first { $0.id == djVoice }?.id ?? djVoices.first { $0.isDefault }?.id ?? djVoices.first?.id ?? "" }
+    func loadDjVoices() async { if djVoices.isEmpty { djVoices = (try? await api.djVoices()) ?? [] } }
+
+    /// The next roaming songs, with introductions when the DJ is on (a chosen style plays without it).
+    func roamBatch() async throws -> [Song] {
+        if djEnabled, roamMode.id == "DEFAULT" {
+            await loadDjVoices()
+            if !djChosen.isEmpty, let songs = try? await api.personalDj(djChosen), !songs.isEmpty { return songs }
+        }
+        return try await api.personalFm(roamMode)
+    }
+
+    /// Plays a voice's sample; the music pauses for it and carries on after.
+    @ObservationIgnored private var sample: (player: AVPlayer, end: NSObjectProtocol)?
+    @ObservationIgnored private var sampleResume = false
+    func previewDj(_ id: String) {
+        guard let url = djVoices.first(where: { $0.id == id })?.sample else { return }
+        if let s = sample { s.player.pause(); NotificationCenter.default.removeObserver(s.end) } else { sampleResume = player.playing }
+        player.pause()
+        let item = AVPlayerItem(url: url), p = AVPlayer(playerItem: item)
+        let end = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let s = self.sample, s.player === p else { return }
+                NotificationCenter.default.removeObserver(s.end)
+                self.sample = nil
+                if self.sampleResume { self.player.resume() }
+            }
+        }
+        sample = (p, end)
+        p.play()
+    }
+
+    /// Songs' moving covers (NetEase, signed in): "" when it has none.
+    @ObservationIgnored private var moving: [String: String] = [:]
+    func motionCover(_ song: Song) async -> URL? {
+        guard account != nil, LyricService.isNetease(song.id) else { return nil }
+        if moving[song.id] == nil, let u = await api.dynamicCover(song.id) { moving[song.id] = u }
+        return moving[song.id].flatMap { $0.isEmpty ? nil : URL(string: $0) }
+    }
+
     let charts = ChartsData()
     /// Artist pages opened lately, shown at once when opened again.
     @ObservationIgnored private var artists: [ArtistData] = []
@@ -163,6 +213,7 @@ final class AppModel {
     var signedIn: Set<String> { Set((account == nil ? [] : ["netease"]) + (qqAccount == nil ? [] : ["qq"])) }
 
     func toggleLike(_ song: Song) async {
+        if Dj.isVoice(song.id) { return }
         if QqSong.isQq(song.id), qqAccount != nil {
             let on = !liked.contains(song.id)
             mark(song.id, on)

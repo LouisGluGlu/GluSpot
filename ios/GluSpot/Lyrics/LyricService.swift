@@ -196,6 +196,10 @@ struct Streams: Sendable {
     let bili: Bilibili
 
     func stream(_ song: Song, level: String) async throws -> AudioStream {
+        if Dj.isVoice(song.id) {
+            guard let u = Dj.url(song.id) else { throw NcmError(code: "dj", message: "这段语音已经过期") }
+            return AudioStream(url: u, level: "standard", bitrate: 0, type: "mp3", trial: false)
+        }
         var own: AudioStream?, refused: Error?
         do { own = try await platform(song, level) } catch { refused = error }
         if let own, !own.trial { return own }
