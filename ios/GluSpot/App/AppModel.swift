@@ -8,6 +8,26 @@ enum ThemeMode: String, CaseIterable, Identifiable {
     var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
 }
 
+enum Background: String {
+    case sea = "sea_level", solid = "solid_album", dynamic
+    /// 纯色 in either form: with 随副歌变色 it is the sea.
+    var solidFamily: Bool { self != .dynamic }
+    static func stored() -> Background {
+        if let s = UserDefaults.standard.string(forKey: "backgroundStyle") { return Background(rawValue: s) ?? .sea }
+        return UserDefaults.standard.object(forKey: "seaChange") as? Bool ?? true ? .sea : .solid
+    }
+}
+
+/// 歌词字体: weight (400...900), size, centred, translation size, blur.
+struct LyricStyle: Codable, Equatable {
+    var weight = 700, scale = 1.0, center = false, translationScale = 1.0, blur = true
+    var font: Font.Weight { weight >= 900 ? .black : weight >= 700 ? .bold : weight >= 500 ? .medium : .regular }
+    static func stored() -> LyricStyle {
+        UserDefaults.standard.data(forKey: "lyricStyle").flatMap { try? JSONDecoder().decode(LyricStyle.self, from: $0) } ?? LyricStyle()
+    }
+    func store() { if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: "lyricStyle") } }
+}
+
 @MainActor @Observable
 final class AppModel {
     @ObservationIgnored let client = NcmClient()
@@ -28,10 +48,15 @@ final class AppModel {
     var showTranslation = UserDefaults.standard.object(forKey: "translation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showTranslation, forKey: "translation") }
     }
-    /// 随副歌变色
-    var seaChange = UserDefaults.standard.object(forKey: "seaChange") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(seaChange, forKey: "seaChange") }
+    /// Stored with the desktop's names: sea_level, solid_album, dynamic.
+    var background = Background.stored() { didSet { UserDefaults.standard.set(background.rawValue, forKey: "backgroundStyle") } }
+    var solidMix = UserDefaults.standard.object(forKey: "solidMix") as? Double ?? 0.68 {
+        didSet { UserDefaults.standard.set(solidMix, forKey: "solidMix") }
     }
+    var lyricStyle = LyricStyle.stored() { didSet { lyricStyle.store() } }
+    /// 显示歌词: the play bar's second row is the line being sung.
+    var barLyrics = UserDefaults.standard.bool(forKey: "barLyrics") { didSet { UserDefaults.standard.set(barLyrics, forKey: "barLyrics") } }
+    var haptics = Haptics.level { didSet { Haptics.level = haptics } }
 
     init() {
         api = NeteaseApi(client: client)

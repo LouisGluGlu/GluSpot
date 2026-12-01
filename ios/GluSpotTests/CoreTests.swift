@@ -121,4 +121,58 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(pool.count > 8 && pool.count <= 16)
         XCTAssertEqual(pool.reduce(0) { $0 + $1.share }, 1, accuracy: 1e-9)
     }
+
+    func testPushGlowFollowsTheChange() {
+        var p = SeaPlan.plain
+        XCTAssertEqual(p.pushGlow(10_000), 0)
+        p.changeEndMs = 10_000
+        XCTAssertEqual([p.pushGlow(7_600), p.pushGlow(10_700)], [0, 0])
+        XCTAssertTrue(stride(from: 7_800, to: 10_000, by: 20).allSatisfy { (0...1).contains(p.pushGlow($0)) })
+        XCTAssertTrue(p.pushGlow(9_000) > 0.2)
+    }
+
+    /// Android's LyricView constants: row opacity, the pieces of untimed lines, the highlight wave's ends.
+    func testReading() {
+        XCTAssertEqual([0, 1, 2, 3, 9].map { Reading.alpha(active: $0 == 0, distance: $0) }, [1, 0.25, 0.175, 0.10, 0.10])
+        XCTAssertEqual(Reading.pieces("hi 你好").map(\.text), ["hi", "你", "好"])
+        XCTAssertEqual(Reading.glyph(0, 0, 5), Reading.GlyphFrame(scale: 1, lift: 0, read: 0, glow: 0))
+        XCTAssertEqual(Reading.glyph(1, 4, 5), Reading.GlyphFrame(scale: 1, lift: 1, read: 1, glow: 0))
+    }
+
+    func testAccentStandsOutFromThePage() {
+        for dark in [true, false] {
+            let base = dark ? Ambient.darkBase : Ambient.lightBase
+            for hue in stride(from: 0.0, to: 360, by: 30) {
+                XCTAssertTrue(SeaColors.contrast(Tint.accent(.hsv(hue, 0.8, 0.6), base: base, dark: dark), base) >= 2.99)
+            }
+        }
+    }
+
+    /// GlyphFrameTest: values from the desktop's sparse_glyph_frame.
+    func testGlyphFrameMatchesDesktop() {
+        let rows: [(Double, Int, Int, Double, Double, Double, Double)] = [
+            (0.3, 1, 5, 1.0257, 1.981325 / 5.2, 1, 0.3084), (0.5, 2, 5, 1.0375, 2.6 / 5.2, 1, 0.45),
+            (0.62, 4, 5, 1.006705, 1.359718 / 5.2, 1, 0.080458), (0.9, 0, 3, 1, 1, 1, 0), (0.25, 3, 7, 1, 0.0377 / 5.2, 0.5, 0)]
+        for (p, i, n, scale, lift, read, glow) in rows {
+            let f = Reading.glyph(p, i, n)
+            for (a, b) in [(f.scale, scale), (f.lift, lift), (f.read, read), (f.glow, glow)] { XCTAssertEqual(a, b, accuracy: 1e-4) }
+        }
+    }
+
+    /// Round653Test: the bars never fold from a wavering finger, and follow a steady one.
+    @MainActor func testBarsFold() {
+        let t = Bars(range: 100)
+        for _ in 0..<50 { t.scrolled(10, atEnd: false); t.scrolled(-10, atEnd: false) }
+        XCTAssertEqual(t.fold, 0)
+        for _ in 0..<4 { t.scrolled(10, atEnd: false) }
+        XCTAssertTrue(t.fold > 0.1 && t.fold < 0.5)
+        for _ in 0..<20 { t.scrolled(10, atEnd: false) }
+        XCTAssertEqual(t.fold, 1)
+        t.scrolled(-10, atEnd: false)
+        XCTAssertEqual(t.fold, 1)
+        for _ in 0..<20 { t.scrolled(-10, atEnd: false) }
+        XCTAssertEqual(t.fold, 0)
+        for _ in 0..<20 { t.scrolled(10, atEnd: true) }
+        XCTAssertEqual(t.fold, 0)
+    }
 }

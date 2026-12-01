@@ -1,26 +1,154 @@
 import SwiftUI
 
-/// The four tabs of the Android app (推荐、歌单、搜索、我的) under the system's liquid-glass tab bar.
+enum AppTab: Int, CaseIterable {
+    case home, lists, search, me
+    var label: String { ["推荐", "歌单", "搜索", "我的"][rawValue] }
+    var symbol: String { ["house.fill", "music.note.list", "magnifyingglass", "person.crop.circle.fill"][rawValue] }
+}
+
+/// The library: pages under a floating glass tab bar and the play bar (Android LibraryHome).
+/// Scrolling down folds the tabs into a small button beside a slimmer play bar.
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(\.colorScheme) private var scheme
+    @State private var bars = Bars()
+    @State private var tab = AppTab.home
+    @State private var seen: Set<AppTab> = [.home]
     @State private var playerOpen = false
+
+    private var dark: Bool { scheme == .dark }
+
+    /// The library takes the cover's colour; with 随副歌变色, the sea's, which turns at the chorus.
+    private var base: Rgb {
+        let plain = dark ? Ambient.darkBase : Ambient.lightBase
+        guard player.current != nil, let tint = player.tint else { return plain }
+        switch model.background {
+        case .dynamic: return plain
+        case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.solidMix)
+        case .sea:
+            let p = player.plan.dark
+            return Tint.solidSurface(player.plan.covered(player.positionMs) > 0.5 ? p.after.color : p.before.color, dark: dark, mix: model.solidMix)
+        }
+    }
 
     var body: some View {
         @Bindable var model = model
-        TabView {
-            Tab("推荐", systemImage: "house.fill") { NavigationStack { HomePage().songDestinations() } }
-            Tab("歌单", systemImage: "music.note.list") { NavigationStack { PlaylistsPage().songDestinations() } }
-            Tab("我的", systemImage: "person.crop.circle") { NavigationStack { MePage() } }
-            Tab("搜索", systemImage: "magnifyingglass", role: .search) { NavigationStack { SearchPage() } }
+        let base = base
+        let accent = Color(player.tint.map { Tint.accent($0, base: base, dark: dark) } ?? Rgb(r: 0, g: 122.0 / 255, b: 1))
+        ZStack(alignment: .bottom) {
+            Group {
+                if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !playerOpen) }
+                else { Color(base).animation(.easeInOut(duration: 1.3), value: base).ignoresSafeArea() }
+            }
+            ForEach(AppTab.allCases, id: \.self) { t in
+                // A page is made when it is first opened, and kept.
+                if seen.contains(t) {
+                    NavigationStack { page(t).songDestinations() }
+                        .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
+                }
+            }
+            barsView.ignoresSafeArea(.keyboard)
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory { MiniPlayer(open: { if player.current != nil { playerOpen = true } }) }
+        .tint(accent)
+        .environment(bars)
         .fullScreenCover(isPresented: $playerOpen) {
-            PlayerPage().environment(model).environment(player).preferredColorScheme(model.theme.scheme)
+            PlayerPage(dark: dark) { playerOpen = false }
+                .environment(model).environment(player)
         }
         .sheet(isPresented: $model.loginOpen) { LoginPage() }
         .overlay(alignment: .top) { Notice() }
+    }
+
+    @ViewBuilder private func page(_ t: AppTab) -> some View {
+        switch t {
+        case .home: HomePage()
+        case .lists: PlaylistsPage()
+        case .search: SearchPage()
+        case .me: MePage()
+        }
+    }
+
+    private func select(_ t: AppTab) {
+        if t != tab { Haptics.tick() }
+        seen.insert(t)
+        withAnimation(.compose(0.9, 500)) { tab = t }
+        bars.settle(0)
+    }
+
+    private var barsView: some View {
+        GeometryReader { g in
+            let f = bars.fold, full = g.size.width
+            let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
+            ZStack(alignment: .bottomLeading) {
+                ZStack {
+                    TabsBar(tab: tab, select: select).frame(width: full).opacity(max(0, 1 - f * 2.2)).allowsHitTesting(f < 0.5)
+                    Button { Haptics.tick(); bars.settle(0) } label: {
+                        Image(systemName: tab.symbol).font(.system(size: 21)).foregroundStyle(.tint).frame(width: 56, height: 56).contentShape(.circle)
+                    }
+                    .buttonStyle(.plain).opacity(max(0, (f - 0.5) * 2)).allowsHitTesting(f >= 0.5)
+                    .accessibilityLabel("展开标签栏").accessibilityHidden(f < 0.5)
+                }
+                .frame(width: mix(full, 56), height: mix(64, 56))
+                .clipShape(.capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                if player.current != nil {
+                    MiniPlayer { playerOpen = true }
+                        .frame(width: max(56, full - mix(0, 66)), height: mix(64, 56))
+                        .padding(.leading, mix(0, 66))
+                        .padding(.bottom, mix(76, 0))
+                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+                }
+            }
+            .frame(width: full, height: g.size.height, alignment: .bottomLeading)
+        }
+        .frame(height: 140)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 12)
+        .animation(.compose(0.7, 400), value: player.current == nil)
+    }
+}
+
+/// Four tabs with a lens under the chosen one; drag the lens or tap a tab.
+private struct TabsBar: View {
+    let tab: AppTab
+    let select: (AppTab) -> Void
+    @State private var at: CGFloat?
+
+    var body: some View {
+        GeometryReader { g in
+            let w = (g.size.width - 8) / 4
+            let x = at ?? CGFloat(tab.rawValue) * w
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.1)).frame(width: w, height: 56).scaleEffect(at == nil ? 1 : 1.08).offset(x: x)
+                    .animation(at == nil ? .appleBouncy : nil, value: x)
+                HStack(spacing: 0) {
+                    ForEach(AppTab.allCases, id: \.self) { t in
+                        VStack(spacing: 2) {
+                            Image(systemName: t.symbol).font(.system(size: 20)).frame(height: 24)
+                            Text(t.label).font(.system(size: 11, weight: .medium))
+                        }
+                        .foregroundStyle(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .frame(width: w, height: 56)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(t == tab ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction { select(t) }
+                    }
+                }
+            }
+            .padding(4)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { d in
+                    if abs(d.translation.width) > 8 { at = min(w * 3, max(0, d.location.x - 4 - w / 2)) }
+                }
+                .onEnded { d in
+                    let i = min(3, max(0, Int((d.location.x - 4) / w)))
+                    at = nil
+                    if let t = AppTab(rawValue: i) { select(t) }
+                })
+        }
+        .frame(height: 64)
     }
 }
 
@@ -48,40 +176,157 @@ struct Notice: View {
     }
 }
 
+/// The play bar: a turning cover, the song (or the line being sung) and two buttons. Swipe sideways
+/// for the next or the last song, up (or tap) for the player.
 struct MiniPlayer: View {
+    @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(\.colorScheme) private var scheme
     let open: () -> Void
+    @State private var strip: CGFloat = 0
+    @State private var axis = 0
+    @State private var crossed = false
+    @State private var turned = 0.0
+    @State private var since: Date?
 
     var body: some View {
-        HStack(spacing: 10) {
-            if let song = player.current {
-                Cover(url: song.artworkUrl, px: 120, radius: 7).frame(width: 32, height: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(song.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(line ?? song.artist).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        HStack(spacing: 0) {
+            GeometryReader { g in
+                let w = g.size.width
+                ZStack {
+                    if strip < 0, let s = player.neighbour(1) { track(s, live: false).offset(x: strip + w) }
+                    if strip > 0, let s = player.neighbour(-1) { track(s, live: false).offset(x: strip - w) }
+                    if let s = player.current { track(s, live: true).offset(x: strip) }
                 }
-                Spacer(minLength: 0)
-                Button { player.toggle() } label: {
-                    Image(systemName: player.playing ? "pause.fill" : "play.fill").frame(width: 32, height: 32)
-                }
-                .accessibilityLabel(player.playing ? "暂停" : "播放")
-                Button { player.next() } label: { Image(systemName: "forward.fill").frame(width: 32, height: 32) }
-                    .accessibilityLabel("下一首")
-            } else {
-                Image(systemName: "music.note")
-                Text("未在播放").font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
+                .frame(width: w, height: g.size.height)
+                .clipped()
+                .contentShape(.rect)
+                .onTapGesture(perform: open)
+                .highPriorityGesture(drag(w))
             }
+            Button { Haptics.confirm(); player.toggle() } label: {
+                Image(systemName: player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace)).frame(width: 44, height: 44).contentShape(.rect)
+            }
+            .accessibilityLabel(player.playing ? "暂停" : "播放")
+            Button { Haptics.tick(); player.next() } label: { Image(systemName: "forward.fill").frame(width: 44, height: 44).contentShape(.rect) }
+                .accessibilityLabel("下一首")
         }
+        .font(.system(size: 19))
         .buttonStyle(.plain)
-        .padding(.horizontal, 14)
-        .contentShape(.rect)
-        .onTapGesture(perform: open)
+        .padding(.horizontal, 11)
+        .background { if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing).clipShape(.capsule) } }
+        .glassEffect(.regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
+        .animation(.easeInOut(duration: 0.9), value: player.tint)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "打开播放页", open)
+        .onChange(of: player.playing, initial: true) { _, on in
+            if on { since = Date() } else if let s = since { turned += Date().timeIntervalSince(s) * 30; since = nil }
+        }
     }
 
-    private var line: String? {
-        let i = player.lyrics.index(at: player.positionMs)
-        return i >= 0 ? player.lyrics.lines[i].text : nil
+    private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
+    private var water: Rgb { model.background == .sea ? player.plan.dark.before.vignette().centre : player.tint ?? base }
+
+    private func track(_ song: Song, live: Bool) -> some View {
+        HStack(spacing: 12) {
+            // The record turns while playing (once in twelve seconds) and stops where it is.
+            TimelineView(.animation(minimumInterval: nil, paused: !live || since == nil)) { t in
+                Cover(url: song.artworkUrl, px: 150, radius: 21).frame(width: 42, height: 42)
+                    .rotationEffect(.degrees(live ? turned + (since.map { t.date.timeIntervalSince($0) * 30 } ?? 0) : 0))
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(song.title).font(.system(size: 16, weight: .semibold))
+                if live, model.barLyrics, !player.lyrics.lines.isEmpty { BarLyric() }
+                else { Text(song.artist).font(.system(size: 12)).opacity(0.65) }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func drag(_ w: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { d in
+                if axis == 0 { axis = abs(d.translation.width) >= abs(d.translation.height) ? 1 : 2 }
+                if axis == 1 {
+                    // No song on that side: the strip resists instead of following.
+                    let free = player.neighbour(d.translation.width < 0 ? 1 : -1) != nil
+                    strip = free ? d.translation.width : d.translation.width * 0.25
+                    let past = free && abs(d.translation.width) > w * 0.4
+                    if past != crossed { crossed = past; if past { Haptics.threshold() } else { Haptics.tick() } }
+                } else if axis == 2, d.translation.height < -40 { axis = 3; open() }
+            }
+            .onEnded { _ in
+                let go = axis == 1 && crossed
+                axis = 0
+                crossed = false
+                guard go else { withAnimation(.appleSnappy) { strip = 0 }; return }
+                let next = strip < 0
+                withAnimation(.appleSnappy) { strip = next ? -w : w } completion: {
+                    // The neighbour becomes the current song where it already is.
+                    strip = 0
+                    if next { player.next() } else { player.skipBack() }
+                }
+            }
+    }
+}
+
+/// The line being sung, its sung words at full ink.
+private struct BarLyric: View {
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !player.playing)) { _ in
+            let pos = player.livePositionMs, i = player.lyrics.index(at: pos + Reading.leadMs)
+            if i >= 0 { Self.text(player.lyrics.lines[i], pos).font(.system(size: 12, weight: .semibold)) } else { Text("…").font(.system(size: 12)) }
+        }
+    }
+
+    private static func text(_ line: LyricLine, _ pos: Int) -> Text {
+        var out = AttributedString()
+        if line.words.isEmpty {
+            let p = min(1, max(0, Double(pos - line.startMs) / Double(max(1, line.endMs - line.startMs))))
+            let cut = Int(Double(line.text.count) * p)
+            out = AttributedString(String(line.text.prefix(cut)))
+            var rest = AttributedString(String(line.text.dropFirst(cut)))
+            rest.foregroundColor = .primary.opacity(0.5)
+            out += rest
+        }
+        for w in line.words {
+            var part = AttributedString(w.text)
+            if pos < w.startMs { part.foregroundColor = .primary.opacity(0.5) }
+            out += part
+        }
+        return Text(out)
+    }
+}
+
+/// Water in the play bar. Android's follows the sound; AVPlayer gives no samples, so this keeps the
+/// same three drifting waves at a steady height while playing.
+private struct Ripple: View {
+    let color: Rgb
+    let theme: Rgb
+    let moving: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { time in
+            Canvas { c, size in
+                let t = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+                let water = size.height * 0.6, high = moving ? size.height * 0.11 : 0.2, drift = 0.22 * sin(t * 0.17), tau = 2 * Double.pi
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: size.height))
+                for k in 0...48 {
+                    let x = Double(k) / 48
+                    let y = 0.58 * sin(x * tau * 1.10 - t * 0.72 + drift) + 0.29 * sin(x * tau * 2.25 + t * 0.49 - drift) + 0.13 * sin(x * tau * 3.65 - t * 0.31 + 0.8)
+                    p.addLine(to: CGPoint(x: size.width * x, y: water - y * high))
+                }
+                p.addLine(to: CGPoint(x: size.width, y: size.height))
+                p.closeSubpath()
+                c.fill(p, with: .linearGradient(Gradient(colors: [Color(color).opacity(0.95), Color(theme)]),
+                                                startPoint: CGPoint(x: 0, y: water - size.height * 0.15), endPoint: CGPoint(x: 0, y: size.height)))
+            }
+        }
     }
 }
 

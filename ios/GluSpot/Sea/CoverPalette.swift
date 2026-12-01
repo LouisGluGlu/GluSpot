@@ -7,9 +7,8 @@ import UIKit
 /// see ios/THIRD_PARTY_NOTICES.md.
 enum CoverPalette {
     private static let area = 112.0 * 112.0
-    private static let maxColors = 16
 
-    static func pool(_ image: UIImage) -> [SeaColors.Swatch] {
+    static func pool(_ image: UIImage, _ maxColors: Int = 16) -> [SeaColors.Swatch] {
         guard let cg = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return [] }
         let scale = min(1, (area / Double(cg.width * cg.height)).squareRoot())
         let w = Int((Double(cg.width) * scale).rounded(.up)), h = Int((Double(cg.height) * scale).rounded(.up))
@@ -22,11 +21,11 @@ enum CoverPalette {
             c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
-        return drawn ? swatches(px) : []
+        return drawn ? swatches(px, maxColors) : []
     }
 
     /// `pixels` is RGBX, four bytes each.
-    static func swatches(_ pixels: [UInt8]) -> [SeaColors.Swatch] {
+    static func swatches(_ pixels: [UInt8], _ maxColors: Int = 16) -> [SeaColors.Swatch] {
         var count = [Int](repeating: 0, count: 1 << 15)
         for i in stride(from: 0, to: pixels.count - 3, by: 4) {
             count[Int(pixels[i] >> 3) << 10 | Int(pixels[i + 1] >> 3) << 5 | Int(pixels[i + 2] >> 3)] += 1
@@ -34,14 +33,14 @@ enum CoverPalette {
         for c in count.indices where count[c] > 0 && ignored(parts(c)) { count[c] = 0 }
         let colors = count.indices.filter { count[$0] > 0 }
         let found: [(c: [Int], n: Int)] = colors.count <= maxColors
-            ? colors.map { (c: parts($0), n: count[$0]) } : quantized(colors, count)
+            ? colors.map { (c: parts($0), n: count[$0]) } : quantized(colors, count, maxColors)
         let total = Double(max(1, found.reduce(0) { $0 + $1.n }))
         return found.map { SeaColors.Swatch(color: color($0.c), share: Double($0.n) / total) }
     }
 
     private struct Box { var range: ClosedRange<Int>, volume: Int, population: Int, longest: Int }
 
-    private static func quantized(_ distinct: [Int], _ count: [Int]) -> [(c: [Int], n: Int)] {
+    private static func quantized(_ distinct: [Int], _ count: [Int], _ maxColors: Int) -> [(c: [Int], n: Int)] {
         var colors = distinct
         func box(_ range: ClosedRange<Int>) -> Box {
             var lo = [31, 31, 31], hi = [0, 0, 0], population = 0

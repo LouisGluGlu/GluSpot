@@ -48,4 +48,27 @@ struct SeaPlan: Equatable, Sendable {
         let t = min(1, max(0, (covered - lo) / max(1e-6, hi - lo)))
         return t * t * (3 - 2 * t)
     }
+
+    /// The light under the bottom edge while the colour is being pushed up (pushGlow), 0...1.
+    func pushGlow(_ pos: Int) -> Double {
+        guard let end = changeEndMs, pos >= end - 2300, pos <= end + 600 else { return 0 }
+        var glow = 0.0
+        for p in Self.pushes {
+            let since = (Double(pos - (end - 2200)) - p.at.rounded(.down)) / 1000
+            if since < 0 { continue }
+            glow = max(glow, (0.35 + 2.2 * p.weight) * min(1, since / 0.18) * exp(-since / 0.26))
+        }
+        return min(1, max(0, glow))
+    }
+
+    /// Push times (ms from the change's beginning) and weights, closer together as it goes.
+    private static let pushes: [(at: Double, weight: Double)] = {
+        let span = 2200.0, first = min(800, span * 0.25)
+        var times: [Double] = [], t = 0.0
+        while t < span { times.append(t); t += first * pow(120 / first, t / span) }
+        let edges = times.map { $0 / span } + [1]
+        let weights = zip(edges, edges.dropFirst()).map { max(0, curve($1) - curve($0)) }
+        let total = max(1e-9, weights.reduce(0, +))
+        return zip(times, weights).map { (at: $0, weight: $1 / total) }
+    }()
 }

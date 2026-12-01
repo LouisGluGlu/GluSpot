@@ -15,7 +15,6 @@ struct GluSpotApp: App {
                 .environment(model)
                 .environment(model.player)
                 .preferredColorScheme(model.theme.scheme)
-                .tint(Color(red: 1, green: 0.36, blue: 0.48))
                 .task { await model.restore() }
         }
     }

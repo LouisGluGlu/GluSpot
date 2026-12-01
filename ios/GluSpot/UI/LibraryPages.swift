@@ -31,6 +31,7 @@ struct HomePage: View {
             }
             .padding(.horizontal, 16)
         }
+        .barsPage()
         .navigationTitle("推荐")
         .refreshable { await model.refresh() }
     }
@@ -62,6 +63,7 @@ struct PlaylistsPage: View {
                 group("收藏的歌单", model.playlists.filter { !$0.owned })
             }
         }
+        .barsPage()
         .navigationTitle("歌单")
         .refreshable { await model.refresh() }
     }
@@ -122,9 +124,10 @@ struct SongListPage: View {
         List {
             Button { player.play(songs, at: 0) } label: { Label("播放全部（\(songs.count)）", systemImage: "play.fill") }
                 .disabled(songs.isEmpty)
-            ForEach(Array(songs.enumerated()), id: \.offset) { i, song in SongRow(song: song) { player.play(songs, at: i) } }
+            ForEach(Array(songs.enumerated()), id: \.offset) { i, song in SongRow(song: song) { player.play(songs, at: i) } }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
+        .barsPage()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -185,6 +188,7 @@ struct SearchPage: View {
             }
         }
         .listStyle(.plain)
+        .barsPage()
         .navigationTitle("搜索")
         .searchable(text: $query, prompt: "歌曲、歌手")
         .onSubmit(of: .search) { search() }
@@ -215,6 +219,7 @@ struct MePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @State private var confirmLogout = false
+    @State private var fontOpen = false
 
     var body: some View {
         @Bindable var model = model
@@ -233,15 +238,24 @@ struct MePage: View {
             }
             Section("播放") {
                 Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
-                    .onChange(of: player.quality) { player.reloadQuality() }
                 Toggle("显示译文", isOn: $model.showTranslation)
             }
             Section("外观") {
                 Picker("主题", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
-                Toggle("随副歌变色", isOn: $model.seaChange)
+                Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
+                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
+                })) { Text("纯色").tag(true); Text("灵动").tag(false) }
+                if model.background.solidFamily {
+                    Toggle("随副歌变色", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
+                }
+                Toggle("播放条显示歌词", isOn: $model.barLyrics)
+                Button("歌词字体") { fontOpen = true }.foregroundStyle(.primary)
+                Picker("震动", selection: $model.haptics) { Text("无").tag(0); Text("轻度").tag(1); Text("重度").tag(2) }
             }
         }
+        .barsPage()
         .navigationTitle("我的")
+        .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .confirmationDialog("退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) { Task { await model.logout() } }
         }

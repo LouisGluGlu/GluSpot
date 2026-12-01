@@ -60,7 +60,7 @@ struct SeaField: Equatable, Sendable {
 enum SeaColors {
     static let charcoal = Rgb(r: 22.0 / 255, g: 22.0 / 255, b: 24.0 / 255)
     static let paper = Rgb(r: 242.0 / 255, g: 242.0 / 255, b: 240.0 / 255)
-    struct Swatch: Equatable, Sendable { var color: Rgb; var share: Double }
+    struct Swatch: Hashable, Sendable { var color: Rgb; var share: Double }
 
     static func pick(_ pool: [Swatch]) -> (before: SeaField, after: SeaField) {
         let coloured = pool.filter { $0.color.hue >= 0 && $0.color.saturation >= 0.15 && $0.share >= 0.003 }

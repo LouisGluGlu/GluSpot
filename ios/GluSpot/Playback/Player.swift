@@ -15,6 +15,11 @@ final class Player {
     private(set) var stream: AudioStream?
     private(set) var lyrics = Lyrics.empty
     private(set) var plan = SeaPlan.plain
+    /// The cover's colours, and its main one (nil until known).
+    private(set) var pool: [SeaColors.Swatch] = []
+    private(set) var tint: Rgb?
+    /// Which way the last skip went (1 next, -1 previous): song-change motion follows it.
+    private(set) var direction = 1
     /// Coarse position for the slider; animations read livePositionMs.
     private(set) var positionMs = 0
     var message: String?
@@ -22,7 +27,7 @@ final class Player {
         didSet { UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeat") }
     }
     var quality = UserDefaults.standard.string(forKey: "quality") ?? "exhigh" {
-        didSet { UserDefaults.standard.set(quality, forKey: "quality"); dropPrefetched() }
+        didSet { UserDefaults.standard.set(quality, forKey: "quality"); dropPrefetched(); if quality != oldValue { reloadQuality() } }
     }
 
     var current: Song? { queue.indices.contains(index) ? queue[index] : nil }
@@ -125,6 +130,7 @@ final class Player {
 
     func step(_ by: Int) {
         guard !queue.isEmpty else { return }
+        direction = by < 0 ? -1 : 1
         index = (index + by + queue.count) % queue.count
         load(autoplay: true)
     }
@@ -133,6 +139,13 @@ final class Player {
     func previous() { livePositionMs > 3000 ? seek(0) : step(-1) }
 
     func next() { failures = 0; step(1) }
+
+    /// A backward swipe: the song before, however far in this one is; at the first song, its start.
+    func skipBack() { failures = 0; if index > 0 { step(-1) } else { seek(0) } }
+
+    var willPlay: Bool { wantsPlay }
+
+    func neighbour(_ by: Int) -> Song? { queue.indices.contains(index + by) ? queue[index + by] : nil }
 
     func seek(_ ms: Int) {
         positionMs = ms
@@ -233,6 +246,8 @@ final class Player {
             let image = await cover, sample = await small
             guard !Task.isCancelled, let self else { return }
             let pool = (sample ?? image).map { CoverPalette.pool($0) } ?? []
+            self.pool = pool
+            self.tint = Tint.album((sample ?? image).map { CoverPalette.pool($0, 12) } ?? [])
             let dark = SeaColors.pick(pool), light = SeaColors.pickLight(pool)
             self.artwork = image
             // Without a cover the page stays the plain theme surface.
