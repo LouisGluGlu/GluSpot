@@ -133,6 +133,22 @@ final class AppModel {
         liked = []
     }
 
+    /// A page another page (or the player) asks for, opened over the tab.
+    var route: Route?
+    var playerUp = false
+    func open(_ r: Route) { route = r }
+
+    let charts = ChartsData()
+    /// Artist pages opened lately, shown at once when opened again.
+    @ObservationIgnored private var artists: [ArtistData] = []
+    func artistData(_ name: String, _ id: Int?) -> ArtistData {
+        if let d = artists.first(where: { $0.name == name && Date().timeIntervalSince($0.made) < 900 && (!$0.songs.isEmpty || $0.loading) }) { return d }
+        artists.removeAll { $0.name == name }
+        let d = ArtistData(name, id)
+        artists = artists.suffix(11) + [d]
+        return d
+    }
+
     func qqSignedIn(_ a: Account) {
         qqAccount = a
         login = nil

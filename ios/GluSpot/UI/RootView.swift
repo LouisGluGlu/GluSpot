@@ -15,6 +15,7 @@ struct RootView: View {
     @State private var bars = Bars()
     @State private var tab = AppTab.home
     @State private var seen: Set<AppTab> = [.home]
+    @State private var paths: [AppTab: NavigationPath] = [:]
     @State private var playerOpen = false
     @State private var turned = false
 
@@ -45,7 +46,7 @@ struct RootView: View {
             ForEach(AppTab.allCases, id: \.self) { t in
                 // A page is made when it is first opened, and kept.
                 if seen.contains(t) {
-                    NavigationStack { page(t).songDestinations() }
+                    NavigationStack(path: Binding(get: { paths[t] ?? NavigationPath() }, set: { paths[t] = $0 })) { page(t).songDestinations() }
                         .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
                 }
             }
@@ -59,6 +60,13 @@ struct RootView: View {
         .fullScreenCover(isPresented: $playerOpen) {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)
+        }
+        .onChange(of: playerOpen) { model.playerUp = playerOpen }
+        .onChange(of: model.route) { _, r in
+            guard let r else { return }
+            model.route = nil
+            playerOpen = false
+            paths[tab, default: NavigationPath()].append(r)
         }
         .sheet(item: $model.login) { LoginPage(platform: $0) }
         .overlay(alignment: .top) { Notice() }
@@ -426,5 +434,12 @@ struct Cover: View {
 extension View {
     func songDestinations() -> some View {
         navigationDestination(for: Playlist.self) { PlaylistPage(playlist: $0) }
+            .navigationDestination(for: Route.self) { r in
+                switch r {
+                case .artist(let name, let id): ArtistPage(name: name, id: id)
+                case .album(let a): AlbumPage(album: a)
+                case .charts(let kind): ChartsPage(kind: kind)
+                }
+            }
     }
 }

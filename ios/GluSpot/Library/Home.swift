@@ -15,7 +15,7 @@ struct RoamMode: Equatable, Identifiable, Sendable {
 
 /// One block of the home page. `account` is "netease:<uid>" or "local".
 struct HomeSection: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case daily, fm, recommended, playlist, recent, again, qqRoam }
+    enum Kind: String, Codable { case daily, fm, recommended, playlist, recent, again, qqRoam, songChart, artistChart }
     var kind: Kind, account: String
     var ref = "", title = "", art = ""
     /// row (covers stacked sideways) or grid (opens downwards).
@@ -28,6 +28,8 @@ struct HomeSection: Codable, Equatable, Identifiable {
         case .daily: "每日推荐"
         case .fm: "网易云漫游"
         case .qqRoam: "QQ 音乐漫游"
+        case .songChart: "歌曲排行榜"
+        case .artistChart: "歌手排行榜"
         case .recommended: "推荐歌单"
         case .recent: "最近播放"
         case .again: "再听一次"
@@ -106,7 +108,8 @@ extension AppModel {
 
     var addableSections: [HomeSection] {
         var seen = Set(sections.map(\.id)), out: [HomeSection] = []
-        for s in defaultSections + playlists.map({ HomeSection(kind: .playlist, account: accountKey, ref: $0.id, title: $0.title, art: $0.artworkUrl, w: 2, h: 2) })
+        for s in defaultSections + [HomeSection(kind: .songChart, account: "local"), HomeSection(kind: .artistChart, account: "local")]
+            + playlists.map({ HomeSection(kind: .playlist, account: accountKey, ref: $0.id, title: $0.title, art: $0.artworkUrl, w: 2, h: 2) })
             + qqPlaylists.map({ HomeSection(kind: .playlist, account: qqKey, ref: $0.id, title: $0.title, art: $0.artworkUrl, w: 2, h: 2) })
             where seen.insert(s.id).inserted { out.append(s) }
         return out

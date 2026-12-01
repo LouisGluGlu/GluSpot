@@ -259,7 +259,7 @@ struct PlayerPage: View {
                     .onTapGesture { if mayTap() { Haptics.tick(); lyricMode.toggle() } }
                     .highPriorityGesture(artDrag(g.size))
                     .offset(x: mix((w - big) / 2, 28), y: mix(top, 8))
-                Meta(size: 22, sub: 18).frame(width: titleWidth / titleScale, alignment: .leading)
+                Meta(size: 22, sub: 18, mayTap: mayTap).frame(width: titleWidth / titleScale, alignment: .leading)
                     .scaleEffect(titleScale, anchor: .topLeading)
                     .frame(width: titleWidth, height: 56, alignment: .topLeading)
                     .contentShape(.rect)
@@ -353,14 +353,21 @@ struct PressGlow: ButtonStyle {
 
 private struct Meta: View {
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
     let size: CGFloat
     let sub: CGFloat
+    let mayTap: () -> Bool
 
     var body: some View {
         ZStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.current?.title ?? "").font(.system(size: size, weight: .bold))
                 Text(player.current?.artist ?? "").font(.system(size: sub)).opacity(0.65)
+                    .contentShape(.rect)
+                    .onTapGesture {
+                        let a = ArtistData.main(player.current?.artist ?? "")
+                        if !a.isEmpty, mayTap() { Haptics.tick(); model.open(.artist(a, nil)) }
+                    }
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)

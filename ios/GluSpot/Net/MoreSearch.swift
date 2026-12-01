@@ -71,12 +71,20 @@ enum MoreSearch {
     struct Row: Equatable, Sendable { var song: Song, platforms: [String] }
     static let order = ["netease", "qq", "apple", "kugou"]
 
+    /// What makes two songs the same: title without versions, and main artist.
+    static func key(_ s: Song) -> String {
+        BiliMatch.norm(BiliMatch.coreTitle(s.title)) + "|" + BiliMatch.norm(Hans.of(s.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map(String.init) ?? ""))
+    }
+
+    /// Whose copy plays: a signed-in platform that says it will play it, then one that may, then any.
+    static func pick(_ by: [String: Song], _ signedIn: Set<String>) -> Song? {
+        let mine = order.compactMap { signedIn.contains($0) ? by[$0] : nil }
+        return mine.first { $0.playable == true } ?? mine.first { $0.playable == nil } ?? order.lazy.compactMap { by[$0] }.first
+    }
+
     /// Every source's results by rank, alternating, one row per song (same title and main artist); the row's
     /// song is the copy to play: a signed-in platform that says it will play it, then one that may, then any.
     static func merge(_ lists: [(name: String, songs: [Song])], signedIn: Set<String>) -> [Row] {
-        func key(_ s: Song) -> String {
-            BiliMatch.norm(BiliMatch.coreTitle(s.title)) + "|" + BiliMatch.norm(s.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map(String.init) ?? "")
-        }
         var keys: [String] = [], rows: [String: [(name: String, song: Song)]] = [:]
         for i in 0..<(lists.map(\.songs.count).max() ?? 0) {
             for l in lists where i < l.songs.count {
@@ -87,9 +95,7 @@ enum MoreSearch {
         }
         return keys.compactMap { k in
             guard let all = rows[k] else { return nil }
-            let mine = order.compactMap { n in signedIn.contains(n) ? all.first { $0.name == n }?.song : nil }
-            let pick = mine.first { $0.playable == true } ?? mine.first { $0.playable == nil } ?? order.lazy.compactMap { n in all.first { $0.name == n }?.song }.first
-            return pick.map { Row(song: $0, platforms: all.map(\.name)) }
+            return pick(Dictionary(all.map { ($0.name, $0.song) }) { a, _ in a }, signedIn).map { Row(song: $0, platforms: all.map(\.name)) }
         }
     }
 }

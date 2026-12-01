@@ -371,4 +371,27 @@ final class CoreTests: XCTestCase {
         // Cut short: refused, never read past the end.
         XCTAssertNil(try? QqPush.properties(QqPush.varInt(props.count) + Array(props.dropLast(4)), 0))
     }
+
+    func testChartsJoinPlatforms() {
+        func a(_ n: String, _ r: Int, id: Int = 0, last: Int = 0) -> ChartArtist { ChartArtist(id: id, name: n, avatar: "", rank: r, lastRank: last) }
+        let m = Charts.merge([(name: "netease", list: [a("甲", 1, id: 7, last: 3), a("乙 (B)", 2)]), (name: "qq", list: [a("乙", 1), a("丙", 2)])])
+        // 乙: 1/2 + 1; 甲: 1; 丙: 1/2.
+        XCTAssertEqual(m.map(\.name), ["乙", "甲", "丙"])
+        XCTAssertEqual(m[0].ranks, ["netease": 2, "qq": 1])
+        XCTAssertEqual(m[1].trend, 2)
+        XCTAssertEqual(m[1].neteaseId, 7)
+        XCTAssertNil(m[2].trend)
+    }
+
+    func testMvStart() {
+        func mv(_ name: String, _ ms: Int) -> Mv { Mv(id: 1, name: name, still: "", durationMs: ms) }
+        XCTAssertTrue(MvMatch.own(mv("晴天", 1)))
+        XCTAssertFalse(MvMatch.own(mv("晴天 Live", 1)))
+        XCTAssertFalse(MvMatch.own(mv("演唱会花絮", 1)))
+        XCTAssertEqual(MvMatch.of("晴天 (Deluxe)", [mv("晴天 现场", 1), mv("晴天", 2)])?.durationMs, 2)
+        XCTAssertEqual(MvMatch.start(mv("a", 200_000), songMs: 198_000, chorus: 60_000), 60_000)
+        XCTAssertEqual(MvMatch.start(mv("a", 260_000), songMs: 200_000, chorus: 60_000), 120_000)
+        XCTAssertEqual(MvMatch.start(mv("a", 100_000), songMs: 200_000, chorus: 98_000), 47_500)
+        XCTAssertEqual(MvMatch.start(mv("a", 100_000), songMs: 0, chorus: nil), 47_500)
+    }
 }

@@ -196,6 +196,16 @@ struct HomePage: View {
             case .fm:
                 FeatureCard(title: "网易云漫游", subtitle: "风格：\(model.roamMode.label)", plain: (Rgb(r: 0.227, g: 0.482, b: 0.835), Rgb(r: 0.106, g: 0.165, b: 0.42)),
                             mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { Task { await model.playRoam() } } }
+            case .songChart:
+                let top = model.charts.songs[model.charts.song] ?? []
+                FeatureCard(title: "歌曲排行榜", subtitle: top.isEmpty ? "网易云 · QQ 音乐 · 酷狗 综合排名" : top.prefix(3).map(\.song.title).joined(separator: " · "),
+                            plain: (Rgb(hex: 0xFF7A45), Rgb(hex: 0xC2185B)), mark: "G", arts: Array(top.prefix(6).map(\.song.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { model.open(.charts("songs")) } }
+                    .task { await model.charts.loadSongs(model, model.charts.song) }
+            case .artistChart:
+                let top = model.charts.artists[model.charts.region] ?? []
+                FeatureCard(title: "歌手排行榜", subtitle: top.isEmpty ? "网易云 · QQ 音乐 · 酷狗 综合排名" : top.prefix(3).map(\.name).joined(separator: " · "),
+                            plain: (Rgb(hex: 0x7B4BFF), Rgb(hex: 0x2B1F7A)), mark: "G", arts: Array(top.prefix(6).map(\.avatar).filter { !$0.isEmpty }.prefix(3))) { tap { model.open(.charts("artists")) } }
+                    .task { await model.charts.loadArtists(model, model.charts.region) }
             case .qqRoam:
                 FeatureCard(title: "QQ 音乐漫游", subtitle: "风格：猜你喜欢", plain: (Rgb(r: 0.192, g: 0.761, b: 0.486), Rgb(r: 0.075, g: 0.42, b: 0.271)),
                             mark: "Q", arts: []) { tap { Task { await model.playQqRoam() } } }

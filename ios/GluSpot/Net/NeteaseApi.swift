@@ -4,7 +4,7 @@ import Foundation
 struct NeteaseApi: Sendable {
     let client: NcmClient
 
-    private func ok(_ body: Json) throws -> Json {
+    func ok(_ body: Json) throws -> Json {
         let code = body.int("code", -1)
         if [301, 401, 403].contains(code) { throw NcmError(code: "auth_required", message: "登录已失效，请重新扫码登录") }
         if code != 200 {

@@ -59,21 +59,21 @@ struct PlaylistPage: View {
 
     var body: some View {
         Group {
-            if let songs { SongListPage(title: playlist.title, songs: songs) }
-            else if let failed {
+            if let failed {
                 ContentUnavailableView {
                     Label("加载失败", systemImage: "exclamationmark.triangle")
                 } description: { Text(failed) } actions: { Button("重试") { Task { await load() } } }
-            } else { ProgressView() }
+            } else {
+                CollectionPage(title: playlist.title, cover: playlist.artworkUrl, songs: songs) { pin }
+            }
         }
-        .navigationTitle(playlist.title)
-        .navigationBarTitleDisplayMode(.inline)
         .task { if songs == nil { await load() } }
-        .toolbar {
+    }
+
+    @ViewBuilder private var pin: some View {
             if !model.signedIn.isEmpty {
                 Button(model.pinned(playlist.id) ? "取消置顶" : "置顶到首页", systemImage: model.pinned(playlist.id) ? "pin.slash" : "pin") { Haptics.confirm(); model.togglePin(playlist) }
             }
-        }
     }
 
     private func load() async {
@@ -85,51 +85,10 @@ struct PlaylistPage: View {
 }
 
 struct SongListPage: View {
-    @Environment(Player.self) private var player
     let title: String
     let songs: [Song]
 
-    var body: some View {
-        List {
-            Button { player.play(songs, at: 0) } label: { Label("播放全部（\(songs.count)）", systemImage: "play.fill") }
-                .disabled(songs.isEmpty)
-                .listRowBackground(Color.clear)
-            ForEach(Array(songs.enumerated()), id: \.offset) { i, song in SongRow(song: song) { player.play(songs, at: i) } }.listRowBackground(Color.clear)
-        }
-        .listStyle(.plain)
-        .barsPage()
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct SongRow: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Player.self) private var player
-    let song: Song
-    let play: () -> Void
-
-    var body: some View {
-        Button(action: play) {
-            HStack(spacing: 12) {
-                Cover(url: song.artworkUrl, px: 150, radius: 8).frame(width: 46, height: 46)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title).lineLimit(1)
-                        .foregroundStyle(player.current?.id == song.id ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if model.liked.contains(song.id) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.tint) }
-            }
-            .opacity(song.playable == false ? 0.45 : 1)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .contextMenu {
-            Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(song) }
-            Button(model.liked.contains(song.id) ? "取消喜欢" : "喜欢", systemImage: "heart") { Task { await model.toggleLike(song) } }
-        }
-    }
+    var body: some View { CollectionPage(title: title, cover: "", songs: songs) { EmptyView() } }
 }
 
 /// 搜索: every platform at once as you type, the best match large; a tap plays the song right after the current one.
@@ -139,6 +98,7 @@ struct SearchPage: View {
     @AppStorage("searchHistory") private var stored = ""
     @State private var query = ""
     @State private var results: [MoreSearch.Row]?
+    @State private var artist: ArtistInfo?
     @State private var busy = false
     @State private var editing = false
     @State private var confirmClear = false
@@ -151,12 +111,15 @@ struct SearchPage: View {
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
             if let results {
                 if results.isEmpty { Text("没有找到「\(query)」").foregroundStyle(.secondary).listRowBackground(Color.clear).listRowSeparator(.hidden) }
+                if let artist, !results.isEmpty {
+                    Button { Haptics.confirm(); remember(); model.open(.artist(artist.name, artist.id)) } label: { who(artist) }
+                        .buttonStyle(CardPress()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+                }
                 ForEach(Array(results.enumerated()), id: \.element.song.id) { i, row in
                     Button { play(row.song) } label: { if i == 0 { best(row) } else { line(row) } }
                         .buttonStyle(CardPress())
-                        .contextMenu {
-                            Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(row.song) }
-                        }
+                        .contextMenu { SongMenu(song: row.song) }
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
                 }
@@ -208,6 +171,22 @@ struct SearchPage: View {
             }
             if editing { Text("点一条即可删除").font(.system(size: 12)).foregroundStyle(.secondary) }
         }
+    }
+
+    /// The artist this search is, above the songs.
+    private func who(_ a: ArtistInfo) -> some View {
+        HStack(spacing: 14) {
+            Cover(url: a.avatar, px: 200, radius: 28).frame(width: 56, height: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("歌手").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(a.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                Text("\(a.songCount) 首歌曲 · \(a.albumCount) 张专辑").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 22, style: .continuous))
     }
 
     private func best(_ row: MoreSearch.Row) -> some View {
@@ -272,9 +251,16 @@ struct SearchPage: View {
         async let qq = model.qq.search(q)
         async let apple = MoreSearch.apple(q)
         async let kugou = MoreSearch.kugou(q)
+        async let people = (try? await model.api.searchArtists(q, limit: 3)) ?? []
         let lists = await [(name: "netease", songs: netease), (name: "qq", songs: qq), (name: "apple", songs: apple), (name: "kugou", songs: kugou)]
         if Task.isCancelled { return }
-        withAnimation(.appleSmooth) { results = MoreSearch.merge(lists, signedIn: model.signedIn) }
+        let k = BiliMatch.norm(q)
+        let who = await people.first { a in
+            let n = BiliMatch.norm(a.name)
+            return n == k || a.alias.contains { BiliMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
+        }
+        if Task.isCancelled { return }
+        withAnimation(.appleSmooth) { artist = who; results = MoreSearch.merge(lists, signedIn: model.signedIn) }
         busy = false
     }
 }
