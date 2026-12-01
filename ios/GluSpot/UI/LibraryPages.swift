@@ -131,55 +131,165 @@ struct SongRow: View {
     }
 }
 
+/// 搜索: every platform at once as you type, the best match large; a tap plays the song right after the current one.
 struct SearchPage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @AppStorage("searchHistory") private var stored = ""
     @State private var query = ""
-    @State private var results: [Song]?
+    @State private var results: [MoreSearch.Row]?
     @State private var busy = false
-    @State private var task: Task<Void, Never>?
+    @State private var editing = false
+    @State private var confirmClear = false
 
     private var history: [String] { stored.isEmpty ? [] : stored.components(separatedBy: "\n") }
 
     var body: some View {
         List {
-            if busy {
-                ProgressView().frame(maxWidth: .infinity)
-            } else if let results {
-                if results.isEmpty { ContentUnavailableView.search(text: query) }
-                ForEach(Array(results.enumerated()), id: \.offset) { i, song in SongRow(song: song) { player.play(results, at: i) } }
-            } else {
-                ForEach(history, id: \.self) { h in Button(h) { query = h; search() } }
-                    .onDelete { gone in
-                        stored = history.enumerated().filter { !gone.contains($0.offset) }.map(\.element).joined(separator: "\n")
-                    }
-            }
+            Text("聚合 网易云 · QQ 音乐 · Apple Music · 酷狗").font(.system(size: 12)).foregroundStyle(.secondary)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            if let results {
+                if results.isEmpty { Text("没有找到「\(query)」").foregroundStyle(.secondary).listRowBackground(Color.clear).listRowSeparator(.hidden) }
+                ForEach(Array(results.enumerated()), id: \.element.song.id) { i, row in
+                    Button { play(row.song) } label: { if i == 0 { best(row) } else { line(row) } }
+                        .buttonStyle(CardPress())
+                        .contextMenu {
+                            Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(row.song) }
+                        }
+                        .listRowBackground(Color.clear).listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+                }
+            } else if busy {
+                ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            } else if history.isEmpty {
+                Text("输入歌名、歌手或专辑，边打边搜；点一首歌会排在正在播放的后面。").font(.system(size: 14)).foregroundStyle(.secondary)
+                    .listRowBackground(Color.clear).listRowSeparator(.hidden)
+            } else { recent.listRowBackground(Color.clear).listRowSeparator(.hidden) }
         }
         .listStyle(.plain)
+        .scrollDismissesKeyboard(.immediately)
         .barsPage()
         .navigationTitle("搜索")
-        .searchable(text: $query, prompt: "歌曲、歌手")
-        .onSubmit(of: .search) { search() }
-        .onChange(of: query) { _, q in if q.isEmpty { task?.cancel(); busy = false; results = nil } }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "歌曲、歌手、专辑")
+        .onSubmit(of: .search) { remember() }
+        .task(id: query) { await search() }
+        .confirmationDialog("清除全部搜索记录？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清除", role: .destructive) { stored = ""; editing = false }
+        } message: { Text("最近搜索会全部删除，无法恢复。") }
     }
 
-    private func search() {
-        let q = query.trimmed
-        if q.isEmpty { return }
-        stored = ([q] + history.filter { $0 != q }).prefix(20).joined(separator: "\n")
-        task?.cancel()
-        busy = true
-        task = Task {
-            do {
-                let found = try await model.api.search(q)
-                if Task.isCancelled { return }
-                results = found
-            } catch {
-                if Task.isCancelled { return }
-                model.report(error)
+    /// Recent searches. Deleting is a mode of its own, so a tap can never remove one by accident.
+    private var recent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("最近搜索").font(.system(size: 17, weight: .bold))
+                Spacer()
+                if editing { Button("全部清除", role: .destructive) { confirmClear = true } }
+                Button(editing ? "完成" : "编辑") { Haptics.tick(); withAnimation(.appleSnappy) { editing.toggle() } }.fontWeight(.semibold)
             }
-            busy = false
+            .buttonStyle(.borderless)
+            WordFlow(gap: 8) {
+                ForEach(history, id: \.self) { h in
+                    Button {
+                        Haptics.tick()
+                        if editing { withAnimation(.appleSnappy) { stored = history.filter { $0 != h }.joined(separator: "\n") } } else { query = h }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(h).font(.system(size: 14)).lineLimit(1)
+                            if editing { Image(systemName: "xmark.circle.fill").font(.system(size: 14)).opacity(0.5) }
+                        }
+                        .frame(maxWidth: 240).fixedSize()
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.primary.opacity(0.07), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if editing { Text("点一条即可删除").font(.system(size: 12)).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func best(_ row: MoreSearch.Row) -> some View {
+        HStack(spacing: 14) {
+            Cover(url: row.song.artworkUrl, px: 240, radius: 14).frame(width: 84, height: 84)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack { Text("最佳匹配").font(.system(size: 12)).foregroundStyle(.secondary); Marks(platforms: row.platforms) }
+                Text(marked(row.song.title)).font(.system(size: 19, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(marked(row.song.artist)).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "play.fill").foregroundStyle(.white).frame(width: 42, height: 42).background(.tint, in: .circle)
+        }
+        .padding(12)
+        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 22, style: .continuous))
+    }
+
+    private func line(_ row: MoreSearch.Row) -> some View {
+        HStack(spacing: 12) {
+            Cover(url: row.song.artworkUrl, px: 150, radius: 10).frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(marked(row.song.title)).font(.system(size: 16)).lineLimit(1)
+                Text(marked([row.song.artist, row.song.album].filter { !$0.isEmpty }.joined(separator: " · "))).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Marks(platforms: row.platforms)
+            Text(PlayerPage.time(row.song.durationMs)).font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16, style: .continuous))
+    }
+
+    /// The parts that match the query's words.
+    private func marked(_ text: String) -> AttributedString {
+        var out = AttributedString(text)
+        for word in query.split(whereSeparator: \.isWhitespace) {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: word, options: .caseInsensitive) {
+                out[r].foregroundColor = .accentColor
+                out[r].inlinePresentationIntent = .stronglyEmphasized
+                from = r.upperBound
+            }
+        }
+        return out
+    }
+
+    private func play(_ song: Song) { Haptics.confirm(); remember(); player.playNow(song) }
+
+    private func remember() {
+        let q = query.trimmed
+        if !q.isEmpty { stored = ([q] + history.filter { $0 != q }).prefix(12).joined(separator: "\n") }
+    }
+
+    private func search() async {
+        let q = query.trimmed
+        guard !q.isEmpty else { results = nil; busy = false; return }
+        // After a short pause in the typing.
+        try? await Task.sleep(for: .milliseconds(350))
+        if Task.isCancelled { return }
+        busy = true
+        async let netease = (try? model.api.search(q)) ?? []
+        async let qq = MoreSearch.qq(q)
+        async let apple = MoreSearch.apple(q)
+        async let kugou = MoreSearch.kugou(q)
+        let lists = await [(name: "netease", songs: netease), (name: "qq", songs: qq), (name: "apple", songs: apple), (name: "kugou", songs: kugou)]
+        if Task.isCancelled { return }
+        withAnimation(.appleSmooth) { results = MoreSearch.merge(lists, signedIn: model.account == nil ? [] : ["netease"]) }
+        busy = false
+    }
+}
+
+/// The platforms a song is on: small squares, each half over the next.
+struct Marks: View {
+    let platforms: [String]
+    private static let look: [String: (String, Color)] = ["netease": ("网", Brand.netease), "qq": ("Q", Color(red: 0.19, green: 0.76, blue: 0.49)),
+                                                          "apple": ("A", Color(red: 0.98, green: 0.18, blue: 0.28)), "kugou": ("酷", Color(red: 0.17, green: 0.64, blue: 0.98))]
+    var body: some View {
+        HStack(spacing: -6) {
+            ForEach(Array(platforms.prefix(4).enumerated()), id: \.element) { i, p in
+                let l = Self.look[p] ?? ("G", Brand.gluspot)
+                Text(l.0).font(.system(size: 10, weight: .black)).foregroundStyle(.white).frame(width: 18, height: 18)
+                    .background(l.1, in: .rect(cornerRadius: 5.5)).shadow(radius: 1).zIndex(Double(-i))
+            }
         }
     }
 }

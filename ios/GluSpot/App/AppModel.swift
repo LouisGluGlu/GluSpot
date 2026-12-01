@@ -116,6 +116,7 @@ final class AppModel {
     }
 
     func toggleLike(_ song: Song) async {
+        guard LyricService.isNetease(song.id) else { error = "这首歌不在网易云，暂时不能收藏"; return }
         guard account != nil else { loginOpen = true; return }
         let on = !liked.contains(song.id)
         mark(song.id, on)

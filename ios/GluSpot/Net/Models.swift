@@ -21,12 +21,15 @@ struct Playlist: Identifiable, Hashable, Sendable, Codable {
 
 struct Account: Hashable, Sendable { var userId: String; var nickname: String; var avatarUrl: String }
 
-struct AudioStream: Sendable { var url: URL; var level: String; var bitrate: Int; var type: String; var trial: Bool }
+struct AudioStream: Sendable { var url: URL; var level: String; var bitrate: Int; var type: String; var trial: Bool
+    /// Non-empty when another platform played the song in place of its own.
+    var via = ""
+}
 
 enum QrState: Sendable { case waiting, scanned, confirmed, expired }
 
 /// Raw lyric texts from one source; Lyrics.parse picks the richest timing.
-struct LyricSource: Sendable { var yrc = "", lrc = "", translation = "", ttml = "" }
+struct LyricSource: Sendable { var yrc = "", lrc = "", translation = "", ttml = "", qrc = "" }
 
 struct NcmError: LocalizedError, Sendable {
     var code: String

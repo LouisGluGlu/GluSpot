@@ -273,4 +273,75 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(h.listenMs, ["netease": 2000])
         XCTAssertEqual(["qq:x", "12", "gs-1"].map { PlayHistory.platform($0) }, ["qq", "netease", "other"])
     }
+
+    // MARK: ported from Android's QrcTest, TrackMatchTest, QqMusicTest and BiliMatchTest
+
+    func testQrcDecryptsWhatTheDesktopDecrypts() throws {
+        let hex = "C90DB2E3F6940A43538B45865EB6753863C981F936A71A093B450246D48B65F00E18C3F4862A65A894F936992C633D0FF4D53DAD7B0E16CCECDAD4369797CD4C825FAE98805C9369"
+        let text = try Qrc.decrypt(hex)
+        XCTAssertEqual(text, "<Lyric_1 LyricType=\"1\" LyricContent=\"[1000,2000]你(1000,500)好(1500,1500)\n\"/>")
+        let lines = Lyrics.parseQrc(text)
+        XCTAssertEqual(lines.map(\.text), ["你好"])
+        XCTAssertEqual(lines.first?.words.last?.startMs, 1500)
+        // Cut short, or not a QRC at all: refused, never half a lyric.
+        XCTAssertNil(try? Qrc.decrypt(String(hex.dropLast(16))))
+        XCTAssertNil(try? Qrc.decrypt("00112233445566778899AABBCCDDEEFF"))
+        XCTAssertNil(try? Qrc.decrypt("xyz"))
+    }
+
+    func testTrackMatch() {
+        func s(_ t: String, _ a: String, _ ms: Int, _ t2: String, _ a2: String, _ ms2: Int) -> Int { TrackMatch.score(t, a, ms, t2, a2, ms2) }
+        XCTAssertTrue(s("晴天", "周杰伦", 269_000, "晴天", "周杰伦", 269_500) >= 98)
+        XCTAssertTrue(s("Hello, World (feat. B)", "A / B", 200_000, "Hello World", "A", 201_000) >= TrackMatch.exact)
+        XCTAssertTrue(s("月光（轻音乐）", "蔡遇夏", 116_000, "月光", "蔡遇夏", 0) >= TrackMatch.likely)
+        XCTAssertTrue(s("晴天", "周杰伦", 269_000, "晴天 (Live)", "周杰伦", 268_000) < TrackMatch.exact)
+        XCTAssertEqual(s("晴天", "周杰伦", 269_000, "晴天", "某某某", 269_000), 0)
+        XCTAssertEqual(s("晴天", "周杰伦", 269_000, "晴天", "周杰伦", 420_000), 0)
+        XCTAssertEqual(s("夜曲", "周杰伦", 226_000, "七里香", "周杰伦", 226_000), 0)
+        XCTAssertTrue(s("Alive", "Sia", 263_000, "Alive", "Sia", 263_000) >= 98)
+    }
+
+    func testQqSong() throws {
+        let item = #"{"id":102065756,"mid":"001Qu4I30eVFYb","name":"晴天","interval":269,"file":{"media_mid":"0039MnYb0qxYhV"},"singer":[{"name":"周杰伦"}],"album":{"mid":"000MkMni19ClKG","name":"叶惠美"}}"#
+        let song = try XCTUnwrap(QqSong.song(try XCTUnwrap(JsonText.object(Data(item.utf8)))))
+        XCTAssertEqual(song.id, "qq:001Qu4I30eVFYb:0039MnYb0qxYhV:102065756")
+        XCTAssertEqual(song.artist, "周杰伦")
+        XCTAssertEqual(song.durationMs, 269_000)
+        XCTAssertEqual(QqSong.mids(song.id)?.mid, "001Qu4I30eVFYb")
+        XCTAssertEqual(QqSong.mids(song.id)?.media, "0039MnYb0qxYhV")
+        XCTAssertEqual(QqSong.number(song.id), "102065756")
+        XCTAssertEqual(NcmCrypto.md5Hex("abc"), "900150983cd24fb0d6963f7d28e17f72")
+    }
+
+    func testBiliMatch() {
+        let sunny = BiliMatch.Song(title: "晴天", artist: "周杰伦", durationMs: 269_000)
+        func v(_ id: String, _ t: String, _ a: String, _ ms: Int, _ plays: Int, _ c: String) -> BiliMatch.Video { .init(bvid: id, title: t, author: a, durationMs: ms, plays: plays, category: c) }
+        let found = [v("BV1BZbSzZEGT", "【𝐇𝐢-𝐑𝐞𝐬无损音质】｜《晴天》- 周杰伦 -‘故事的小黄花’", "VV音乐局", 270_000, 3_595_167, "音乐综合"),
+                     v("BV1d4411N7zD", "【4K修复】周杰伦 - 晴天MV 2160P修复版", "zyl2012_音乐无限", 317_000, 17_755_047, "MV"),
+                     v("BV1nnWFzGEJQ", "周杰伦——《晴天》", "寻意zzzz", 267_000, 536_149, "音乐综合"),
+                     v("BV1k1Gcz9ETR", "【4K Hi-Res】晴天-周杰伦", "如歌如梦", 270_000, 1_302_830, "音乐综合"),
+                     v("BVpiano", "《晴天》周杰伦-钢琴教程（4/5级）", "梦露piano", 0, 35_762, "")]
+        XCTAssertEqual(BiliMatch.best(sunny, found)?.bvid, "BV1BZbSzZEGT")
+        XCTAssertTrue(BiliMatch.score(sunny, found[1]) < BiliMatch.accept)
+        XCTAssertTrue(BiliMatch.score(sunny, found[4]) < BiliMatch.accept)
+        XCTAssertNil(BiliMatch.best(sunny, [v("BVc", "晴天 周杰伦 翻唱 女声版", "someone", 268_000, 900_000, "翻唱")]))
+        XCTAssertNil(BiliMatch.best(sunny, [v("BVx", "晴天（完整版）", "某歌手", 269_000, 2_000_000, "音乐综合")]))
+        XCTAssertEqual(BiliMatch.score(sunny, v("BVo", "周杰伦 - 稻香", "周杰伦", 223_000, 9_000_000, "音乐综合")), -.infinity)
+        let pages = [BiliMatch.Part(cid: 1, name: "01 七里香", durationMs: 299_000), .init(cid: 2, name: "02 晴天", durationMs: 270_000), .init(cid: 3, name: "03 稻香", durationMs: 223_000)]
+        XCTAssertEqual(BiliMatch.part(pages, videoTitle: "周杰伦经典合集", title: "晴天", durationMs: 269_000), 2)
+        XCTAssertNil(BiliMatch.part([.init(cid: 9, name: "", durationMs: 600_000)], videoTitle: "晴天 周杰伦", title: "晴天", durationMs: 269_000))
+        XCTAssertEqual(BiliMatch.part([.init(cid: 9, name: "", durationMs: 275_000)], videoTitle: "晴天 周杰伦", title: "晴天", durationMs: 269_000), 9)
+        XCTAssertEqual(BiliMatch.queries(sunny), ["晴天 周杰伦 无损", "周杰伦 晴天 无损", "晴天 无损"])
+    }
+
+    func testSearchMerge() {
+        func s(_ id: String, _ t: String, _ a: String, _ p: Bool?) -> Song { Song(id: id, title: t, artist: a, album: "", artworkUrl: "", durationMs: 0, playable: p) }
+        let lists = [(name: "netease", songs: [s("1", "晴天", "周杰伦", false), s("2", "稻香", "周杰伦", true)]),
+                     (name: "qq", songs: [s("qq:a", "晴天 (Remaster)", "周杰伦 / 某人", true)]), (name: "apple", songs: [s("am:9", "夜曲", "周杰伦", nil)])]
+        let anyone = MoreSearch.merge(lists, signedIn: [])
+        XCTAssertEqual(anyone.map(\.song.id), ["1", "am:9", "2"])
+        XCTAssertEqual(anyone[0].platforms, ["netease", "qq"])
+        XCTAssertEqual(MoreSearch.merge(lists, signedIn: ["netease", "qq"])[0].song.id, "qq:a")
+        XCTAssertEqual(Hans.of("周杰倫"), "周杰伦")
+    }
 }

@@ -23,6 +23,7 @@ struct PlayerPage: View {
     @State private var morphBase: CGFloat = 0
     @State private var turn = 0.0
     @State private var fontOpen = false
+    @State private var sourcesOpen = false
     @State private var routes = RouteOpener()
 
     private var plan: SeaPlan {
@@ -65,6 +66,7 @@ struct PlayerPage: View {
         .onChange(of: lyricMode) { _, on in withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 } }
         .animation(.appleBouncy, value: panel)
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
+        .sheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
         .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { close() } }
         .onAppear { Haptics.land() }
@@ -88,7 +90,7 @@ struct PlayerPage: View {
             if !Task.isCancelled { hidden = false }
         } else if !hidden, !voiceOver {
             try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled, !fontOpen, axis == 0 { hidden = true }
+            if !Task.isCancelled, !fontOpen, !sourcesOpen, axis == 0 { hidden = true }
         }
     }
 
@@ -217,6 +219,7 @@ struct PlayerPage: View {
                 let on = model.liked.contains(song.id)
                 Button(on ? "取消收藏" : "收藏到我喜欢", systemImage: on ? "heart.fill" : "heart") { Task { await model.toggleLike(song) } }
             }
+            Button("歌词与封面来源", systemImage: "arrow.left.arrow.right") { sourcesOpen = true }
             Button("投放与输出", systemImage: "airplayaudio") { routes.open() }
             Button("歌词字体", systemImage: "textformat.size") { fontOpen = true }
             Section {
@@ -433,7 +436,7 @@ private struct QualityBadge: View {
                     Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }.pickerStyle(.inline).labelsHidden()
                 }
             } label: {
-                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + "  ▾")
+                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.primary)
                     .padding(.horizontal, 12).frame(height: 30).glassEffect(.regular.interactive(), in: .capsule)
             }
@@ -525,6 +528,78 @@ struct FontSheet: View {
             }
             .navigationTitle("歌词字体")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// Lyrics and cover sources for the playing song; a choice is remembered for it.
+private struct SourcesSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    @Environment(\.dismiss) private var dismiss
+    @State private var found: [LyricOrigin: String] = [:]
+    @State private var covers: [(label: String, url: String)]?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(LyricOrigin.allCases) { o in
+                        let state = found[o] ?? "正在查找…"
+                        Button { Haptics.confirm(); player.chooseLyrics(o); dismiss() } label: {
+                            HStack {
+                                Image(systemName: "checkmark").opacity(o == player.lyricOrigin ? 1 : 0)
+                                Text(o.label)
+                                Spacer()
+                                Text(state).foregroundStyle(.secondary)
+                            }
+                        }
+                        .foregroundStyle(.primary)
+                        .disabled(!state.hasPrefix("逐"))
+                    }
+                    if let s = player.current, LyricService.lyricChoice(s.id) != nil { Button("恢复自动选择") { player.chooseLyrics(nil); dismiss() } }
+                } header: { Text("歌词") } footer: { Text("这首歌对不上时换一个；选过的会记住，下次播放直接用。") }
+                Section("封面") {
+                    if let covers {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 12) {
+                                ForEach(covers, id: \.url) { c in
+                                    Button {
+                                        Haptics.confirm()
+                                        player.chooseCover(c.url == covers.first?.url ? nil : c.url)
+                                        dismiss()
+                                    } label: {
+                                        VStack(spacing: 4) {
+                                            Cover(url: c.url, radius: 14).frame(width: 86, height: 86)
+                                                .overlay { if c.url == player.current?.artworkUrl { RoundedRectangle(cornerRadius: 14).stroke(.primary, lineWidth: 2) } }
+                                            Text(c.label).font(.system(size: 12))
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    } else { Text("正在查找…").foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("歌词与封面来源")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .task(id: player.current?.id) {
+            guard let song = player.current else { return }
+            let service = LyricService(api: model.api), own = player.ownArt[song.id] ?? song.artworkUrl
+            found = [:]
+            covers = nil
+            await withTaskGroup(of: (LyricOrigin, String).self) { group in
+                for o in LyricOrigin.allCases {
+                    group.addTask {
+                        let l = await service.lyrics(o, song)
+                        return (o, l.map { ($0.wordTimed ? "逐字" : "逐行") + " · \($0.lines.count) 行" } ?? "没有")
+                    }
+                }
+                for await (o, s) in group { found[o] = s }
+            }
+            covers = await service.covers(song, own: own)
         }
     }
 }

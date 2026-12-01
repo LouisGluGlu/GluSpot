@@ -14,6 +14,10 @@ final class Player {
     private(set) var loading = false
     private(set) var stream: AudioStream?
     private(set) var lyrics = Lyrics.empty
+    /// Which source the shown lyrics came from.
+    private(set) var lyricOrigin: LyricOrigin?
+    /// Songs' own covers, where another one was chosen.
+    private(set) var ownArt: [String: String] = [:]
     private(set) var plan = SeaPlan.plain
     /// The cover's colours, and its main one (nil until known).
     private(set) var pool: [SeaColors.Swatch] = []
@@ -181,6 +185,35 @@ final class Player {
 
     var willPlay: Bool { wantsPlay }
 
+    /// Puts the song right after the one playing and plays it, without touching the rest of the queue.
+    func playNow(_ song: Song) {
+        if queue.isEmpty { play([song], at: 0); return }
+        queue.insert(song, at: index + 1)
+        step(1)
+    }
+
+    /// The remembered cover, so the page, the bar and the lock screen all show it.
+    private func dress() {
+        guard let s = current, let chosen = LyricService.coverChoice(s.id), chosen != s.artworkUrl else { return }
+        if ownArt[s.id] == nil { ownArt[s.id] = s.artworkUrl }
+        queue[index].artworkUrl = chosen
+    }
+
+    func chooseCover(_ url: String?) {
+        guard let s = current else { return }
+        LyricService.setCoverChoice(s.id, url)
+        if let url { if ownArt[s.id] == nil { ownArt[s.id] = s.artworkUrl }; queue[index].artworkUrl = url }
+        else if let own = ownArt[s.id] { queue[index].artworkUrl = own }
+        if let now = current { loadDetails(now) }
+    }
+
+    /// Use this source for the song from now on (nil: back to automatic).
+    func chooseLyrics(_ o: LyricOrigin?) {
+        guard let s = current else { return }
+        LyricService.setLyricChoice(s.id, o)
+        loadDetails(s)
+    }
+
     func neighbour(_ by: Int) -> Song? { queue.indices.contains(index + by) ? queue[index + by] : nil }
 
     func seek(_ ms: Int) {
@@ -240,6 +273,7 @@ final class Player {
     // MARK: loading
 
     private func load(autoplay: Bool, from start: Int = 0) {
+        dress()
         guard let song = current else { return }
         loadTask?.cancel()
         prefetchTask?.cancel()
@@ -263,7 +297,7 @@ final class Player {
             do {
                 let s: AudioStream
                 if let p = self?.prefetched, p.id == song.id, Date().timeIntervalSince(p.at) < 600 { s = p.stream }
-                else { s = try await api.stream(song.id, level: quality) }
+                else { s = try await Streams(api: api).stream(song, level: quality) }
                 guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
                 self.prefetched = nil
                 self.start(s, at: start)
@@ -317,11 +351,12 @@ final class Player {
     private func loadDetails(_ song: Song) {
         detailTask?.cancel()
         lyrics = .empty
+        lyricOrigin = nil
         artwork = nil
         plan = .plain
         detailTask = Task { [weak self, api] in
             async let words = LyricService(api: api).load(song)
-            async let chorus = api.chorusStartMs(song.id)
+            async let chorus = LyricService.isNetease(song.id) ? api.chorusStartMs(song.id) : nil
             async let cover = Player.image(song.artworkUrl, 600)
             // The size Android picks colours from; another size gives other colours.
             async let small = Player.image(song.artworkUrl, 200)
@@ -341,9 +376,11 @@ final class Player {
             if !pool.isEmpty { self.plan = SeaPlan(dark: .init(before: dark.before, after: dark.after),
                                 light: .init(before: light.before, after: light.after), changeEndMs: nil) }
             self.publish()
-            let l = await words, c = await chorus
+            let found = await words, c = await chorus
             guard !Task.isCancelled else { return }
+            let l = found.lyrics
             self.lyrics = l
+            self.lyricOrigin = found.origin
             let section = SeaClimax.lyricSection(l.lines.map { .init(ms: $0.startMs, text: $0.text) }, durationMs: song.durationMs)
             self.plan.changeEndMs = SeaClimax.choose(c, section, durationMs: song.durationMs)
         }
@@ -367,7 +404,7 @@ final class Player {
         let song = queue[(index + 1) % queue.count]
         if prefetched?.id == song.id { return }
         prefetchTask = Task { [weak self, api, quality] in
-            let s = try? await api.stream(song.id, level: quality)
+            let s = try? await Streams(api: api).stream(song, level: quality)
             guard !Task.isCancelled, let self else { return }
             if let s { self.prefetched = (id: song.id, stream: s, at: Date()) }
         }

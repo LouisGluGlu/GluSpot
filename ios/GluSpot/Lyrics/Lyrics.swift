@@ -203,12 +203,13 @@ struct Lyrics: Equatable, Sendable {
         return Array(lines[start..<end])
     }
 
-    /// Richest timing first: TTML, yrc, then line LRC. (QQ's QRC is not ported yet.)
+    /// Richest timing first: TTML, yrc, QRC, then line LRC.
     static func parse(_ raw: LyricSource) -> Lyrics {
         let ttml = Ttml.parse(oddSpaces.replace(raw.ttml, " "))
         if ttml.contains(where: \.timedWords) { return Lyrics(lines: ttml) }
         let yrc = parseYrc(oddSpaces.replace(raw.yrc, " "))
-        var base = yrc.contains(where: \.timedWords) ? yrc : parseLrc(oddSpaces.replace(raw.lrc, " "))
+        let qrc = yrc.contains(where: \.timedWords) ? [] : parseQrc(oddSpaces.replace(raw.qrc, " "))
+        var base = yrc.contains(where: \.timedWords) ? yrc : qrc.contains(where: \.timedWords) ? qrc : parseLrc(oddSpaces.replace(raw.lrc, " "))
         let translations = parseLrc(oddSpaces.replace(raw.translation, " "))
         for i in base.indices {
             let at = base[i].startMs
@@ -217,6 +218,33 @@ struct Lyrics: Equatable, Sendable {
             }
         }
         return Lyrics(lines: withoutCredits(Asides.attach(base.map { Asides.split($0) })))
+    }
+
+    private static let qrcContent = Rx(#"<Lyric_1\b[^>]*\bLyricContent\s*=\s*(["'])(.*?)\1"#, [.caseInsensitive, .dotMatchesLineSeparators])
+    private static let qrcUnit = Rx(#"\(\s*(\d+)\s*,\s*(\d+)\s*\)"#)
+
+    /// QQ QRC: "[start,dur]word(start,dur)word(start,dur)…" inside LyricContent.
+    static func parseQrc(_ text: String) -> [LyricLine] {
+        if text.isEmpty { return [] }
+        var content = text
+        if let m = qrcContent.first(text) {
+            content = [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'"), ("&amp;", "&")]
+                .reduce(m.groups[2]) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+        }
+        var out: [LyricLine] = []
+        for raw in content.components(separatedBy: .newlines) {
+            guard let m = timedLine.first(raw.trimmed), let start = Int(m.groups[1]), let duration = Int(m.groups[2]) else { continue }
+            let body = m.groups[3] as NSString
+            var words: [LyricWord] = [], cursor = 0
+            for u in qrcUnit.all(body as String) {
+                let part = body.substring(with: NSRange(location: cursor, length: u.range.location - cursor))
+                cursor = NSMaxRange(u.range)
+                if !part.isEmpty, let s = Int(u.groups[1]), let d = Int(u.groups[2]) { words.append(LyricWord(text: part, startMs: s, durationMs: d)) }
+            }
+            let joined = words.map(\.text).joined().trimmed
+            if !joined.isEmpty { out.append(LyricLine(startMs: start, endMs: start + duration, text: joined, words: words)) }
+        }
+        return out.sorted { $0.startMs < $1.startMs }
     }
 
     static func parseYrc(_ text: String) -> [LyricLine] {
