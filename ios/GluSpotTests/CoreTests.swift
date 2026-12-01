@@ -175,4 +175,19 @@ final class CoreTests: XCTestCase {
         for _ in 0..<20 { t.scrolled(10, atEnd: true) }
         XCTAssertEqual(t.fold, 0)
     }
+
+    /// An inline aside is spread over its whole window; a separately timed one keeps its word clock.
+    func testAsideUnits() {
+        let inline = LyricLine(startMs: 0, endMs: 1000, text: "a", words: [], aside: "hold me tight")
+        let u = Reading.asideUnits(inline, (start: 100, end: 1100))
+        XCTAssertEqual(u.map(\.text), ["hold", "me", "tight"])
+        XCTAssertEqual([u[0].startMs, u[2].startMs + u[2].durationMs], [100, 1100])
+        var timed = inline
+        timed.asideStartMs = 500
+        timed.asideEndMs = 900
+        timed.asideWords = [LyricWord(text: "hold ", startMs: 500, durationMs: 400)]
+        XCTAssertEqual(Reading.asideUnits(timed, (start: 500, end: 900)).map(\.startMs), [500])
+        XCTAssertTrue(Reading.asideLive(timed, nil, 900 + Reading.dissolveMs))
+        XCTAssertTrue(!Reading.asideLive(timed, nil, 900 + Reading.dissolveMs + 500))
+    }
 }

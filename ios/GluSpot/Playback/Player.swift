@@ -36,6 +36,8 @@ final class Player {
         return d.isFinite && d > 0 ? Int(d * 1000) : current?.durationMs ?? 0
     }
     var livePositionMs: Int {
+        // Until a seek lands the clock may still be at the old place: the new one counts from the tap.
+        if let t = seekTarget { return t }
         let t = av.currentTime().seconds
         return t.isFinite ? max(0, Int(t * 1000)) : 0
     }
@@ -52,6 +54,10 @@ final class Player {
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored private var wantsPlay = false
+    @ObservationIgnored private var seekTarget: Int?
+    @ObservationIgnored private var seeking = false
+    /// Counts seeks, for views that show the position while nothing plays.
+    private(set) var seeks = 0
 
     init(api: NeteaseApi) {
         self.api = api
@@ -149,8 +155,23 @@ final class Player {
 
     func seek(_ ms: Int) {
         positionMs = ms
-        av.seek(to: CMTime(value: CMTimeValue(ms), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.publish() }
+        seekTarget = ms
+        seeks += 1
+        // One at a time: taps in quick succession only move where the next one goes.
+        if !seeking { land() }
+    }
+
+    private func land() {
+        guard let ms = seekTarget, let item = av.currentItem else { seekTarget = nil; seeking = false; return }
+        seeking = true
+        item.seek(to: CMTime(value: CMTimeValue(ms), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.av.currentItem === item else { return }
+                if self.seekTarget != ms { self.land(); return }
+                self.seekTarget = nil
+                self.seeking = false
+                self.publish()
+            }
         }
     }
 
@@ -183,6 +204,8 @@ final class Player {
         loading = true
         stream = nil
         positionMs = start
+        seekTarget = nil
+        seeking = false
         av.replaceCurrentItem(with: nil)
         publish()
         if start == 0 { loadDetails(song) }
@@ -206,7 +229,8 @@ final class Player {
 
     private func start(_ s: AudioStream, at ms: Int) {
         stream = s
-        let item = AVPlayerItem(url: s.url)
+        // Without precise timing a seek in a FLAC lands up to two seconds from where the player says it is.
+        let item = AVPlayerItem(asset: AVURLAsset(url: s.url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true]))
         statusWatch = item.observe(\.status) { [weak self] item, _ in
             Task { @MainActor [weak self] in
                 guard let self, item === self.av.currentItem else { return }

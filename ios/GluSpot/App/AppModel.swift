@@ -22,6 +22,7 @@ enum Background: String {
 struct LyricStyle: Codable, Equatable {
     var weight = 700, scale = 1.0, center = false, translationScale = 1.0, blur = true
     var font: Font.Weight { weight >= 900 ? .black : weight >= 700 ? .bold : weight >= 500 ? .medium : .regular }
+    var uiFont: UIFont.Weight { weight >= 900 ? .black : weight >= 700 ? .bold : weight >= 500 ? .medium : .regular }
     static func stored() -> LyricStyle {
         UserDefaults.standard.data(forKey: "lyricStyle").flatMap { try? JSONDecoder().decode(LyricStyle.self, from: $0) } ?? LyricStyle()
     }

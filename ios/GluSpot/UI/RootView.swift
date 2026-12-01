@@ -16,6 +16,7 @@ struct RootView: View {
     @State private var tab = AppTab.home
     @State private var seen: Set<AppTab> = [.home]
     @State private var playerOpen = false
+    @State private var turned = false
 
     private var dark: Bool { scheme == .dark }
 
@@ -28,7 +29,7 @@ struct RootView: View {
         case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.solidMix)
         case .sea:
             let p = player.plan.dark
-            return Tint.solidSurface(player.plan.covered(player.positionMs) > 0.5 ? p.after.color : p.before.color, dark: dark, mix: model.solidMix)
+            return Tint.solidSurface(turned ? p.after.color : p.before.color, dark: dark, mix: model.solidMix)
         }
     }
 
@@ -49,6 +50,7 @@ struct RootView: View {
                 }
             }
             barsView.ignoresSafeArea(.keyboard)
+            SeaWatch(turned: $turned)
         }
         .tint(accent)
         .environment(bars)
@@ -109,26 +111,52 @@ struct RootView: View {
     }
 }
 
-/// Four tabs with a lens under the chosen one; drag the lens or tap a tab.
+/// Reads the clock for the library's colour, so the pages are not made again four times a second.
+private struct SeaWatch: View {
+    @Environment(Player.self) private var player
+    @Binding var turned: Bool
+
+    var body: some View {
+        let now = player.plan.covered(player.positionMs) > 0.5
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true).onChange(of: now, initial: true) { turned = now }
+    }
+}
+
+/// Four tabs with a lens under the chosen one (the numbers are LiquidBottomTabs'): pressed, it swells to
+/// 70/56 on a loose spring; dragged, it stretches with its speed, and the bar leans after the finger.
 private struct TabsBar: View {
     let tab: AppTab
     let select: (AppTab) -> Void
-    @State private var at: CGFloat?
+    @State private var value: CGFloat?
+    @State private var pressed = false
+    @State private var speed: CGFloat = 0
+    @State private var lean: CGFloat = 0
+    @State private var over: Int?
 
     var body: some View {
         GeometryReader { g in
             let w = (g.size.width - 8) / 4
-            let x = at ?? CGFloat(tab.rawValue) * w
+            let x = value ?? CGFloat(tab.rawValue)
+            let v = speed / 10, swell: CGFloat = pressed ? 70.0 / 56 : 1
+            let near = over ?? tab.rawValue
             ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.1)).frame(width: w, height: 56).scaleEffect(at == nil ? 1 : 1.08).offset(x: x)
-                    .animation(at == nil ? .appleBouncy : nil, value: x)
+                Capsule().fill(.primary.opacity(pressed ? 0.05 : 0.1))
+                    .overlay { Capsule().strokeBorder(.primary.opacity(pressed ? 0.22 : 0), lineWidth: 1) }
+                    .frame(width: w, height: 56)
+                    .scaleEffect(x: swell / (1 - min(0.2, max(-0.2, v * 0.75))), y: swell * (1 - min(0.2, max(-0.2, abs(v) * 0.25))))
+                    .offset(x: x * w)
+                    .animation(.compose(0.6, 250), value: pressed)
+                    .animation(.compose(0.5, 300), value: speed)
+                    .animation(value == nil ? .compose(0.62, 380) : .interactiveSpring(response: 0.12, dampingFraction: 0.9), value: x)
                 HStack(spacing: 0) {
                     ForEach(AppTab.allCases, id: \.self) { t in
                         VStack(spacing: 2) {
                             Image(systemName: t.symbol).font(.system(size: 20)).frame(height: 24)
                             Text(t.label).font(.system(size: 11, weight: .medium))
                         }
-                        .foregroundStyle(t == tab ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .foregroundStyle(t.rawValue == near ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .scaleEffect(pressed && t.rawValue == near ? 1.2 : 1)
+                        .animation(.compose(0.6, 250), value: pressed && t.rawValue == near)
                         .frame(width: w, height: 56)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(t == tab ? [.isButton, .isSelected] : .isButton)
@@ -137,14 +165,34 @@ private struct TabsBar: View {
                 }
             }
             .padding(4)
+            .offset(x: lean)
+            .scaleEffect(pressed ? 1 + 16 / max(1, g.size.width) : 1)
+            .animation(.compose(0.6, 300), value: pressed)
             .contentShape(.rect)
-            .gesture(DragGesture(minimumDistance: 0)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { d in
-                    if abs(d.translation.width) > 8 { at = min(w * 3, max(0, d.location.x - 4 - w / 2)) }
+                    if !pressed { pressed = true; Haptics.tick() }
+                    guard value != nil || abs(d.translation.width) > 10 else { return }
+                    // A drag carries the lens from where it is; past an end it resists.
+                    let raw = CGFloat(tab.rawValue) + d.translation.width / w
+                    let at = raw < 0 ? raw * 0.15 : raw > 3 ? 3 + (raw - 3) * 0.15 : raw
+                    value = at
+                    speed = d.velocity.width / w / 3
+                    let f = min(1, max(-1, d.translation.width / g.size.width))
+                    lean = 4 * (f < 0 ? -1 : 1) * (1 - pow(1 - abs(f), 2))
+                    let i = min(3, max(0, Int(at.rounded())))
+                    if i != over { if over != nil { Haptics.tick() }; over = i }
                 }
                 .onEnded { d in
-                    let i = min(3, max(0, Int((d.location.x - 4) / w)))
-                    at = nil
+                    let dragged = value != nil
+                    let i = dragged ? min(3, max(0, Int((value ?? 0).rounded())))
+                        : min(3, max(0, Int((d.startLocation.x - g.frame(in: .global).minX - 4) / w)))
+                    withAnimation(.compose(0.6, 300)) { lean = 0 }
+                    value = nil
+                    over = nil
+                    speed = 0
+                    pressed = false
+                    if dragged { Haptics.confirm() }
                     if let t = AppTab(rawValue: i) { select(t) }
                 })
         }
@@ -188,6 +236,8 @@ struct MiniPlayer: View {
     @State private var crossed = false
     @State private var turned = 0.0
     @State private var since: Date?
+    @State private var lift: CGFloat = 0
+    @State private var held = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -201,8 +251,9 @@ struct MiniPlayer: View {
                 .frame(width: w, height: g.size.height)
                 .clipped()
                 .contentShape(.rect)
-                .onTapGesture(perform: open)
+                .onTapGesture { Haptics.confirm(); open() }
                 .highPriorityGesture(drag(w))
+                .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in if !held { held = true } }.onEnded { _ in held = false })
             }
             Button { Haptics.confirm(); player.toggle() } label: {
                 Image(systemName: player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill")
@@ -213,11 +264,16 @@ struct MiniPlayer: View {
                 .accessibilityLabel("下一首")
         }
         .font(.system(size: 19))
-        .buttonStyle(.plain)
+        .buttonStyle(PressGlow())
         .padding(.horizontal, 11)
         .background { if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing).clipShape(.capsule) } }
         .glassEffect(.regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
         .animation(.easeInOut(duration: 0.9), value: player.tint)
+        // The bar itself gives: it leans and stretches after the finger, and swells under it.
+        .scaleEffect(x: (held ? 1.02 : 1) + abs(strip) / 6000, y: (held ? 1.035 : 1) - abs(strip) / 9000)
+        .offset(x: axis == 1 ? strip * 0.05 : 0, y: lift)
+        .animation(.compose(0.5, 320), value: held)
+        .animation(.compose(0.55, 320), value: axis)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "打开播放页", open)
         .onChange(of: player.playing, initial: true) { _, on in
@@ -246,24 +302,41 @@ struct MiniPlayer: View {
     }
 
     private func drag(_ w: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 10)
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
             .onChanged { d in
                 if axis == 0 { axis = abs(d.translation.width) >= abs(d.translation.height) ? 1 : 2 }
                 if axis == 1 {
                     // No song on that side: the strip resists instead of following.
                     let free = player.neighbour(d.translation.width < 0 ? 1 : -1) != nil
                     strip = free ? d.translation.width : d.translation.width * 0.25
-                    let past = free && abs(d.translation.width) > w * 0.4
+                    let past = free && abs(d.translation.width) > w * 0.28
                     if past != crossed { crossed = past; if past { Haptics.threshold() } else { Haptics.tick() } }
-                } else if axis == 2, d.translation.height < -40 { axis = 3; open() }
+                } else if axis == 2 {
+                    let y = d.translation.height
+                    lift = y < 0 ? y * 0.5 : y * 0.15
+                    let past = y < -36
+                    if past != crossed { crossed = past; if past { Haptics.threshold() } else { Haptics.tick() } }
+                }
             }
-            .onEnded { _ in
-                let go = axis == 1 && crossed
+            .onEnded { d in
+                let was = axis
                 axis = 0
+                held = false
+                let passed = crossed
                 crossed = false
-                guard go else { withAnimation(.appleSnappy) { strip = 0 }; return }
+                if was == 2 {
+                    if passed || d.velocity.height < -350 { open() }
+                    withAnimation(.compose(0.55, 320)) { lift = 0 }
+                    return
+                }
+                let free = player.neighbour(strip < 0 ? 1 : -1) != nil
+                // Past the mark, or thrown that way; thrown back, it stays.
+                let thrown = abs(d.velocity.width) > 350
+                let go = free && abs(strip) > 12 && (thrown ? d.velocity.width * strip > 0 : passed)
+                guard go else { withAnimation(.compose(0.55, 320)) { strip = 0 }; return }
                 let next = strip < 0
-                withAnimation(.appleSnappy) { strip = next ? -w : w } completion: {
+                Haptics.confirm()
+                withAnimation(.compose(0.8, 420), completionCriteria: .logicallyComplete) { strip = next ? -w : w } completion: {
                     // The neighbour becomes the current song where it already is.
                     strip = 0
                     if next { player.next() } else { player.skipBack() }

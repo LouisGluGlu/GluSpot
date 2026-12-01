@@ -28,7 +28,7 @@ final class Bars {
     func settle(_ to: CGFloat) {
         travelled = 0
         leading = false
-        if fold != to { withAnimation(.compose(0.82, 320)) { fold = to } }
+        if fold != to { withAnimation(.compose(0.62, 300)) { fold = to } }
     }
 }
 
@@ -52,9 +52,9 @@ enum Haptics {
     private static func play(_ style: UIImpactFeedbackGenerator.FeedbackStyle, _ strength: CGFloat) {
         if level > 0 { UIImpactFeedbackGenerator(style: style).impactOccurred(intensity: min(1, strength * (level == 2 ? 1.5 : 1))) }
     }
-    static func tick() { play(.light, 0.5) }
+    static func tick() { play(.light, 0.8) }
     static func confirm() { play(.medium, 0.7) }
-    static func threshold() { play(.rigid, 0.7) }
+    static func threshold() { play(.rigid, 1) }
     static func land() { play(.soft, 0.7) }
 }
 

@@ -124,6 +124,7 @@ struct SongListPage: View {
         List {
             Button { player.play(songs, at: 0) } label: { Label("播放全部（\(songs.count)）", systemImage: "play.fill") }
                 .disabled(songs.isEmpty)
+                .listRowBackground(Color.clear)
             ForEach(Array(songs.enumerated()), id: \.offset) { i, song in SongRow(song: song) { player.play(songs, at: i) } }.listRowBackground(Color.clear)
         }
         .listStyle(.plain)

@@ -78,6 +78,16 @@ enum Reading {
         return (start, end)
     }
 
+    /// A separately timed aside keeps its word clock; an inline one is spread over its window.
+    static func asideUnits(_ line: LyricLine, _ w: (start: Int, end: Int)) -> [ReadUnit] {
+        if line.asideStartMs >= 0, !line.asideWords.isEmpty { return units(line.asideWords) }
+        let p = pieces(line.aside), each = Double(w.end - w.start) / Double(max(1, p.count))
+        return p.enumerated().map {
+            let start = w.start + Int(Double($0.offset) * each)
+            return ReadUnit(text: $0.element.text, startMs: start, durationMs: max(1, w.start + Int(Double($0.offset + 1) * each) - start), spaceAfter: $0.element.space)
+        }
+    }
+
     static func asideLive(_ line: LyricLine, _ next: LyricLine?, _ pos: Int) -> Bool {
         if line.aside.isEmpty { return false }
         let w = asideWindow(line, next)

@@ -18,10 +18,12 @@ struct PlayerPage: View {
     @State private var pull = CGSize.zero
     @State private var axis = 0
     @State private var skipped = false
-    @State private var rowPull: CGFloat = 0
+    /// 0 the cover page, 1 the lyrics; in between while a finger carries the cover from one to the other.
+    @State private var morph: CGFloat = UserDefaults.standard.bool(forKey: "lyricMode") ? 1 : 0
+    @State private var morphBase: CGFloat = 0
+    @State private var turn = 0.0
     @State private var fontOpen = false
     @State private var routes = RouteOpener()
-    @Namespace private var space
 
     private var plan: SeaPlan {
         var p = player.plan
@@ -31,7 +33,6 @@ struct PlayerPage: View {
 
     var body: some View {
         GeometryReader { g in
-            let turn = plan.inkTurn(plan.covered(player.positionMs), aspect: g.size.height / max(1, g.size.width))
             let tone = tone(turn)
             let ink = Color(tone)
             let leaving = min(1, abs(pull.width) / g.size.width + max(0, pull.height) / g.size.height)
@@ -40,13 +41,12 @@ struct PlayerPage: View {
                 PlayerBackdrop(dark: dark).clipShape(.rect(cornerRadius: min(32, 64 * leaving), style: .continuous)).ignoresSafeArea()
                 VStack(spacing: 0) {
                     if !hidden { topBar(ink).zIndex(1).transition(.move(edge: .top).combined(with: .opacity)) }
-                    ZStack {
-                        if lyricMode { lyricSide(ink) } else { coverSide(ink, g.size) }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    middle(tone).frame(maxWidth: .infinity, maxHeight: .infinity)
                     if !hidden { controls(ink).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }
                 if hidden { GlowProgress(ink: ink).transition(.opacity) }
+                // Reads the clock, so the page itself (with every lyric row) is not made again four times a second.
+                InkWatch(plan: plan, aspect: g.size.height / max(1, g.size.width), turn: $turn)
             }
             .foregroundStyle(ink)
             .animation(.smooth(duration: 0.4), value: tone)
@@ -59,9 +59,9 @@ struct PlayerPage: View {
         .background { RouteHost(opener: routes) }
         .overlay(alignment: .top) { Notice() }
         .presentationBackground(.clear)
-        .preferredColorScheme(tone(plan.inkTurn(plan.covered(player.positionMs), aspect: 1.78)).value > 0.5 ? .dark : .light)
+        .preferredColorScheme(tone(turn).value > 0.5 ? .dark : .light)
         .animation(.appleSheet, value: hidden)
-        .animation(.compose(0.85, 300), value: lyricMode)
+        .onChange(of: lyricMode) { _, on in withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 } }
         .animation(.appleBouncy, value: panel)
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
         .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
@@ -105,9 +105,10 @@ struct PlayerPage: View {
     private func mayTap() -> Bool { !hidden && Date().timeIntervalSince(woken) > 0.35 }
 
     // MARK: drags
+    // All in global coordinates: the page moves with the finger, and a local gesture would lose what it moved.
 
     private func pageDrag(_ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 14)
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { move($0, down: !lyricMode) }
             .onEnded { release($0, size) }
     }
@@ -118,14 +119,14 @@ struct PlayerPage: View {
         if axis == 2, down { pull = CGSize(width: 0, height: max(0, d.translation.height)) }
     }
 
-    /// Half the width, a third of the height, or flung hard after a real start: it leaves; else it springs back.
+    /// A quarter of the way, or a flick after a real start, and it leaves; else it springs back.
     private func release(_ d: DragGesture.Value, _ size: CGSize) {
         let x = pull.width, y = pull.height, v = d.velocity
         axis = 0
-        let out = abs(x) > size.width * 0.5 || y > size.height * 0.34 || (abs(v.width) > 1000 && abs(x) > size.width * 0.2 && v.width * x > 0)
-            || (v.height > 1000 && y > size.height * 0.15)
-        guard out else { withAnimation(.appleSmooth) { pull = .zero }; return }
-        withAnimation(.easeOut(duration: 0.22)) {
+        let out = abs(x) > size.width * 0.25 || y > size.height * 0.2 || (abs(v.width) > 350 && abs(x) > 20 && v.width * x > 0)
+            || (v.height > 450 && y > 20)
+        guard out else { withAnimation(.appleBouncy) { pull = .zero }; return }
+        withAnimation(.easeOut(duration: 0.2)) {
             pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: size.height * 1.1)
         } completion: {
             var t = Transaction()
@@ -134,35 +135,32 @@ struct PlayerPage: View {
         }
     }
 
-    /// Sideways on the cover (or the song row) skips; the cover itself stays still. Up opens the lyrics, down is the page's.
-    private func coverDrag(_ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 12)
+    /// On the cover (or the song row it becomes): sideways skips, up and down carry the cover between the
+    /// two pages, its size following the finger; further down from the cover page is the page's own drag.
+    private func artDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { d in
-                if axis == 0 { axis = abs(d.translation.width) > abs(d.translation.height) ? 1 : 2 }
+                if axis == 0 { axis = abs(d.translation.width) > abs(d.translation.height) ? 1 : 2; morphBase = morph }
                 if axis == 1 { skip(d.translation.width, size.width) }
                 if axis == 2 {
-                    pull.height = max(0, d.translation.height)
-                    if !skipped, d.translation.height < -size.width * 0.12 { skipped = true; Haptics.threshold(); lyricMode = true }
+                    let to = morphBase - d.translation.height / (size.height * 0.55)
+                    morph = min(1, max(0, to))
+                    pull.height = morphBase == 0 ? max(0, d.translation.height) : 0
                 }
             }
-            .onEnded { d in skipped = false; release(d, size) }
-    }
-
-    private func rowDrag(_ size: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 12)
-            .onChanged { d in
-                if axis == 0 { axis = abs(d.translation.width) > abs(d.translation.height) ? 1 : 2 }
-                if axis == 1 { skip(d.translation.width, size) }
-                if axis == 2, !skipped {
-                    rowPull = min(1, max(0, d.translation.height / 64))
-                    if rowPull >= 1 { skipped = true; Haptics.threshold(); lyricMode = false }
-                }
+            .onEnded { d in
+                skipped = false
+                if axis == 2, pull.height == 0 {
+                    axis = 0
+                    let on = d.velocity.height < -350 ? true : d.velocity.height > 350 ? false : morphBase < 0.5 ? morph > 0.25 : morph > 0.75
+                    if on != lyricMode { Haptics.threshold(); lyricMode = on }
+                    withAnimation(.compose(0.8, 260)) { morph = on ? 1 : 0 }
+                } else { release(d, size) }
             }
-            .onEnded { _ in axis = 0; skipped = false; withAnimation(.compose(0.8, 300)) { rowPull = 0 } }
     }
 
     private func skip(_ travel: CGFloat, _ width: CGFloat) {
-        guard !skipped, abs(travel) > width * 0.18 else { return }
+        guard !skipped, abs(travel) > width * 0.15 else { return }
         skipped = true
         Haptics.threshold()
         if travel < 0 { player.next() } else { player.skipBack() }
@@ -222,22 +220,37 @@ struct PlayerPage: View {
 
     // MARK: middle
 
-    private func coverSide(_ ink: Color, _ size: CGSize) -> some View {
-        // The cover is as wide as the page allows, and gives way on short phones.
+    /// One cover and one title for both pages: they grow, shrink and travel with `morph`.
+    private func middle(_ tone: Rgb) -> some View {
         GeometryReader { g in
-            let side = max(80, min(g.size.width - 64, g.size.height - 28 - 56))
-            VStack(spacing: 0) {
-                artwork(18).frame(width: side, height: side)
-                    .matchedGeometryEffect(id: "art", in: space)
-                    .scaleEffect(player.playing || player.loading ? 1 : 0.82)
+            let w = g.size.width, h = g.size.height, m = morph
+            let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * m }
+            // The cover is as wide as the page allows, and gives way on short phones.
+            let big = max(80, min(w - 64, h - 28 - 56)), top = max(0, (h - big - 84) / 2)
+            let side = mix(big, 56), titleScale = mix(1, 17.0 / 22)
+            let titleWidth = mix(w - 64, w - 124)
+            ZStack(alignment: .topLeading) {
+                if m > 0.02 {
+                    lyricSide(tone, g.safeAreaInsets.top, g.size)
+                        .opacity(min(1, max(0, (m - 0.35) / 0.65))).scaleEffect(0.94 + 0.06 * m).allowsHitTesting(m > 0.9)
+                }
+                artwork(mix(14, 8)).frame(width: side, height: side)
+                    .scaleEffect(mix(player.playing || player.loading ? 1 : 0.82, 1))
                     .animation(.compose(0.62, 260), value: player.playing || player.loading)
-                    .onTapGesture { if mayTap() { Haptics.tick(); lyricMode = true } }
-                    .highPriorityGesture(coverDrag(size))
-                Meta(size: 22, sub: 17).padding(.top, 28).padding(.horizontal, 32)
+                    .contentShape(.rect)
+                    .onTapGesture { if mayTap() { Haptics.tick(); lyricMode.toggle() } }
+                    .highPriorityGesture(artDrag(g.size))
+                    .offset(x: mix((w - big) / 2, 28), y: mix(top, 8))
+                Meta(size: 22, sub: 18).frame(width: titleWidth / titleScale, alignment: .leading)
+                    .scaleEffect(titleScale, anchor: .topLeading)
+                    .frame(width: titleWidth, height: 56, alignment: .topLeading)
+                    .contentShape(.rect)
+                    .onTapGesture { if mayTap() { Haptics.tick(); lyricMode.toggle() } }
+                    .highPriorityGesture(artDrag(g.size))
+                    .offset(x: mix(32, 96), y: mix(top + big + 28, 14))
             }
-            .frame(width: g.size.width, height: g.size.height)
+            .frame(width: w, height: h, alignment: .topLeading)
         }
-        .transition(.scale(scale: 0.95).combined(with: .opacity))
     }
 
     private func artwork(_ radius: CGFloat) -> some View {
@@ -252,34 +265,19 @@ struct PlayerPage: View {
         .animation(.compose(0.86, 340), value: player.current?.id)
     }
 
-    private func lyricSide(_ ink: Color) -> some View {
-        GeometryReader { g in
-            ZStack(alignment: .top) {
-                if panel == "list" {
-                    QueuePanel(ink: ink, mayTap: mayTap).padding(.top, 72).transition(.scale(scale: 0.96).combined(with: .opacity))
-                } else {
-                    // Up to the screen's top edge, fading under the song row and the status bar.
-                    LyricView(ink: ink, topFade: g.safeAreaInsets.top + 80, mayTap: mayTap) { d, ended in
-                        if ended { release(d, g.size) } else { axis = 1; pull = CGSize(width: d.translation.width, height: 0) }
-                    }
-                    .ignoresSafeArea(edges: .top)
-                    .id(player.current?.id)
-                    .transition(.scale(scale: 0.96).combined(with: .opacity))
-                    .animation(.smooth(duration: 0.4), value: player.current?.id)
-                }
-                HStack(spacing: 12) {
-                    artwork(8).frame(width: 56, height: 56).matchedGeometryEffect(id: "art", in: space)
-                        .scaleEffect(1 + rowPull * 0.9, anchor: .topLeading).offset(y: rowPull * 26)
-                    Meta(size: 17, sub: 14)
-                }
-                .padding(.horizontal, 28)
-                .frame(height: 72)
-                .contentShape(.rect)
-                .onTapGesture { if mayTap() { Haptics.tick(); lyricMode = false } }
-                .highPriorityGesture(rowDrag(g.size.width))
+    @ViewBuilder private func lyricSide(_ tone: Rgb, _ inset: CGFloat, _ size: CGSize) -> some View {
+        if panel == "list" {
+            QueuePanel(ink: Color(tone), mayTap: mayTap).padding(.top, 72).transition(.scale(scale: 0.96).combined(with: .opacity))
+        } else {
+            // Up to the screen's top edge, fading under the song row and the status bar.
+            LyricView(ink: tone, topFade: inset + 80, mayTap: mayTap) { d, ended in
+                if ended { release(d, size) } else { axis = 1; pull = CGSize(width: d.translation.width, height: 0) }
             }
+            .ignoresSafeArea(edges: .top)
+            .id(player.current?.id)
+            .transition(.scale(scale: 0.96).combined(with: .opacity))
+            .animation(.smooth(duration: 0.4), value: player.current?.id)
         }
-        .transition(.opacity)
     }
 
     // MARK: controls
@@ -313,7 +311,21 @@ struct PlayerPage: View {
     static func time(_ ms: Int) -> String { String(format: "%d:%02d", ms / 60_000, ms / 1000 % 60) }
 }
 
-private struct PressGlow: ButtonStyle {
+/// How far the words have turned to their second ink, told to the page only when it changes.
+private struct InkWatch: View {
+    @Environment(Player.self) private var player
+    let plan: SeaPlan
+    let aspect: CGFloat
+    @Binding var turn: Double
+
+    var body: some View {
+        let now = plan.inkTurn(plan.covered(player.positionMs), aspect: aspect)
+        Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+            .onChange(of: now, initial: true) { turn = now }
+    }
+}
+
+struct PressGlow: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 1.18 : 1)
