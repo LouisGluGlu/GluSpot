@@ -45,26 +45,12 @@ extension Animation {
     static let appleSheet = Animation.spring(response: 0.45, dampingFraction: 0.88)
 }
 
-/// 震感: 0 none, 1 light, 2 strong.
-@MainActor
-enum Haptics {
-    static var level = UserDefaults.standard.object(forKey: "haptics") as? Int ?? 1 {
-        didSet { UserDefaults.standard.set(level, forKey: "haptics") }
-    }
-    private static func play(_ style: UIImpactFeedbackGenerator.FeedbackStyle, _ strength: CGFloat) {
-        if level > 0 { UIImpactFeedbackGenerator(style: style).impactOccurred(intensity: min(1, strength * (level == 2 ? 1.5 : 1))) }
-    }
-    static func tick() { play(.light, 0.8) }
-    static func confirm() { play(.medium, 0.7) }
-    static func threshold() { play(.rigid, 1) }
-    static func land() { play(.soft, 0.7) }
-}
-
 private struct BarsPage: ViewModifier {
     @Environment(Bars.self) private var bars
     @Environment(Player.self) private var player
-    private struct Seen: Equatable { var y: CGFloat, atTop: Bool, atEnd: Bool }
-    @State private var seen = Seen(y: 0, atTop: true, atEnd: false)
+    private struct Seen: Equatable { var y: CGFloat, atTop: Bool, atEnd: Bool, past: Bool }
+    @State private var pulling = false
+    @State private var seen = Seen(y: 0, atTop: true, atEnd: false, past: false)
 
     func body(content: Content) -> some View {
         content
@@ -74,13 +60,18 @@ private struct BarsPage: ViewModifier {
             .onScrollGeometryChange(for: Seen.self) { g in
                 let y = g.contentOffset.y + g.contentInsets.top
                 let room = g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height
-                return Seen(y: y, atTop: y <= 1, atEnd: room - y <= 24)
+                return Seen(y: y, atTop: y <= 1, atEnd: room - y <= 24, past: y < -6 || y > max(0, room) + 6)
             } action: { old, new in
+                // Pulled against an end: one soft bump.
+                if new.past, !old.past, pulling { Haptics.edge() }
                 // Pulling past either end is not scrolling.
                 if !new.atTop || !old.atTop { bars.scrolled(max(0, new.y) - max(0, old.y), atEnd: new.atEnd) }
                 seen = new
             }
-            .onScrollPhaseChange { _, phase in if phase == .idle { bars.rest(atTop: seen.atTop, atEnd: seen.atEnd) } }
+            .onScrollPhaseChange { _, phase in
+                pulling = phase == .interacting || phase == .decelerating
+                if phase == .idle { bars.rest(atTop: seen.atTop, atEnd: seen.atEnd) }
+            }
     }
 }
 

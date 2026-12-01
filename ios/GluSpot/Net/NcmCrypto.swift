@@ -17,7 +17,7 @@ enum NcmCrypto {
         return SecKeyCreateWithData(Data(spki.dropFirst(22)) as CFData, attrs as CFDictionary, nil)
     }()
 
-    private static func aes(_ input: Data, key: String, iv: String?) -> Data {
+    static func aes(_ input: Data, key: String, iv: String?) -> Data {
         let keyBytes = Array(key.utf8)
         let ivBytes = iv.map { Array($0.utf8) }
         let bytes = [UInt8](input)

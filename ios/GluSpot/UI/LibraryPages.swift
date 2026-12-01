@@ -19,12 +19,13 @@ struct PlaylistsPage: View {
 
     var body: some View {
         List {
-            if model.account == nil {
+            if model.account == nil, model.qqAccount == nil {
                 Button("登录后查看歌单") { model.loginOpen = true }
             } else {
                 group("我的歌单", model.playlists.filter(\.owned))
                 group("收藏的歌单", model.playlists.filter { !$0.owned })
             }
+            group("QQ 音乐", model.qqPlaylists)
         }
         .barsPage()
         .navigationTitle("歌单")
@@ -69,7 +70,7 @@ struct PlaylistPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { if songs == nil { await load() } }
         .toolbar {
-            if model.account != nil {
+            if !model.signedIn.isEmpty {
                 Button(model.pinned(playlist.id) ? "取消置顶" : "置顶到首页", systemImage: model.pinned(playlist.id) ? "pin.slash" : "pin") { Haptics.confirm(); model.togglePin(playlist) }
             }
         }
@@ -77,7 +78,7 @@ struct PlaylistPage: View {
 
     private func load() async {
         failed = nil
-        do { songs = try await model.api.playlistTracks(playlist.id) } catch {
+        do { songs = try await model.tracks(playlist.id) } catch {
             if !Task.isCancelled { failed = error.localizedDescription }
         }
     }
@@ -268,12 +269,12 @@ struct SearchPage: View {
         if Task.isCancelled { return }
         busy = true
         async let netease = (try? model.api.search(q)) ?? []
-        async let qq = MoreSearch.qq(q)
+        async let qq = model.qq.search(q)
         async let apple = MoreSearch.apple(q)
         async let kugou = MoreSearch.kugou(q)
         let lists = await [(name: "netease", songs: netease), (name: "qq", songs: qq), (name: "apple", songs: apple), (name: "kugou", songs: kugou)]
         if Task.isCancelled { return }
-        withAnimation(.appleSmooth) { results = MoreSearch.merge(lists, signedIn: model.account == nil ? [] : ["netease"]) }
+        withAnimation(.appleSmooth) { results = MoreSearch.merge(lists, signedIn: model.signedIn) }
         busy = false
     }
 }

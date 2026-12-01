@@ -3,6 +3,7 @@ import SwiftUI
 
 /// QR sign-in. On one phone: save the code, then scan it from the album in the NetEase app.
 struct LoginPage: View {
+    let platform: Platform
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var qr: UIImage?
@@ -25,12 +26,12 @@ struct LoginPage: View {
                 } else if let qr {
                     ShareLink(item: Image(uiImage: qr), preview: SharePreview("GluSpot 登录二维码")) { Text("存储二维码") }
                         .buttonStyle(.glass)
-                    Text("只有这一台手机时：存储二维码，再在网易云音乐的扫一扫里从相册选它。")
+                    Text("只有这一台手机时：存储二维码，再在\(platform.label)的扫一扫里从相册选它。")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
             }
             .padding(24)
-            .navigationTitle("登录网易云音乐")
+            .navigationTitle("登录\(platform.label)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
         }
@@ -41,6 +42,50 @@ struct LoginPage: View {
         qr = nil
         expired = false
         text = "正在获取二维码…"
+        switch platform {
+        case .netease: await netease()
+        case .qq:
+            await model.qq.login { event in
+                await MainActor.run {
+                    switch event {
+                    case .code(let png): qr = UIImage(data: png); text = "用 QQ 音乐 App 扫码登录"
+                    case .scanned: text = "已扫码，请在手机上确认"
+                    case .done(let a): text = "登录成功"; model.qqSignedIn(a)
+                    case .failed(let why): text = why; expired = true
+                    }
+                }
+            }
+        case .bili: await bili()
+        }
+    }
+
+    private func bili() async {
+        do {
+            let code = try await model.bili.qrStart()
+            qr = Self.code(code.url)
+            text = "用哔哩哔哩 App 扫码登录"
+            while !Task.isCancelled {
+                try await Task.sleep(for: .seconds(2))
+                guard let state = try? await model.bili.qrPoll(code.key) else { continue }
+                switch state {
+                case .waiting: break
+                case .scanned: text = "已扫码，请在手机上确认"
+                case .expired: text = "二维码已过期"; expired = true; return
+                case .confirmed:
+                    text = "登录成功"
+                    let model = model
+                    Task { model.biliAccount = await model.bili.account(); model.login = nil }
+                    return
+                }
+            }
+        } catch {
+            if Task.isCancelled { return }
+            text = error.localizedDescription
+            expired = true
+        }
+    }
+
+    private func netease() async {
         let key: String
         do { key = try await model.api.qrKey() } catch {
             if Task.isCancelled { return }

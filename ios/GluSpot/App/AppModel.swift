@@ -1,6 +1,12 @@
 import Observation
 import SwiftUI
 
+enum Platform: String, Identifiable {
+    case netease, qq, bili
+    var id: String { rawValue }
+    var label: String { self == .netease ? "网易云音乐" : self == .qq ? "QQ 音乐" : "哔哩哔哩" }
+}
+
 enum ThemeMode: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
@@ -33,7 +39,14 @@ struct LyricStyle: Codable, Equatable {
 final class AppModel {
     @ObservationIgnored let client = NcmClient()
     @ObservationIgnored let api: NeteaseApi
+    @ObservationIgnored let qq = QqMusic()
+    @ObservationIgnored let bili = Bilibili()
     let player: Player
+    var qqAccount: Account?
+    var biliAccount: BiliAccount?
+    private(set) var qqPlaylists: [Playlist] = []
+    /// 补全音源: a matching Bilibili upload when no platform can play a song.
+    var biliFallback = UserDefaults.standard.bool(forKey: "biliFallback") { didSet { UserDefaults.standard.set(biliFallback, forKey: "biliFallback") } }
 
     private(set) var account: Account?
     private(set) var playlists: [Playlist] = []
@@ -56,7 +69,9 @@ final class AppModel {
     private(set) var daily: [Song] = []
     private(set) var liked: Set<String> = []
     private(set) var ready = false
-    var loginOpen = false
+    /// Which platform's sign-in is open.
+    var login: Platform?
+    var loginOpen: Bool { get { login != nil } set { login = newValue ? .netease : nil } }
     var error: String?
     var theme = ThemeMode(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .system {
         didSet { UserDefaults.standard.set(theme.rawValue, forKey: "theme") }
@@ -76,13 +91,15 @@ final class AppModel {
 
     init() {
         api = NeteaseApi(client: client)
-        player = Player(api: api)
+        player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
     }
 
     func restore() async {
         if await client.loggedIn { account = try? await api.account() }
         ready = true
+        if await qq.loggedIn { qqAccount = await qq.account() }
         await refresh()
+        biliAccount = await bili.account()
     }
 
     func refresh() async {
@@ -90,6 +107,7 @@ final class AppModel {
         if recommended.isEmpty { recommendedLoading = true }
         if let l = try? await api.recommendedPlaylists(), !l.isEmpty { recommended = l }
         recommendedLoading = false
+        if qqAccount != nil { qqPlaylists = (try? await qq.playlists()) ?? qqPlaylists }
         guard let a = account else { return }
         do {
             playlists = try await api.playlists(userId: a.userId)
@@ -115,7 +133,26 @@ final class AppModel {
         liked = []
     }
 
+    func qqSignedIn(_ a: Account) {
+        qqAccount = a
+        login = nil
+        Task { await refresh() }
+    }
+
+    func logoutQq() async { await qq.logout(); qqAccount = nil; qqPlaylists = [] }
+    func logoutBili() async { await bili.logout(); biliAccount = nil }
+
+    func tracks(_ id: String) async throws -> [Song] { QqSong.isQq(id) ? try await qq.playlistTracks(id) : try await api.playlistTracks(id) }
+
+    var signedIn: Set<String> { Set((account == nil ? [] : ["netease"]) + (qqAccount == nil ? [] : ["qq"])) }
+
     func toggleLike(_ song: Song) async {
+        if QqSong.isQq(song.id), qqAccount != nil {
+            let on = !liked.contains(song.id)
+            mark(song.id, on)
+            do { try await qq.like(song.id, on) } catch { mark(song.id, !on); report(error) }
+            return
+        }
         guard LyricService.isNetease(song.id) else { error = "这首歌不在网易云，暂时不能收藏"; return }
         guard account != nil else { loginOpen = true; return }
         let on = !liked.contains(song.id)

@@ -191,12 +191,12 @@ struct PlayerPage: View {
             }
             Spacer()
             HStack(spacing: 0) {
-                Button { Haptics.tick(); model.showTranslation.toggle() } label: {
+                Button { Haptics.toggle(); model.showTranslation.toggle() } label: {
                     Image(systemName: "translate").opacity(model.showTranslation ? 1 : 0.4).frame(width: 44, height: 40)
                 }
                 .accessibilityLabel(model.showTranslation ? "翻译：开" : "翻译：关")
                 Button {
-                    Haptics.tick()
+                    Haptics.toggle()
                     panel = panel == "list" ? "lyrics" : "list"
                     lyricMode = true
                 } label: { Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40) }
@@ -304,9 +304,9 @@ struct PlayerPage: View {
         VStack(spacing: 0) {
             SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
             HStack(spacing: 0) {
-                control("backward.fill", "上一首") { player.previous() }
+                control("backward.fill", "上一首", feel: Haptics.tick) { player.previous() }
                 control(player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill", player.playing ? "暂停" : "播放", 40) { player.toggle() }
-                control("forward.fill", "下一首") { player.next() }
+                control("forward.fill", "下一首", feel: Haptics.tick) { player.next() }
             }
             .frame(height: 84)
         }
@@ -317,8 +317,8 @@ struct PlayerPage: View {
         .padding(.bottom, 12)
     }
 
-    private func control(_ symbol: String, _ label: String, _ size: CGFloat = 34, _ run: @escaping () -> Void) -> some View {
-        Button { Haptics.confirm(); run() } label: {
+    private func control(_ symbol: String, _ label: String, _ size: CGFloat = 34, feel: @escaping @MainActor () -> Void = Haptics.confirm, _ run: @escaping () -> Void) -> some View {
+        Button { feel(); run() } label: {
             Image(systemName: symbol).font(.system(size: size)).contentTransition(.symbolEffect(.replace))
                 .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(.rect)
         }
@@ -427,20 +427,31 @@ private struct SeekBar: View {
 /// The quality the service actually granted; tapping it offers the others.
 private struct QualityBadge: View {
     @Environment(Player.self) private var player
+    @State private var tracks: [BiliStream] = []
 
     var body: some View {
         @Bindable var player = player
         if let s = player.stream {
             Menu {
+                if s.level == "bili" {
+                    Section("哔哩哔哩音轨") {
+                        ForEach(tracks) { t in
+                            Button { Haptics.confirm(); player.pickBili(t.id) } label: {
+                                Label("\(t.label) · \(t.bandwidth / 1000) kbps", systemImage: t.label == s.type ? "checkmark" : "")
+                            }
+                        }
+                    }
+                }
                 Section("实际：" + Quality.label(s.level)) {
                     Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }.pickerStyle(.inline).labelsHidden()
                 }
             } label: {
-                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
+                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + (s.level == "bili" ? s.type : s.type.uppercased())) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.primary)
                     .padding(.horizontal, 12).frame(height: 30).glassEffect(.regular.interactive(), in: .capsule)
             }
             .buttonStyle(.plain)
+            .task(id: s.url) { tracks = if let song = player.current { await player.streams.bili.choice(song.id)?.streams ?? [] } else { [] } }
         }
     }
 }

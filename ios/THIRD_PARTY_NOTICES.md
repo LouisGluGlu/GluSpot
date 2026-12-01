@@ -13,3 +13,9 @@
 - The shape of the score in `GluSpot/Net/Match.swift` (`TrackMatch`) follows spotDL's matcher; no code is included.
 - Source: https://github.com/spotDL/spotify-downloader
 - License: MIT.
+
+## @yakult-green-tea/qq-music-api (QQ Music sign-in protocol)
+
+- Ported, not bundled: `GluSpot/Net/QqMusic.swift` re-implements in Swift the QR sign-in channel and the authenticated
+  playlist and play-URL calls of version 3.1.4, by way of GluSpot Android's `QqMusic.kt`.
+- License: MIT.

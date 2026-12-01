@@ -189,17 +189,54 @@ struct LyricService: Sendable {
 }
 
 /// Where a song's sound comes from (Android PlaybackService): its own platform, else the same song on one
-/// that has it. (QQ's own streams and Bilibili join here.)
+/// the user is signed in to, else (when 补全音源 is on) the best-matching Bilibili upload.
 struct Streams: Sendable {
     let api: NeteaseApi
+    let qq: QqMusic
+    let bili: Bilibili
 
     func stream(_ song: Song, level: String) async throws -> AudioStream {
-        if LyricService.isNetease(song.id) { return try await api.stream(song.id, level: level) }
-        guard let twin = await LyricService(api: api).neteaseTwin(song) else {
-            throw NcmError(code: "not_playable", message: QqSong.isQq(song.id) ? "还没有登录 QQ 音乐，网易云也没找到这首歌" : "网易云没找到这首歌")
+        var own: AudioStream?, refused: Error?
+        do { own = try await platform(song, level) } catch { refused = error }
+        if let own, !own.trial { return own }
+        try Task.checkCancellation()
+        if UserDefaults.standard.bool(forKey: "biliFallback"), !song.title.isEmpty, let a = try? await bili.match(song), let url = URL(string: a.stream.url) {
+            return AudioStream(url: url, level: "bili", bitrate: a.stream.bandwidth, type: a.stream.label, trial: false, headers: Bilibili.streamHeaders)
         }
-        var s = try await api.stream(twin, level: level)
-        s.via = "网易云"
-        return s
+        if let own { return own }
+        throw refused ?? NcmError(code: "not_playable", message: "没有找到可播放的音源")
+    }
+
+    private func platform(_ song: Song, _ level: String) async throws -> AudioStream {
+        let lyrics = LyricService(api: api)
+        func onNetease() async -> AudioStream? {
+            guard let twin = await lyrics.neteaseTwin(song), var s = try? await api.stream(twin, level: level) else { return nil }
+            s.via = "网易云"
+            return s
+        }
+        func onQq() async -> AudioStream? {
+            guard await qq.loggedIn, let twin = await qq.twin(song), var s = try? await qq.stream(twin, level: level) else { return nil }
+            s.via = "QQ 音乐"
+            return s
+        }
+        if LyricService.isNetease(song.id) {
+            var own: AudioStream?, refused: Error?
+            do { own = try await api.stream(song.id, level: level) } catch { refused = error }
+            if let own, !own.trial { return own }
+            if let s = await onQq() { return s }
+            if let own { return own }
+            throw refused ?? CancellationError()
+        }
+        if QqSong.isQq(song.id) {
+            var refused: Error = NcmError(code: "qq", message: "没有登录 QQ 音乐")
+            if await qq.loggedIn { do { return try await qq.stream(song.id, level: level) } catch { refused = error } }
+            if let s = await onNetease() { return s }
+            throw refused
+        }
+        let n = await onNetease()
+        if let n, !n.trial { return n }
+        if let s = await onQq() { return s }
+        if let n { return n }
+        throw NcmError(code: "not_playable", message: "网易云和 QQ 音乐都没有找到这首歌")
     }
 }

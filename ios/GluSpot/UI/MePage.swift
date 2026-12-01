@@ -15,6 +15,7 @@ struct MePage: View {
         @Bindable var player = player
         Form {
             Section { account; listened }.listRowBackground(row)
+            Section { NavigationLink { AccountsPage() } label: { LabeledContent("账号", value: accountsLabel) } }.listRowBackground(row)
             Section { NavigationLink { HistoryPage() } label: { LabeledContent("播放历史", value: "\(player.history.entries.count) 首") } }.listRowBackground(row)
             Section {
                 Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
@@ -87,6 +88,11 @@ struct MePage: View {
         .confirmationDialog("退出登录？", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) { Task { await model.logout() } }
         }
+    }
+
+    private var accountsLabel: String {
+        let on = [model.account.map { _ in "网易云" }, model.qqAccount.map { _ in "QQ" }, model.biliAccount.map { _ in "B 站" }].compactMap { $0 }
+        return on.isEmpty ? "未登录" : on.joined(separator: " · ")
     }
 
     private func measure() { used = URLCache.shared.currentDiskUsage }
@@ -170,6 +176,51 @@ struct MePage: View {
             }), in: 0...359)
             Text(model.accentMode == "custom" ? "按钮、开关、选中的标签都用这个颜色。" : "跟着正在播放的封面变色；没在放歌时用上面选的颜色。")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// 账号: the three platforms, and whether Bilibili may fill in for songs none of them plays.
+struct AccountsPage: View {
+    @Environment(AppModel.self) private var model
+    @State private var leaving: Platform?
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                row(.netease, model.account?.nickname, model.account?.avatarUrl)
+                row(.qq, model.qqAccount?.nickname, model.qqAccount?.avatarUrl)
+                row(.bili, model.biliAccount.map { $0.name + ($0.vip ? " · 大会员" : "") }, model.biliAccount?.face)
+            }
+            .listRowBackground(Color.primary.opacity(0.07))
+            Section {
+                Toggle("补全音源", isOn: $model.biliFallback).onChange(of: model.biliFallback) { Haptics.toggle() }
+            } footer: {
+                Text("网易云和 QQ 音乐都放不了、或只有试听片段时，从哔哩哔哩找同一首（歌手必须对得上，拿不准就不放）。不登录也能用，登录后音质更高。")
+            }
+            .listRowBackground(Color.primary.opacity(0.07))
+        }
+        .barsPage()
+        .navigationTitle("账号")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("退出\(leaving?.label ?? "")？", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible, presenting: leaving) { p in
+            Button("退出登录", role: .destructive) {
+                Task { switch p { case .netease: await model.logout(); case .qq: await model.logoutQq(); case .bili: await model.logoutBili() } }
+            }
+        }
+    }
+
+    private func row(_ p: Platform, _ name: String?, _ face: String?) -> some View {
+        HStack(spacing: 14) {
+            Cover(url: face ?? "", px: 150, radius: 22).frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.label).font(.system(size: 13)).foregroundStyle(.secondary)
+                Text(name ?? "未登录").font(.system(size: 17, weight: .semibold)).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if name == nil { Button("登录") { Haptics.confirm(); model.login = p }.buttonStyle(.bordered) }
+            else { Button("退出") { leaving = p }.buttonStyle(.borderless).foregroundStyle(.red) }
         }
     }
 }

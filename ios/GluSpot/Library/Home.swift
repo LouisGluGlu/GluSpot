@@ -15,7 +15,7 @@ struct RoamMode: Equatable, Identifiable, Sendable {
 
 /// One block of the home page. `account` is "netease:<uid>" or "local".
 struct HomeSection: Codable, Equatable, Identifiable {
-    enum Kind: String, Codable { case daily, fm, recommended, playlist, recent, again }
+    enum Kind: String, Codable { case daily, fm, recommended, playlist, recent, again, qqRoam }
     var kind: Kind, account: String
     var ref = "", title = "", art = ""
     /// row (covers stacked sideways) or grid (opens downwards).
@@ -27,6 +27,7 @@ struct HomeSection: Codable, Equatable, Identifiable {
         switch kind {
         case .daily: "每日推荐"
         case .fm: "网易云漫游"
+        case .qqRoam: "QQ 音乐漫游"
         case .recommended: "推荐歌单"
         case .recent: "最近播放"
         case .again: "再听一次"
@@ -89,28 +90,31 @@ struct StackPose: Equatable {
 
 extension AppModel {
     var accountKey: String { "netease:" + (account?.userId ?? "") }
+    var qqKey: String { "qq:" + (qqAccount?.userId ?? "") }
 
     var defaultSections: [HomeSection] {
         var out: [HomeSection] = []
         if account != nil {
             out = [HomeSection(kind: .daily, account: accountKey), HomeSection(kind: .fm, account: accountKey), HomeSection(kind: .recommended, account: accountKey)]
         }
+        if qqAccount != nil { out.append(HomeSection(kind: .qqRoam, account: qqKey, w: 2, h: 2)) }
         return out + [HomeSection(kind: .recent, account: "local"), HomeSection(kind: .again, account: "local")]
     }
 
     /// Blocks of a signed-out account stay saved but hidden.
-    var liveSections: [HomeSection] { sections.filter { $0.account == "local" || $0.account == accountKey } }
+    var liveSections: [HomeSection] { sections.filter { $0.account == "local" || $0.account == accountKey || (qqAccount != nil && $0.account == qqKey) } }
 
     var addableSections: [HomeSection] {
         var seen = Set(sections.map(\.id)), out: [HomeSection] = []
         for s in defaultSections + playlists.map({ HomeSection(kind: .playlist, account: accountKey, ref: $0.id, title: $0.title, art: $0.artworkUrl, w: 2, h: 2) })
+            + qqPlaylists.map({ HomeSection(kind: .playlist, account: qqKey, ref: $0.id, title: $0.title, art: $0.artworkUrl, w: 2, h: 2) })
             where seen.insert(s.id).inserted { out.append(s) }
         return out
     }
 
     /// A signed-in account's own blocks join the page once.
     func adoptSections() {
-        let key = "home.adopted." + accountKey
+        let key = "home.adopted." + accountKey + (qqAccount == nil ? "" : "+" + qqKey)
         let fresh = sections.isEmpty || !UserDefaults.standard.bool(forKey: key)
         guard fresh else { return }
         let have = Set(sections.map(\.id))
@@ -133,7 +137,7 @@ extension AppModel {
 
     func togglePin(_ p: Playlist) {
         if pinned(p.id) { sections.removeAll { $0.kind == .playlist && $0.ref == p.id } }
-        else { sections.append(HomeSection(kind: .playlist, account: accountKey, ref: p.id, title: p.title, art: p.artworkUrl, w: 2, h: 2)) }
+        else { sections.append(HomeSection(kind: .playlist, account: QqSong.isQq(p.id) ? qqKey : accountKey, ref: p.id, title: p.title, art: p.artworkUrl, w: 2, h: 2)) }
     }
 
     /// 换一批: other picks for you and what is hot, leaving out what is shown.
@@ -146,6 +150,15 @@ extension AppModel {
         let hot = (try? await api.hotPlaylists(offset: .random(in: 0..<15) * 30)) ?? []
         for p in picks + hot.shuffled() where seen.insert(p.id).inserted { pool.append(p) }
         if !pool.isEmpty { recommended = Array(pool.prefix(30)) }
+    }
+
+    func playQqRoam() async {
+        do {
+            let songs = try await qq.roam()
+            if songs.isEmpty { error = "QQ 音乐漫游暂时无法获取歌曲"; return }
+            let qq = qq
+            player.playRoam(songs) { (try? await qq.roam()) ?? [] }
+        } catch { report(error) }
     }
 
     /// The next roaming songs, fetched ahead: their covers are on the card and a tap plays exactly them.

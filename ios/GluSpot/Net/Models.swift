@@ -24,6 +24,8 @@ struct Account: Hashable, Sendable { var userId: String; var nickname: String; v
 struct AudioStream: Sendable { var url: URL; var level: String; var bitrate: Int; var type: String; var trial: Bool
     /// Non-empty when another platform played the song in place of its own.
     var via = ""
+    /// What the address's server wants with every request (Bilibili's).
+    var headers: [String: String] = [:]
 }
 
 enum QrState: Sendable { case waiting, scanned, confirmed, expired }
@@ -42,7 +44,7 @@ enum Quality {
         ("standard", "标准"), ("higher", "较高"), ("exhigh", "极高"), ("lossless", "无损"), ("hires", "Hi-Res"),
         ("jyeffect", "高清环绕声"), ("sky", "沉浸环绕声"), ("jymaster", "超清母带"),
     ]
-    static func label(_ key: String) -> String { levels.first { $0.key == key }?.label ?? key }
+    static func label(_ key: String) -> String { key == "bili" ? "哔哩哔哩" : levels.first { $0.key == key }?.label ?? key }
     static func bitrate(_ key: String) -> Int { ["standard": 128_000, "higher": 192_000, "exhigh": 320_000][key] ?? 999_000 }
 }
 

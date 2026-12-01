@@ -65,7 +65,7 @@ final class BlockEditor {
         movedAt = nil
         dragging = id
         withAnimation(.compose(0.6, 420)) { lifted = true }
-        Haptics.threshold()
+        Haptics.lift()
     }
 
     func move(_ at: CGPoint) {
@@ -80,14 +80,14 @@ final class BlockEditor {
         if let m = movedAt, hypot(pointer.x - m.x, pointer.y - m.y) < 28 { return }
         guard let target = frames.first(where: { $0.key != d && $0.value.contains(pointer) })?.key else { return }
         movedAt = pointer
-        Haptics.tick()
+        Haptics.nudge()
         withAnimation(.compose(0.82, 520)) { onMove(d, target) }
     }
 
     /// The carried copy springs into its slot, then the block itself shows again.
     func drop() {
         guard let d = dragging else { return }
-        Haptics.confirm()
+        Haptics.drop()
         withAnimation(.compose(0.72, 380), completionCriteria: .logicallyComplete) {
             lifted = false
             if let f = frames[d] { pointer = CGPoint(x: f.minX + grab.x, y: f.minY + grab.y) }
@@ -206,7 +206,7 @@ struct BlockGrid<Content: View, Extra: View>: View {
                     let w = BlockPacking.next(now.w, Double(editor.from.w) + d.translation.width / (cell + gap))
                     let h = BlockPacking.next(now.h, Double(editor.from.h) + d.translation.height / (cell + gap))
                     let to = BlockPacking.nearest(w, h, cols: cols, current: now)
-                    if to.w != now.w || to.h != now.h { Haptics.threshold(); withAnimation(.compose(0.82, 520)) { resize(spec.id, to.w, to.h) } }
+                    if to.w != now.w || to.h != now.h { Haptics.detent(); withAnimation(.compose(0.82, 520)) { resize(spec.id, to.w, to.h) } }
                 }
                 .onEnded { _ in
                     // The edge springs onto the size it committed to.

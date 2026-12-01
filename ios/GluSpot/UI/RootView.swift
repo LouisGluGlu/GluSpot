@@ -49,7 +49,8 @@ struct RootView: View {
                         .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
                 }
             }
-            barsView.offset(y: bars.away ? 240 : 0).opacity(bars.away ? 0 : 1).ignoresSafeArea(.keyboard)
+            barsView.offset(y: bars.away ? 240 : 0).opacity(bars.away ? 0 : 1)
+                .frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea(.keyboard)
             SeaWatch(turned: $turned)
         }
         .tint(accent)
@@ -59,7 +60,7 @@ struct RootView: View {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)
         }
-        .sheet(isPresented: $model.loginOpen) { LoginPage() }
+        .sheet(item: $model.login) { LoginPage(platform: $0) }
         .overlay(alignment: .top) { Notice() }
     }
 

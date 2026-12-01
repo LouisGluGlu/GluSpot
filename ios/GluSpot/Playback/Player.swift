@@ -52,6 +52,7 @@ final class Player {
     }
 
     @ObservationIgnored private let api: NeteaseApi
+    @ObservationIgnored let streams: Streams
     @ObservationIgnored private let av = AVPlayer()
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
@@ -74,8 +75,9 @@ final class Player {
     /// Counts seeks, for views that show the position while nothing plays.
     private(set) var seeks = 0
 
-    init(api: NeteaseApi) {
+    init(api: NeteaseApi, streams: Streams) {
         self.api = api
+        self.streams = streams
         av.allowsExternalPlayback = false
         controlWatch = av.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor [weak self] in
@@ -268,6 +270,11 @@ final class Player {
     }
 
     /// Asks again at the chosen quality and carries on from here.
+    func pickBili(_ track: Int) {
+        guard let song = current else { return }
+        Task { await streams.bili.pick(song.id, track); if current?.id == song.id { reloadQuality() } }
+    }
+
     func reloadQuality() { if current != nil { load(autoplay: wantsPlay, from: livePositionMs) } }
 
     // MARK: loading
@@ -292,12 +299,12 @@ final class Player {
         feedRoam()
         // Between songs in the background there is no audio to keep the app running.
         let hold = BackgroundHold()
-        loadTask = Task { [weak self, api, quality] in
+        loadTask = Task { [weak self, streams, quality] in
             defer { hold.end() }
             do {
                 let s: AudioStream
                 if let p = self?.prefetched, p.id == song.id, Date().timeIntervalSince(p.at) < 600 { s = p.stream }
-                else { s = try await Streams(api: api).stream(song, level: quality) }
+                else { s = try await streams.stream(song, level: quality) }
                 guard !Task.isCancelled, let self, self.current?.id == song.id else { return }
                 self.prefetched = nil
                 self.start(s, at: start)
@@ -314,7 +321,9 @@ final class Player {
         itemDurationMs = 0
         flac = nil
         flacTask = s.type.lowercased() == "flac" ? Task { await FlacSource.open(s.url) } : nil
-        let item = AVPlayerItem(url: s.url)
+        // Bilibili's audio is a fragmented MP4 sent as plain bytes, from servers that ask who is asking.
+        let item = s.headers.isEmpty ? AVPlayerItem(url: s.url)
+            : AVPlayerItem(asset: AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": s.headers, AVURLAssetOverrideMIMETypeKey: "audio/mp4"]))
         attach(item)
         durationWatch = item.observe(\.duration) { [weak self] item, _ in
             let d = item.duration.seconds
@@ -403,8 +412,8 @@ final class Player {
         guard durationMs > 0, durationMs - positionMs < 40_000, queue.count > 1, repeatMode == .all, prefetchTask == nil else { return }
         let song = queue[(index + 1) % queue.count]
         if prefetched?.id == song.id { return }
-        prefetchTask = Task { [weak self, api, quality] in
-            let s = try? await Streams(api: api).stream(song, level: quality)
+        prefetchTask = Task { [weak self, streams, quality] in
+            let s = try? await streams.stream(song, level: quality)
             guard !Task.isCancelled, let self else { return }
             if let s { self.prefetched = (id: song.id, stream: s, at: Date()) }
         }

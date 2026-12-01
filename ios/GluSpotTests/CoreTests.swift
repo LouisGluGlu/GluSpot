@@ -344,4 +344,31 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(MoreSearch.merge(lists, signedIn: ["netease", "qq"])[0].song.id, "qq:a")
         XCTAssertEqual(Hans.of("周杰倫"), "周杰伦")
     }
+
+    /// BiliMatchTest.signingHelpers.
+    func testBiliHelpers() {
+        XCTAssertEqual(Bilibili.enc("a b~c/d"), "a%20b~c%2Fd")
+        XCTAssertEqual(Bilibili.clockMs("4:30"), 270_000)
+        XCTAssertEqual(Bilibili.clockMs("1:02:03"), 3_723_000)
+        XCTAssertEqual(Bilibili.clean("<em class=\"keyword\">晴天</em> - A&amp;B"), "晴天 - A&B")
+        XCTAssertEqual(Bilibili.mixin("7cd084941338484aae1ad9425b84077c4932caff0ff746eab6f01bf08b70ac45").count, 32)
+    }
+
+    func testQqPushPackets() throws {
+        for v in [0, 127, 128, 16_383, 16_384, 2_097_151] {
+            let r = try XCTUnwrap(try QqPush.readVarInt([0] + QqPush.varInt(v), 1))
+            XCTAssertEqual(r.value, v)
+        }
+        XCTAssertNil(try QqPush.readVarInt([0x80], 0))
+        let p = QqPush.connectPacket("1", "code")
+        XCTAssertEqual(Array(p.prefix(1)) + Array(p[2..<8]), [0x10] + [0, 4] + Array("MQTT".utf8))
+        // A user property, then a server reference.
+        let props: [UInt8] = [0x26, 0, 4] + Array("type".utf8) + [0, 7] + Array("scanned".utf8) + [0x1C, 0, 3] + Array("a:1".utf8)
+        let x = try QqPush.properties(QqPush.varInt(props.count) + props + [9], 0)
+        XCTAssertEqual(x.users["type"], "scanned")
+        XCTAssertEqual(x.reference, "a:1")
+        XCTAssertEqual(x.end, 1 + props.count)
+        // Cut short: refused, never read past the end.
+        XCTAssertNil(try? QqPush.properties(QqPush.varInt(props.count) + Array(props.dropLast(4)), 0))
+    }
 }

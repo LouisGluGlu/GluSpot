@@ -2,6 +2,7 @@ import SwiftUI
 
 enum Brand {
     static let netease = Color(red: 0.925, green: 0.255, blue: 0.255)
+    static let qq = Color(red: 0.19, green: 0.76, blue: 0.49)
     static let gluspot = Color(red: 1, green: 0.584, blue: 0)
 }
 
@@ -9,9 +10,9 @@ enum Brand {
 struct PlatformTag: View {
     let account: String
     var body: some View {
-        Text(account == "local" ? "GluSpot" : "网易云").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+        Text(account == "local" ? "GluSpot" : account.hasPrefix("qq:") ? "QQ 音乐" : "网易云").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(account == "local" ? Brand.gluspot : Brand.netease, in: .rect(cornerRadius: 6))
+            .background(account == "local" ? Brand.gluspot : account.hasPrefix("qq:") ? Brand.qq : Brand.netease, in: .rect(cornerRadius: 6))
     }
 }
 
@@ -74,7 +75,7 @@ struct HomePage: View {
                 .frame(maxWidth: .infinity)
                 .background { Color.clear.contentShape(.rect)
                     .onTapGesture { if editor.editing { finish() } }
-                    .onLongPressGesture(minimumDuration: 0.5) { if !editor.editing { Haptics.threshold(); withAnimation(.compose(0.7, 300)) { editor.editing = true } } }
+                    .onLongPressGesture(minimumDuration: 0.5) { if !editor.editing { Haptics.lift(); withAnimation(.compose(0.7, 300)) { editor.editing = true } } }
                 }
             }
             .scrollPosition($scroll)
@@ -122,6 +123,13 @@ struct HomePage: View {
                 HStack(spacing: 6) {
                     Cover(url: a.avatarUrl, px: 100, radius: 12).frame(width: 24, height: 24)
                     Text("网易云 · \(a.nickname)").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                    if let q = model.qqAccount {
+                        Cover(url: q.avatarUrl, px: 100, radius: 12).frame(width: 24, height: 24).padding(.leading, 6)
+                        Text("QQ · \(q.nickname)").font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                    } else {
+                        Spacer(minLength: 0)
+                        Button("+ QQ 音乐") { model.login = .qq }.font(.system(size: 13))
+                    }
                 }
             }
         }
@@ -164,7 +172,7 @@ struct HomePage: View {
     @ViewBuilder private func chip(_ id: String) -> some View {
         if let s = model.sections.first(where: { $0.id == id }), s.list {
             Button(s.layout == "grid" ? "向下展开" : "横向滑动") {
-                Haptics.threshold()
+                Haptics.detent()
                 withAnimation(.compose(0.82, 420)) { model.change(id) { $0.layout = $0.layout == "grid" ? "row" : "grid" } }
             }
             .font(.system(size: 12)).foregroundStyle(.black).buttonStyle(.plain)
@@ -188,8 +196,11 @@ struct HomePage: View {
             case .fm:
                 FeatureCard(title: "网易云漫游", subtitle: "风格：\(model.roamMode.label)", plain: (Rgb(r: 0.227, g: 0.482, b: 0.835), Rgb(r: 0.106, g: 0.165, b: 0.42)),
                             mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { Task { await model.playRoam() } } }
+            case .qqRoam:
+                FeatureCard(title: "QQ 音乐漫游", subtitle: "风格：猜你喜欢", plain: (Rgb(r: 0.192, g: 0.761, b: 0.486), Rgb(r: 0.075, g: 0.42, b: 0.271)),
+                            mark: "Q", arts: []) { tap { Task { await model.playQqRoam() } } }
             case .playlist:
-                PinnedCard(section: s) { tap { opened = model.playlists.first { $0.id == s.ref } ?? Playlist(id: s.ref, title: s.title, artworkUrl: s.art, trackCount: 0, owned: false) } }
+                PinnedCard(section: s) { tap { opened = (model.playlists + model.qqPlaylists).first { $0.id == s.ref } ?? Playlist(id: s.ref, title: s.title, artworkUrl: s.art, trackCount: 0, owned: false) } }
             case .recommended:
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -491,7 +502,7 @@ private struct FeatureCard: View {
     // Not "badge": with a whole number that is SwiftUI's own View.badge, of this card, inside this card, without end.
     private func platformMark(_ size: CGFloat) -> some View {
         Text(mark).font(.system(size: size * 0.5, weight: .black)).frame(width: size, height: size)
-            .background(arts.isEmpty ? Color.white.opacity(0.25) : mark == "网" ? Brand.netease : Brand.gluspot, in: .rect(cornerRadius: size * 0.3))
+            .background(arts.isEmpty ? Color.white.opacity(0.25) : mark == "网" ? Brand.netease : mark == "Q" ? Brand.qq : Brand.gluspot, in: .rect(cornerRadius: size * 0.3))
     }
 
     private func shade(_ from: Double, _ dark: Double) -> some View {
