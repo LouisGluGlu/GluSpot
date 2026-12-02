@@ -1,5 +1,9 @@
 import CoreGraphics
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// The cover's main colours and their shares, as Android gets them from androidx Palette
 /// (Palette.from(bitmap).maximumColorCount(16)): 112 x 112, 5 bits a channel, boxes split at the

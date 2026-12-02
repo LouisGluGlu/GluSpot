@@ -1,7 +1,11 @@
 import AVFoundation
 import MediaPlayer
 import Observation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 enum RepeatMode: String, CaseIterable { case all, one }
 
@@ -105,6 +109,7 @@ final class Player {
                 if self.repeatMode == .one { self.seek(0); self.av.play() } else { self.step(1) }
             }
         }
+        #if os(iOS)
         nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
@@ -117,6 +122,7 @@ final class Player {
                 if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { self?.pause() }
             }
         }
+        #endif
         remoteCommands()
     }
 
@@ -432,11 +438,14 @@ final class Player {
     // MARK: system
 
     private func activate() {
+        #if os(iOS)
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playback, mode: .default, policy: .longFormAudio)
         try? s.setActive(true)
+        #endif
     }
 
+    #if os(iOS)
     private func interrupted(type: UInt?, options: UInt) {
         guard let type, let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
         if kind == .began {
@@ -449,6 +458,7 @@ final class Player {
             if AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) { resume() }
         }
     }
+    #endif
 
     private func remoteCommands() {
         let c = MPRemoteCommandCenter.shared()
@@ -492,6 +502,7 @@ final class Player {
 }
 
 /// Keeps the app running for a short network request; safe to end twice.
+#if os(iOS)
 @MainActor
 private final class BackgroundHold {
     private var id = UIBackgroundTaskIdentifier.invalid
@@ -502,3 +513,10 @@ private final class BackgroundHold {
         id = .invalid
     }
 }
+#else
+/// A Mac app is not suspended in the background; nothing to hold.
+@MainActor
+private final class BackgroundHold {
+    func end() {}
+}
+#endif

@@ -1,7 +1,13 @@
+#if os(iOS)
 import CoreMotion
+#endif
 import Foundation
 import Observation
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// 睡眠定时 and 入睡检测, side by side (Android SleepTimer.kt).
 ///
@@ -34,7 +40,9 @@ final class SleepTimer {
     private(set) var fadeBy = ""
 
     @ObservationIgnored private weak var player: Player?
+    #if os(iOS)
     @ObservationIgnored private let motion = CMMotionManager()
+    #endif
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var moved = 0
 
@@ -115,11 +123,18 @@ final class SleepTimer {
     }
 
     private func idle() {
-        if mode == "off", !detect { loop?.cancel(); loop = nil; motion.stopDeviceMotionUpdates() } else { listen() }
+        if mode == "off", !detect { loop?.cancel(); loop = nil; stopMotion() } else { listen() }
     }
 
     /// The phone's motion: handling it starts the stillness again.
+    private func stopMotion() {
+        #if os(iOS)
+        motion.stopDeviceMotionUpdates()
+        #endif
+    }
+
     private func listen() {
+        #if os(iOS)
         // Only sleep detection needs the motion.
         guard detect else { motion.stopDeviceMotionUpdates(); return }
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
@@ -130,6 +145,7 @@ final class SleepTimer {
             let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
             if g > Self.moveG || (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot() > Self.turn { self.moved = now }
         }
+        #endif
     }
 
     /// One step; false when nothing is left to watch.
@@ -150,7 +166,12 @@ final class SleepTimer {
         if detect {
             // Only while music plays with the screen away; a look at the phone or a movement starts again.
             var since = max(stillSince, moved)
-            if UIApplication.shared.applicationState == .active || !p.playing { since = now }
+            #if os(iOS)
+            let looking = UIApplication.shared.applicationState == .active
+            #else
+            let looking = NSApplication.shared.isActive
+            #endif
+            if looking || !p.playing { since = now }
             stillSince = since
             neededMs = Self.stillMs
             let still = now - since
