@@ -14,6 +14,12 @@ struct MacPlayerPage: View {
     /// How far a drag on an empty part of the page has carried it.
     @State private var pull = CGSize.zero
     @State private var axis = 0
+    /// The cover's size under a pinch or wheel on its way into 专辑块, and how far the covers around it show.
+    @State private var zoom: CGFloat = 1
+    @State private var hint: CGFloat = 0
+    @State private var entering = false
+    @State private var coverRect = CGRect.zero
+    @State private var wheel: Any?
 
     private static let narrowBelow: CGFloat = 760
 
@@ -27,11 +33,18 @@ struct MacPlayerPage: View {
                 PlayerBackdrop(dark: scheme == .dark).ignoresSafeArea()
                     .contentShape(.rect)
                     .gesture(pageDrag(g.size))
+                if hint > 0.01, !shell.wall {
+                    let origin = g.frame(in: .global).origin
+                    WallHint(covers: player.queue.map(\.artworkUrl), center: CGPoint(x: coverRect.midX - origin.x, y: coverRect.midY - origin.y),
+                             side: coverRect.width, progress: hint)
+                        .allowsHitTesting(false)
+                }
                 VStack(spacing: 0) {
                     topBar(narrow: narrow)
                     Group {
                         if shell.wall {
-                            MacAlbumWall(cols: narrow ? 4 : max(6, Int(g.size.width / 120)))
+                            MacAlbumWall(albums: MacAlbumWall.albums(player), current: player.current, entry: shell.wallEntry,
+                                         tap: pick, leave: leaveWall)
                         } else {
                             content(layout, narrow: narrow, size: g.size)
                         }
@@ -42,6 +55,9 @@ struct MacPlayerPage: View {
                     if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout) }
                 }
             }
+            .environment(\.macCoverZoom, zoom)
+            .onPreferenceChange(CoverFrameKey.self) { coverRect = $0 }
+            .simultaneousGesture(MagnifyGesture().onChanged { pinched($0.magnification) }.onEnded { _ in pinchEnded() })
             .clipShape(.rect(cornerRadius: min(28, 56 * leaving), style: .continuous))
             .scaleEffect(1 - 0.06 * leaving)
             .offset(pull)
@@ -53,7 +69,85 @@ struct MacPlayerPage: View {
         // The queue stopped qualifying (a short list started): 专辑块 gives way to the page.
         .onChange(of: player.wallAllowed) { _, allowed in if !allowed, shell.wall { withAnimation(.appleSnappy) { shell.wall = false } } }
         .onContinuousHover { phase in if case .active = phase { wake() } }
-        .onAppear { wake() }
+        .onAppear { wake(); listenWheel() }
+        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+    }
+
+    // MARK: into 专辑块 and out
+
+    /// A pinch on the page: smaller brings the covers around it in, larger grows it toward a cap; past
+    /// either threshold the rest plays by itself into the wall. Without a long enough queue it only gives.
+    private func pinched(_ m: CGFloat) {
+        guard !shell.wall, !entering else { return }
+        let allowed = player.wallAllowed
+        if m < 1 {
+            zoom = 1 - (1 - m) * (allowed ? 0.7 : 0.15)
+            hint = allowed ? min(1, (1 - m) / 0.3) : 0
+            if allowed, m < 0.75 { enter(.shrink) }
+        } else {
+            zoom = allowed ? min(1.3, 1 + (m - 1) * 0.9) : 1 + min(0.05, (m - 1) * 0.15)
+            hint = 0
+            if allowed, m > 1.18 { enter(.grow) }
+        }
+    }
+
+    private func pinchEnded() {
+        guard !entering else { return }
+        withAnimation(.appleBouncy) { zoom = 1; hint = 0 }
+    }
+
+    /// The cover keeps going on its own — down with the covers coming in, or up to its cap — then the wall.
+    private func enter(_ kind: WallEntry) {
+        guard !entering else { return }
+        entering = true
+        Haptics.threshold()
+        let done = {
+            shell.wallEntry = kind
+            withAnimation(.easeOut(duration: 0.18)) { shell.wall = true }
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { zoom = 1; hint = 0 }
+            entering = false
+        }
+        if kind == .grow {
+            withAnimation(.spring(duration: 0.34, bounce: 0.28)) { zoom = 1.42 } completion: { done() }
+        } else {
+            withAnimation(.spring(duration: 0.34, bounce: 0.2)) { zoom = 0.62; hint = 1 } completion: { done() }
+        }
+    }
+
+    /// Back from the wall: the cover lands a little large and settles.
+    private func leaveWall() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { zoom = 1.12 }
+        withAnimation(.easeOut(duration: 0.18)) { shell.wall = false }
+        withAnimation(.appleBouncy.delay(0.05)) { zoom = 1 }
+    }
+
+    /// A tile of the wall: its playing song leaves (the wall does that); another album plays — from the
+    /// queue when it is there, else straight after the current song.
+    private func pick(_ a: WallAlbum) {
+        let s = a.songs.first { e in player.queue.contains { $0.id == e.song.id } }?.song ?? a.top
+        if let i = player.queue.firstIndex(where: { $0.id == s.id }) { player.jump(to: i) } else { player.playNow(s) }
+    }
+
+    /// The mouse wheel over the cover (anywhere in 仅专辑封面): up grows it, down shrinks it, straight into the
+    /// wall. Elsewhere, and for trackpad scrolling, the wheel scrolls as usual.
+    private func listenWheel() {
+        guard wheel == nil else { return }
+        wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            guard shell.playerUp, !shell.wall, !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0,
+                  let h = e.window?.contentView?.bounds.height else { return e }
+            let p = CGPoint(x: e.locationInWindow.x, y: h - e.locationInWindow.y)
+            guard coverRect.insetBy(dx: -8, dy: -8).contains(p) || (effectiveLayout == .cover && !shell.wall) else { return e }
+            // The wheel's own direction, whatever the scrolling preference.
+            let up = (e.isDirectionInvertedFromDevice ? -e.scrollingDeltaY : e.scrollingDeltaY) > 0
+            if player.wallAllowed { enter(up ? .grow : .shrink) } else if !entering {
+                withAnimation(.spring(duration: 0.2)) { zoom = up ? 1.04 : 0.96 } completion: { withAnimation(.appleBouncy) { zoom = 1 } }
+            }
+            return nil
+        }
     }
 
     /// A click on the cover steps to the next layout, as the layout button does.
@@ -220,7 +314,7 @@ struct WallButton: View {
 
     var body: some View {
         let allowed = player.wallAllowed
-        Button { Haptics.toggle(); withAnimation(.appleSnappy) { shell.wall.toggle() } } label: {
+        Button { Haptics.toggle(); shell.wallEntry = .button; withAnimation(.appleSnappy) { shell.wall.toggle() } } label: {
             Image(systemName: shell.wall ? "square.grid.3x3.fill" : "square.grid.3x3")
                 .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 16, weight: .medium))
@@ -251,11 +345,14 @@ private struct CoverColumn: View {
 
 struct BigCover: View {
     @Environment(Player.self) private var player
+    @Environment(\.macCoverZoom) private var zoom
     let side: CGFloat
 
     var body: some View {
         CoverImage(url: player.current?.artworkUrl ?? "", px: 800, radius: side * 0.06)
             .frame(width: side, height: side)
+            .background { GeometryReader { Color.clear.preference(key: CoverFrameKey.self, value: $0.frame(in: .global)) } }
+            .scaleEffect(zoom)
             .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
             .scaleEffect(player.playing ? 1 : 0.92)
             .animation(.appleBouncy, value: player.playing)
@@ -280,11 +377,14 @@ struct SongTitle: View {
 /// The narrow layouts' header: a small cover and the song; clicking returns to the big cover.
 private struct SongHeader: View {
     @Environment(Player.self) private var player
+    @Environment(\.macCoverZoom) private var zoom
     let cover: CGFloat
 
     var body: some View {
         HStack(spacing: 12) {
             CoverImage(url: player.current?.artworkUrl ?? "", px: 200, radius: 10).frame(width: cover, height: cover)
+                .background { GeometryReader { Color.clear.preference(key: CoverFrameKey.self, value: $0.frame(in: .global)) } }
+                .scaleEffect(zoom)
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.current?.title ?? "").font(.headline).lineLimit(1)
                 Text(player.current?.artist ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -329,4 +429,50 @@ struct MacQueueList: View {
             .onAppear { proxy.scrollTo(player.index, anchor: .center) }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The cover's scale while a pinch or the wheel carries it toward 专辑块.
+    @Entry var macCoverZoom: CGFloat = 1
+}
+
+/// Where the cover is, in window coordinates: the wheel zooms only over it.
+struct CoverFrameKey: PreferenceKey {
+    static let defaultValue = CGRect.zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { let n = nextValue(); if n != .zero { value = n } }
+}
+
+/// The queue's covers coming in around the shrinking cover, nearer ones first, before the wall takes over.
+private struct WallHint: View {
+    let covers: [String]
+    let center: CGPoint
+    let side: CGFloat
+    let progress: CGFloat
+
+    var body: some View {
+        let cell = max(40, side * 0.5), list = covers.filter { !$0.isEmpty }
+        ZStack {
+            if !list.isEmpty {
+                ForEach(Array(Self.spots.enumerated()), id: \.offset) { k, s in
+                    let d = hypot(s.x, s.y), a = min(1, max(0, progress * 1.6 - (d - 1.4) * 0.35))
+                    CoverImage(url: list[k % list.count], px: 200, radius: cell * 0.06)
+                        .frame(width: cell * 0.94, height: cell * 0.94)
+                        .scaleEffect(0.6 + 0.4 * a)
+                        .opacity(a)
+                        .position(x: center.x + s.x * cell * (1.15 - 0.15 * progress), y: center.y + s.y * cell * (1.15 - 0.15 * progress))
+                }
+            }
+        }
+    }
+
+    /// Cell centres around a 2 × 2 hole where the cover sits, out to three rings.
+    private static let spots: [CGPoint] = {
+        var out: [CGPoint] = []
+        for j in -4...3 { for i in -4...3 {
+            let x = CGFloat(i) + 0.5, y = CGFloat(j) + 0.5
+            if abs(x) < 1, abs(y) < 1 { continue }
+            out.append(CGPoint(x: x, y: y))
+        } }
+        return out.sorted { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
+    }()
 }

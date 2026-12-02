@@ -54,6 +54,8 @@ final class MacShellState {
 
     /// 专辑块: a mode over the layouts, not one of them.
     var wall = false
+    /// How 专辑块 was entered, so it comes in the matching way.
+    var wallEntry = WallEntry.button
 
     /// Button one, Tab and a click on the cover. In 专辑块 it first returns to the layout under it.
     func cycleLayout(hasLyrics: Bool) {
