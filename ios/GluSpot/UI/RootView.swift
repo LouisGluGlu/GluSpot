@@ -12,6 +12,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
     @State private var bars = Bars()
     @State private var tab = AppTab.home
     @State private var seen: Set<AppTab> = [.home]
@@ -71,7 +72,12 @@ struct RootView: View {
         }
         .sheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
         .sheet(item: $model.login) { LoginPage(platform: $0) }
+        .overlay { if !playerOpen { ShareCards() } }
         .overlay(alignment: .top) { Notice() }
+        .onChange(of: scenePhase, initial: true) { _, p in
+            if p == .active, model.ready { model.importer.noticeClipboard(); Task { await model.importer.opened() } }
+        }
+        .onChange(of: model.ready) { if model.ready { model.importer.noticeClipboard() } }
     }
 
     @ViewBuilder private func page(_ t: AppTab) -> some View {

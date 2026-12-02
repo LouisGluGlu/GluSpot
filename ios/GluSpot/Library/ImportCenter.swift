@@ -69,6 +69,7 @@ final class ImportCenter {
     var lastSync = UserDefaults.standard.double(forKey: "import.last") { didSet { UserDefaults.standard.set(lastSync, forKey: "import.last") } }
     var lastResult = UserDefaults.standard.string(forKey: "import.result") ?? "" { didSet { UserDefaults.standard.set(lastResult, forKey: "import.result") } }
     var syncing = false
+    var cards: [ShareCardItem] = []
     @ObservationIgnored private let file = URL.applicationSupportDirectory.appending(path: "imports.json")
     @ObservationIgnored private var biliBusy = false
 
@@ -117,7 +118,7 @@ final class ImportCenter {
         lists.forEach { _ = start(ImportSession($0)) }
     }
 
-    @discardableResult private func start(_ s: ImportSession) -> ImportSession {
+    @discardableResult func start(_ s: ImportSession) -> ImportSession {
         for o in sessions where !s.list.url.isEmpty && o.list.url == s.list.url && o.phase != "storing" { o.job?.cancel() }
         sessions.removeAll { !s.list.url.isEmpty && $0.list.url == s.list.url && $0.phase != "storing" }
         sessions.insert(s, at: 0)
@@ -279,6 +280,9 @@ final class ImportCenter {
     }
 
     /// Puts the songs into their list: a new one, or the one this link was imported into.
+    func matchQuietly(_ s: ImportSession) async { await match(s, quiet: true) }
+    func keepShared(_ s: ImportSession) throws { try keep(s, asked: false) }
+
     private func keep(_ s: ImportSession, asked: Bool) throws {
         if let into = s.into, gs.list(into)?.alive != true { throw Gone() }
         let now = nowMs(), rows = s.rows.filter { !$0.skip }
