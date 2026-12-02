@@ -14,40 +14,135 @@ struct PlaylistTile: View {
     }
 }
 
+/// 歌单: every playlist is one here, whatever it comes from; its corner says from where (Android PlaylistsPage).
+/// Drop one onto another to merge them; hold one for rename, merge or delete.
 struct PlaylistsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    @State private var undoOpen = false
+    @State private var manageOpen = false
+    @State private var joining: (from: String, into: String)?
+    @State private var deleting: String?
+    @State private var renaming: String?
+    @State private var name = ""
+    @State private var making = false
+    @State private var target: String?
 
     var body: some View {
-        List {
-            if model.account == nil, model.qqAccount == nil {
-                Button("登录后查看歌单") { model.loginOpen = true }
-            } else {
-                group("我的歌单", model.playlists.filter(\.owned))
-                group("收藏的歌单", model.playlists.filter { !$0.owned })
+        @Bindable var model = model
+        let lists = ordered
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: model.plCols), spacing: 14) {
+                ForEach(lists) { l in tile(l) }
+                NavigationLink { HistoryPage() } label: {
+                    let arts = player.history.entries.prefix(3).map(\.song.artworkUrl)
+                    face("播放历史", "\(player.history.entries.count) 首", arts.first ?? "", Array(arts), [], 0)
+                }
+                .buttonStyle(CardPress())
             }
-            group("QQ 音乐", model.qqPlaylists)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
         }
         .barsPage()
         .navigationTitle("歌单")
+        .toolbar {
+            if !model.undo.steps.isEmpty { Button("撤回", systemImage: "arrow.uturn.backward") { Haptics.tick(); undoOpen = true } }
+            Menu {
+                Button("新建歌单", systemImage: "plus") { name = ""; making = true }
+                Picker("列数", selection: $model.plCols.animation(.compose(0.82, 420))) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
+            } label: { Image(systemName: "plus") }
+            Button("管理", systemImage: "slider.horizontal.3") { Haptics.tick(); manageOpen = true }
+        }
         .refreshable { await model.refresh() }
+        .sheet(isPresented: $undoOpen) { UndoSheet() }
+        .sheet(isPresented: $manageOpen) { ManageSheet() }
+        .alert("新建歌单", isPresented: $making) {
+            TextField("歌单名", text: $name)
+            Button("新建") { model.createGs(name) }
+            Button("取消", role: .cancel) {}
+        }
+        .alert("重命名歌单", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField("歌单名", text: $name)
+            Button("好") { if let r = renaming, !name.trimmed.isEmpty { model.renameGs(r, name.trimmed) } }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog(joinTitle, isPresented: Binding(get: { joining != nil }, set: { if !$0 { joining = nil } }), titleVisibility: .visible) {
+            if let j = joining {
+                Button("合并") { go(j, remove: false) }
+                Button("合并并删除原歌单", role: .destructive) { go(j, remove: true) }
+            }
+        } message: { Text(joinMessage) }
+        .modifier(DeleteList(id: deleting ?? "", asking: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })))
+        .alert("已同步到平台", isPresented: Binding(get: { model.syncReport != nil }, set: { if !$0 { model.syncReport = nil } })) {
+            Button("好") {}
+        } message: { Text((model.syncReport?.text ?? "") + ((model.syncReport?.missing.isEmpty ?? true) ? "" : "\n\n这些歌平台没有音源：\n" + (model.syncReport?.missing ?? []).joined(separator: "\n"))) }
     }
 
-    @ViewBuilder private func group(_ title: String, _ lists: [Playlist]) -> some View {
-        if !lists.isEmpty {
-            Section(title) {
-                ForEach(lists) { p in
-                    NavigationLink(value: p) {
-                        HStack(spacing: 12) {
-                            Cover(url: p.artworkUrl, px: 150).frame(width: 48, height: 48)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.title).lineLimit(1)
-                                Text("\(p.trackCount) 首").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
+    /// The saved order with what is new after its natural neighbour.
+    private var ordered: [GsPlaylist] {
+        let all = model.gsLists, known = Set(all.map(\.id))
+        var out = model.plOrder.filter { known.contains($0) }
+        for (i, l) in all.enumerated() where !out.contains(l.id) {
+            let prev = all[..<i].last { out.contains($0.id) }
+            out.insert(l.id, at: prev.flatMap { p in out.firstIndex(of: p.id).map { $0 + 1 } } ?? 0)
         }
+        return out.compactMap { id in all.first { $0.id == id } }
+    }
+
+    private var joinTitle: String { joining.map { "并入「\(model.listName($0.into))」？" } ?? "" }
+    private var joinMessage: String {
+        guard let j = joining else { return "" }
+        let out = model.mergeTargets(j.into)
+        return "「\(model.listName(j.from))」的歌曲会全部加入「\(model.listName(j.into))」，相同的只留一首。\n"
+            + (out.isEmpty ? "不会改动任何平台上的歌单。" : "会同步添加到：" + out.map { "\(PlatformSync.name($0.platform))「\($0.name)」" }.joined(separator: "、") + "。平台没有音源的歌会列出来。")
+    }
+    private func go(_ j: (from: String, into: String), remove: Bool) {
+        Haptics.drop()
+        joining = nil
+        Task { await model.mergeLists(j.from, into: j.into, remove: remove) }
+    }
+
+    private func tile(_ l: GsPlaylist) -> some View {
+        let arts = Array(Set(l.liveSongs.prefix(12).map(\.art)).filter { !$0.isEmpty }.prefix(3))
+        return NavigationLink(value: Route.gs(l.id)) {
+            face(l.name, "\(l.count) 首", l.sourceArt, arts, l.platforms, 0)
+                .overlay { if target == l.id { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.tint, lineWidth: 3).padding(-4) } }
+                .scaleEffect(target == l.id ? 1.06 : 1).animation(.appleBouncy, value: target)
+        }
+        .buttonStyle(CardPress())
+        .draggable(l.id) { face(l.name, "", l.sourceArt, arts, l.platforms, 0).frame(width: 110).onAppear { Haptics.lift() } }
+        .dropDestination(for: String.self) { ids, _ in
+            guard let from = ids.first, from != l.id, model.gs.list(from) != nil else { return false }
+            joining = (from, l.id)
+            return true
+        } isTargeted: { on in if on { Haptics.nudge() }; target = on ? l.id : (target == l.id ? nil : target) }
+        .contextMenu {
+            Button("重命名", systemImage: "pencil") { name = l.name; renaming = l.id }
+            Menu("并入…", systemImage: "arrow.triangle.merge") {
+                ForEach(model.gsLists.filter { $0.id != l.id }) { o in Button(o.name) { joining = (l.id, o.id) } }
+            }
+            Button("移到最前", systemImage: "arrow.up.to.line") {
+                let before = ordered.map(\.id)
+                model.undo.push(UndoStep(at: nowMs(), kind: "order", label: "调整了歌单顺序", listId: "", order: before))
+                withAnimation(.appleSmooth) { model.plOrder = [l.id] + before.filter { $0 != l.id } }
+            }
+            Button("删除", systemImage: "trash", role: .destructive) { deleting = l.id }
+        }
+    }
+
+    /// A cover (or its songs' covers stacked, or four as one), the name on two lines and the count.
+    private func face(_ title: String, _ sub: String, _ own: String, _ arts: [String], _ marks: [String], _ fresh: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    if own.isEmpty, arts.count >= 3 { StackedCovers(arts: arts) }
+                    else { Cover(url: own.isEmpty ? arts.first ?? "" : own, px: 400, radius: 14) }
+                }
+                .overlay(alignment: .bottomTrailing) { if !marks.isEmpty { Marks(platforms: marks).padding(6) } }
+            Text(title).font(.system(size: 14)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+            if !sub.isEmpty { Text(sub).font(.system(size: 12)).foregroundStyle(.secondary) }
+        }
+        .contentShape(.rect)
     }
 }
 

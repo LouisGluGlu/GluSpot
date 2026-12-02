@@ -43,6 +43,16 @@ final class AppModel {
     @ObservationIgnored let qq = QqMusic()
     @ObservationIgnored let bili = Bilibili()
     let player: Player
+    let gs = GsStore(file: URL.applicationSupportDirectory.appending(path: "playlists.json"))
+    let undo = UndoLog(file: URL.applicationSupportDirectory.appending(path: "undo.json"))
+    @ObservationIgnored let sync: PlatformSync
+    /// What a merge did on the platforms, and the songs they don't have (shown once).
+    var syncReport: (text: String, missing: [String])?
+    var syncStatus = WebDav.last
+    var syncing = false
+    /// The 歌单 tiles' order.
+    var plOrder: [String] = UserDefaults.standard.stringArray(forKey: "pl.order") ?? [] { didSet { UserDefaults.standard.set(plOrder, forKey: "pl.order") } }
+    var plCols = UserDefaults.standard.object(forKey: "pl.cols") as? Int ?? 3 { didSet { UserDefaults.standard.set(plCols, forKey: "pl.cols") } }
     var qqAccount: Account?
     var biliAccount: BiliAccount?
     private(set) var qqPlaylists: [Playlist] = []
@@ -93,6 +103,7 @@ final class AppModel {
     init() {
         api = NeteaseApi(client: client)
         player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
+        sync = PlatformSync(api: api, qq: qq)
     }
 
     func restore() async {
@@ -109,6 +120,7 @@ final class AppModel {
         if let l = try? await api.recommendedPlaylists(), !l.isEmpty { recommended = l }
         recommendedLoading = false
         if qqAccount != nil { qqPlaylists = (try? await qq.playlists()) ?? qqPlaylists }
+        defer { mirrorPlatforms() }
         guard let a = account else { return }
         do {
             playlists = try await api.playlists(userId: a.userId)
@@ -141,6 +153,8 @@ final class AppModel {
 
     /// Set to bring the player up.
     var wantsPlayer = false
+    /// Songs on their way into a list (加入歌单).
+    var adding: [Song]?
     /// 专辑块 hides the status bar.
     var wallUp = false
 

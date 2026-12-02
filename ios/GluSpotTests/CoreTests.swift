@@ -458,4 +458,154 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(l.first?.durationMs, 3500)
         XCTAssertEqual(Dj.url("dj:a")?.absoluteString, "https://a.b/a.mp3")
     }
+
+    // MARK: GsDocumentTest, PlaylistSourcesTest
+
+    private func gsong(_ key: String, _ added: Int, _ deleted: Int = 0, _ ids: [String: String] = [:]) -> GsSong {
+        GsSong(key: key, title: key, artist: "a", album: "", durationMs: 0, art: "", ids: ids, addedAt: added, deletedAt: deleted)
+    }
+    private func gl(_ id: String, _ name: String, _ c: Int, _ u: Int, _ songs: [GsSong]) -> GsPlaylist { GsPlaylist(id: id, name: name, createdAt: c, updatedAt: u, songs: songs) }
+
+    func testGsKeyIgnoresBracketsCaseAndFeatured() { XCTAssertEqual(GsSong.key("Waves of Blue", "Majid Jordan"), GsSong.key("waves of blue (Live)", "Majid Jordan / Someone")) }
+
+    func testGsMergeKeepsBothAndLaterWins() {
+        XCTAssertEqual(Set(GsDocument.merge([gl("p", "收藏", 1, 1, [gsong("x", 10)])], [gl("p", "收藏", 1, 1, [gsong("y", 20)])]).first!.liveSongs.map(\.key)), ["x", "y"])
+        let removed = [gl("p", "n", 1, 1, [gsong("x", 10, 30)])], kept = [gl("p", "n", 1, 1, [gsong("x", 10)])]
+        XCTAssertFalse(GsDocument.merge(kept, removed).first!.songs.first!.alive)
+        XCTAssertTrue(GsDocument.merge(removed, [gl("p", "n", 1, 1, [gsong("x", 40)])]).first!.songs.first!.alive)
+        let m = GsDocument.merge([gl("p", "old", 1, 5, [gsong("x", 10, 0, ["netease": "1"])])], [gl("p", "new", 1, 9, [gsong("x", 10, 0, ["qq": "qq:m:m:2"])])]).first!
+        XCTAssertEqual(m.name, "new")
+        XCTAssertEqual(m.songs.first!.ids, ["netease": "1", "qq": "qq:m:m:2"])
+        let lists = [GsPlaylist(id: "p", name: "收藏", createdAt: 1, updatedAt: 2, songs: [gsong("x", 10, 3, ["netease": "1"])])]
+        XCTAssertEqual(GsDocument.fromJson(GsDocument.toJson(lists)), lists)
+    }
+
+    private func tmp() -> URL { FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json") }
+    @MainActor private func store() -> GsStore { GsStore(file: tmp()) }
+    private func ps(_ t: String, _ a: String, _ p: String, _ id: String) -> GsSong { GsSong(key: GsSong.key(t, a), title: t, artist: a, album: "", durationMs: 1000, art: "", ids: [p: id], addedAt: 1) }
+    private let ne1 = PlSource(platform: "netease", id: "1", name: "网易云一"), ne2 = PlSource(platform: "netease", id: "2", name: "网易云二"), qs = PlSource(platform: "soda", id: "u", name: "汽水一", url: "u")
+    @MainActor private func of(_ p: GsStore, _ s: PlSource) -> GsPlaylist { p.lists.first { $0.sources.contains { $0.key == s.key } }! }
+    @MainActor private func titles(_ p: GsStore, _ id: String) -> Set<String> { Set(p.list(id)!.liveSongs.map(\.title)) }
+    private func pause() { Thread.sleep(forTimeInterval: 0.003) }
+
+    @MainActor func testMirrorsOnceAndStaysDeleted() {
+        let p = store()
+        p.mirror([ne1, ne2]); p.mirror([ne1, ne2])
+        XCTAssertEqual(p.live.filter { !$0.sources.isEmpty }.count, 2)
+        p.delete(of(p, ne1).id); p.mirror([ne1, ne2])
+        XCTAssertFalse(of(p, ne1).alive)
+        var n = ne2; n.name = "新名"; p.mirror([n]); XCTAssertEqual(of(p, ne2).name, "新名")
+        p.rename(of(p, ne2).id, "我起的"); n.name = "又改"; p.mirror([n]); XCTAssertEqual(of(p, ne2).name, "我起的")
+    }
+
+    @MainActor func testPullKeepsWhatTheUserRemoved() {
+        let p = store(); p.mirror([ne1]); let id = of(p, ne1).id
+        let a = ps("a", "x", "netease", "1"), b = ps("b", "x", "netease", "2"), c = ps("c", "x", "netease", "3")
+        XCTAssertEqual(p.pull(id, ne1, [a, b], drop: false).added.count, 2)
+        XCTAssertEqual(of(p, ne1).liveSongs.map(\.title), ["a", "b"])
+        p.remove(id, a.key)
+        XCTAssertEqual(p.pull(id, ne1, [c, a, b], drop: false).added.count, 1)
+        XCTAssertEqual(Set(of(p, ne1).liveSongs.map(\.title)), ["b", "c"])
+        p.pull(id, ne1, [c], drop: false); XCTAssertEqual(of(p, ne1).liveSongs.count, 2)
+        p.pull(id, ne1, [c, b], drop: false)
+        XCTAssertEqual(p.pull(id, ne1, [c], drop: true).gone, 1); XCTAssertEqual(of(p, ne1).liveSongs.map(\.title), ["c"])
+    }
+
+    @MainActor func testMergesAcrossPlatforms() {
+        let p = store(); p.mirror([ne1, ne2, qs])
+        p.pull(of(p, ne1).id, ne1, [ps("a", "x", "netease", "1"), ps("b", "x", "netease", "2")], drop: false)
+        p.pull(of(p, ne2).id, ne2, [ps("b", "x", "netease", "2"), ps("另一个名字", "x", "netease", "1"), ps("c", "x", "netease", "3")], drop: false)
+        p.pull(of(p, qs).id, qs, [ps("C (feat. y)", "x", "import", "kg:1"), ps("d", "x", "import", "kg:2")], drop: false)
+        let one = of(p, ne1).id, two = of(p, ne2).id, soda = of(p, qs).id
+        let m = p.merge(two, into: one, remove: true)
+        XCTAssertEqual(m.added.count, 1); XCTAssertEqual(m.same, 2)
+        XCTAssertEqual(p.list(one)!.platforms, ["netease"]); XCTAssertFalse(p.list(two)!.alive)
+        let m2 = p.merge(soda, into: one, remove: false)
+        XCTAssertEqual(m2.added.count, 1); XCTAssertEqual(m2.same, 1)
+        XCTAssertEqual(p.list(one)!.platforms, ["netease", "soda"])
+        XCTAssertEqual(p.list(one)!.merges.map(\.name), ["网易云二", "汽水一"])
+        XCTAssertEqual(Set(p.list(one)!.songs.first { $0.title == "c" }!.ids.keys), ["netease", "import"])
+        let n = p.lists.count; p.mirror([ne1, ne2, qs]); XCTAssertEqual(p.lists.count, n)
+        let again = GsDocument.fromJson(GsDocument.toJson(p.lists))
+        XCTAssertEqual(again, p.lists)
+        XCTAssertEqual(Set(GsDocument.merge(again, p.lists).first { $0.id == one }!.sources.map(\.key)), Set(p.list(one)!.sources.map(\.key)))
+        XCTAssertEqual(GsDocument.merge(again, p.lists).first { $0.id == one }!.merges, p.list(one)!.merges)
+    }
+
+    @MainActor private func two() -> (GsStore, String, String) {
+        let p = store(); p.mirror([ne1, ne2]); let a = of(p, ne1).id, b = of(p, ne2).id
+        p.pull(a, ne1, [ps("a", "x", "netease", "1"), ps("b", "x", "netease", "2")], drop: false)
+        p.pull(b, ne2, [ps("b", "x", "netease", "2"), ps("c", "x", "netease", "3")], drop: false)
+        return (p, a, b)
+    }
+
+    @MainActor func testUndoMergePutsBothBack() {
+        let (p, a, b) = two(), log = UndoLog(file: tmp())
+        let was = p.list(a)!
+        _ = p.recorded(log, "merge", a, "m") { p.merge(b, into: a, remove: true) }
+        let st = log.steps.first!
+        XCTAssertEqual(log.steps.count, 1); XCTAssertEqual(st.added.count, 1); XCTAssertEqual(st.before.map(\.title), ["b"]); XCTAssertEqual(st.deleted, [b])
+        p.pull(a, ne2, [ps("b", "x", "netease", "2"), ps("c", "x", "netease", "3"), ps("d", "x", "netease", "4")], drop: false)
+        p.revert(log.pop()!)
+        XCTAssertEqual(titles(p, a), ["a", "b"]); XCTAssertEqual(p.list(a)!.sources.map(\.key), was.sources.map(\.key)); XCTAssertEqual(p.list(a)!.merges, was.merges)
+        XCTAssertTrue(p.list(b)!.alive); XCTAssertEqual(titles(p, b), ["b", "c"])
+        XCTAssertEqual(p.merge(b, into: a, remove: false).added.filter { $0.title == "c" }.count, 1)
+    }
+
+    @MainActor func testUndoOthersAndKeepsFive() {
+        let (p, a, _) = two(), log = UndoLog(file: tmp())
+        p.recorded(log, "rename", a, "r") { p.rename(a, "新") }
+        p.recorded(log, "remove", a, "x") { p.remove(a, of(p, ne1).liveSongs.first { $0.title == "a" }!.key) }
+        p.recorded(log, "delete", a, "d") { p.delete(a) }
+        var made = ""; p.recorded(log, "create", "", "c") { made = p.create("z") }
+        p.recorded(log, "none", a, "n") { }
+        XCTAssertEqual(log.steps.map(\.label), ["c", "d", "x", "r"])
+        for i in 0..<3 { p.recorded(log, "rename", made, "k\(i)") { p.rename(made, "z\(i)") } }
+        XCTAssertEqual(log.steps.count, 5)
+        for _ in 0..<5 { p.revert(log.pop()!) }
+        XCTAssertFalse(p.list(made)!.alive); XCTAssertTrue(of(p, ne1).alive)
+        log.limit = 1; for i in 0..<3 { p.recorded(log, "rename", a, "q\(i)") { p.rename(a, "y\(i)") } }
+        XCTAssertEqual(log.steps.map(\.label), ["q2"]); log.limit = 9; XCTAssertEqual(log.limit, 5)
+    }
+
+    @MainActor func testUndoSurvivesARestart() {
+        let f = tmp(), (p, a, b) = two(), log = UndoLog(file: f); log.limit = 3
+        _ = p.recorded(log, "merge", a, "m") { p.merge(b, into: a, remove: true) }
+        let again = UndoLog(file: f)
+        XCTAssertEqual(again.limit, 3); XCTAssertEqual(again.steps, log.steps)
+    }
+
+    @MainActor func testSplitsAPlatformOutAgain() {
+        let (p, a, b) = two(), log = UndoLog(file: tmp())
+        p.merge(b, into: a, remove: true)
+        let r = p.recorded(log, "split", a, "s") { p.splitOff(a, ne2, [ps("b", "x", "netease", "2"), ps("c", "x", "netease", "3"), ps("e", "x", "netease", "5")]) }
+        XCTAssertEqual(r.id, b); XCTAssertEqual(r.taken, 1); XCTAssertEqual(r.shared, 1)
+        XCTAssertEqual(titles(p, a), ["a", "b"]); XCTAssertEqual(titles(p, b), ["b", "c", "e"]); XCTAssertEqual(p.list(a)!.sources.map(\.key), [ne1.key])
+        p.revert(log.pop()!)
+        XCTAssertEqual(titles(p, a), ["a", "b", "c"])
+    }
+
+    @MainActor func testRestoresBesideWithANumber() {
+        let (p, a, b) = two(); p.merge(b, into: a, remove: false)
+        let s = [ps("c", "x", "netease", "3")]
+        let one = p.restoreAsNew(ne2, s); pause(); let two = p.restoreAsNew(ne2, s)
+        XCTAssertEqual(p.list(one)!.name, "网易云二1"); XCTAssertEqual(p.list(two)!.name, "网易云二2"); XCTAssertEqual(titles(p, one), ["c"])
+        p.delete(b); p.delete(one); p.delete(two); pause(); XCTAssertEqual(p.list(p.restoreAsNew(ne2, s))!.name, "网易云二")
+    }
+
+    @MainActor func testTrashLeavesOutWhatIsHereAgain() {
+        let (p, a, b) = two()
+        p.delete(a); XCTAssertEqual(p.trash().map(\.id), [a])
+        let again = p.restoreAsNew(ne1, p.list(a)!.songs)
+        XCTAssertEqual(p.trash().map(\.id), [])
+        pause(); p.delete(again); XCTAssertEqual(p.trash().count, 1)
+        p.merge(b, into: p.create("合"), remove: true); XCTAssertFalse(p.trash().contains { $0.id == b })
+        let x = p.create("自建"); p.addAll(x, [ps("a", "x", "netease", "1")]); pause()
+        let y = p.create("自建"); p.addAll(y, [ps("a", "x", "netease", "1")]); pause()
+        let z = p.create("自建"); p.addAll(z, [ps("q", "x", "netease", "9")])
+        _ = y
+        p.delete(x); p.delete(z)
+        let t = p.trash().map(\.id)
+        XCTAssertFalse(t.contains(x)); XCTAssertTrue(t.contains(z))
+    }
 }

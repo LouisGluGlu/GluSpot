@@ -69,6 +69,7 @@ struct RootView: View {
             playerOpen = false
             paths[tab, default: NavigationPath()].append(r)
         }
+        .sheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
         .sheet(item: $model.login) { LoginPage(platform: $0) }
         .overlay(alignment: .top) { Notice() }
     }
@@ -434,12 +435,13 @@ struct Cover: View {
 
 extension View {
     func songDestinations() -> some View {
-        navigationDestination(for: Playlist.self) { PlaylistPage(playlist: $0) }
+        navigationDestination(for: Playlist.self) { PlatformList(playlist: $0) }
             .navigationDestination(for: Route.self) { r in
                 switch r {
                 case .artist(let name, let id): ArtistPage(name: name, id: id)
                 case .album(let a): AlbumPage(album: a)
                 case .wall: AlbumWallPage()
+                case .gs(let id): GsListPage(id: id)
                 case .charts(let kind): ChartsPage(kind: kind)
                 }
             }

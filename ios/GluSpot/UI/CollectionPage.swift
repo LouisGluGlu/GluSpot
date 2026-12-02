@@ -134,7 +134,11 @@ struct CollectionPage<Menu: View>: View {
     let title: String
     let cover: String
     let songs: [Song]?
+    /// A GluSpot list's: songs can be taken out of it.
+    var remove: (([Song]) -> Void)? = nil
     @ViewBuilder var menu: Menu
+    @State private var adding: [Song]?
+    @State private var dropping: [Song]?
     @State private var scroll = PageScroll()
     @State private var chosen: Set<Int>?
 
@@ -159,6 +163,10 @@ struct CollectionPage<Menu: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(chosen != nil)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        .sheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
+        .confirmationDialog("从「\(title)」删除 \(dropping?.count ?? 0) 首？", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible) {
+            Button("删除", role: .destructive) { if let d = dropping { remove?(d) }; dropping = nil }
+        } message: { Text("从这个歌单里拿掉。是否同步到平台，按「歌单管理 → 同步权限」的设置。") }
         .toolbar {
             if let c = chosen, let songs {
                 ToolbarItem(placement: .topBarLeading) { Button("取消") { choose(nil) } }
@@ -227,7 +235,8 @@ struct CollectionPage<Menu: View>: View {
         let picked = c.sorted().compactMap { i in songs.flatMap { $0.indices.contains(i) ? $0[i] : nil } }
         return HStack(spacing: 4) {
             action("text.line.first.and.arrowtriangle.forward", "下一首播放") { for s in picked.reversed() { player.playNext(s) } }
-            action("heart", "喜欢") { Task { for s in picked where !model.liked.contains(s.id) { await model.toggleLike(s) } } }
+            action("text.badge.plus", "加入歌单") { adding = picked }
+            if remove != nil { action("trash", "删除", danger: true) { dropping = picked } }
         }
         .disabled(picked.isEmpty)
         .padding(6)
@@ -236,9 +245,10 @@ struct CollectionPage<Menu: View>: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    private func action(_ symbol: String, _ label: String, _ run: @escaping () -> Void) -> some View {
+    private func action(_ symbol: String, _ label: String, danger: Bool = false, _ run: @escaping () -> Void) -> some View {
         Button { Haptics.confirm(); run(); withAnimation(.appleSmooth) { chosen = nil } } label: {
             VStack(spacing: 2) { Image(systemName: symbol).font(.system(size: 20)); Text(label).font(.system(size: 11)) }
+                .foregroundStyle(danger ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 18).padding(.vertical, 8).contentShape(.rect)
         }
         .buttonStyle(CardPress())

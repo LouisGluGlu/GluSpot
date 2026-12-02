@@ -309,6 +309,29 @@ actor QqMusic {
         } catch let e as NcmError where e.code == "qq80092" {}
     }
 
+    private func dir(_ playlistId: String) async throws -> Int {
+        if playlistId == Self.liked { return 201 }
+        if dirs[playlistId] == nil { _ = try? await playlists() }
+        guard let d = dirs[playlistId] else { throw error("找不到这个 QQ 歌单") }
+        return d
+    }
+
+    /// Songs (numeric ids) into one of the user's playlists or out of it; 80092: already so.
+    func setInPlaylist(_ playlistId: String, _ numbers: [String], add: Bool) async throws {
+        if numbers.isEmpty { return }
+        let d = try await dir(playlistId)
+        do {
+            _ = try await call("music.musicasset.PlaylistDetailWrite", add ? "AddSonglist" : "DelSonglist",
+                               ["dirId": d, "tid": 0, "bFmtUtf8": true, "v_songInfo": numbers.compactMap(Int.init).map { ["songId": $0, "songType": 0] as Json }])
+        } catch let e as NcmError where e.code == "qq80092" {}
+    }
+
+    /// Deletes one of the user's own playlists (我喜欢 never).
+    func deletePlaylist(_ playlistId: String) async throws {
+        if playlistId == Self.liked { throw error("「我喜欢」不能删除") }
+        _ = try await call("music.musicasset.PlaylistBaseWrite", "DelPlaylist", ["dirId": try await dir(playlistId)])
+    }
+
     /// QQ 漫游: the account's 猜你喜欢 radio. The call is the client's, unconfirmed on Android too.
     func roam() async throws -> [Song] {
         let d = try await call("music.radioProxy.MbTrackRadioSvr", "get_radio_track", ["id": 99, "num": 10, "from": 0, "scene": 0, "song_ids": [Any](), "ext": Json()])

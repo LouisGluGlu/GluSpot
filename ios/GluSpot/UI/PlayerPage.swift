@@ -226,6 +226,7 @@ struct PlayerPage: View {
                 let on = model.liked.contains(song.id)
                 Button(on ? "取消收藏" : "收藏到我喜欢", systemImage: on ? "heart.fill" : "heart") { Task { await model.toggleLike(song) } }
             }
+            if let song = player.current, !Dj.isVoice(song.id) { Button("加入歌单…", systemImage: "text.badge.plus") { model.adding = [song] } }
             Button("歌词与封面来源", systemImage: "arrow.left.arrow.right") { sourcesOpen = true }
             Button("投放与输出", systemImage: "airplayaudio") { routes.open() }
             Button("歌词字体", systemImage: "textformat.size") { fontOpen = true }

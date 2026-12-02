@@ -319,6 +319,7 @@ private struct CoverStack<T: Identifiable & Equatable>: View {
     @State private var at = 0.0
     @State private var from: Double?
     @State private var centre = 0
+    @State private var glide: Task<Void, Never>?
     @State private var started = false
 
     private var loop: Bool { items.count >= 5 }
@@ -343,7 +344,7 @@ private struct CoverStack<T: Identifiable & Equatable>: View {
         .frame(width: width, height: size + 28)
         .contentShape(.rect)
         .gesture(SidePan(moved: { x in
-            if from == nil { from = at }
+            if from == nil { glide?.cancel(); from = at }
             at = clamp((from ?? at) - x / (size * 0.56))
             note()
         }, ended: { x, v in
@@ -363,12 +364,23 @@ private struct CoverStack<T: Identifiable & Equatable>: View {
         if c != centre { centre = c; Haptics.tick() }
     }
 
+    /// The stack springs to `to` frame by frame, so each cover passing the centre on the way gives its tick.
     private func settle(_ to: Double) {
         let target = loop ? to : min(Double(items.count - 1), max(0, to))
-        // A long throw keeps to what exists around the target.
-        let far = target - Double(centre)
-        withAnimation(.compose(0.82, abs(far) > 2 ? 90 : 160)) { at = target; centre = Int(target) }
-        Haptics.tick()
+        let stiffness = abs(target - at) > 2 ? 90.0 : 160.0, damping = 2 * 0.82 * stiffness.squareRoot()
+        glide?.cancel()
+        glide = Task { @MainActor in
+            var v = 0.0, last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(8))
+                let now = Date(), dt = min(0.03, now.timeIntervalSince(last))
+                last = now
+                // Small steps keep the spring steady.
+                for _ in 0..<4 { let a = -stiffness * (at - target) - damping * v; v += a * dt / 4; at += v * dt / 4 }
+                note()
+                if abs(at - target) < 0.002, abs(v) < 0.01 { at = target; break }
+            }
+        }
     }
 }
 
@@ -410,7 +422,7 @@ extension CoverStack {
 }
 
 /// The covers of a card, one behind another and a little higher.
-private struct StackedCovers: View {
+struct StackedCovers: View {
     let arts: [String]
     var body: some View {
         GeometryReader { g in

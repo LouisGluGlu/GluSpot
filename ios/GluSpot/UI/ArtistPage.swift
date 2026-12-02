@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 
 /// A page opened over the tab: pushed by value.
-enum Route: Hashable { case artist(String, Int?), album(Album), charts(String), wall }
+enum Route: Hashable { case artist(String, Int?), album(Album), charts(String), wall, gs(String) }
 
 /// An artist's page: NetEase's profile, hot songs merged with QQ's, albums, MVs and bio, shown as they arrive.
 @MainActor @Observable
@@ -612,6 +612,7 @@ struct SongMenu: View {
     var body: some View {
         Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") { player.playNext(song) }
         Button(model.liked.contains(song.id) ? "取消喜欢" : "喜欢", systemImage: "heart") { Task { await model.toggleLike(song) } }
+        Button("加入歌单…", systemImage: "text.badge.plus") { model.adding = [song] }
         let a = ArtistData.main(song.artist)
         if !a.isEmpty { Button("歌手：\(a)", systemImage: "music.mic") { model.open(.artist(a, nil)) } }
     }
