@@ -49,7 +49,7 @@ struct MacArtistPage: View {
                 Button(all ? "收起" : "全部 \(d.songs.count) 首") { withAnimation(.appleSmooth) { all.toggle() } }.buttonStyle(.link)
             }
         }
-        if d.loading { ProgressView().frame(maxWidth: .infinity).padding(30) }
+        if d.loading { SkeletonRows(count: 8).padding(.top, 12) }
         if !d.albums.isEmpty {
             Text("专辑").font(.title2.weight(.bold))
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16)], alignment: .leading, spacing: 16) {
@@ -109,7 +109,7 @@ struct MacAlbumPage: View {
                 }
                 if let s = songs {
                     if s.isEmpty { MacEmpty(text: "这张专辑没有可播放的歌曲") } else { MacSongTable(songs: s, compact: pane == .left) }
-                } else { ProgressView().frame(maxWidth: .infinity).padding(30) }
+                } else { SkeletonRows(count: 8).padding(.top, 12) }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }

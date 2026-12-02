@@ -309,7 +309,8 @@ struct MacPlaylistPage: View {
     var body: some View {
         Group {
             if loading {
-                VStack { MacPaneHeader(title: playlist.title, pane: pane); Spacer(); CatLoader().frame(width: 90, height: 90); Spacer() }
+                // The phone's loading: resting rows with the cat going round over them.
+                VStack(alignment: .leading) { MacPaneHeader(title: playlist.title, pane: pane); SkeletonRows(count: 8).padding(.top, 12); Spacer() }
                     .padding(20)
             } else if songs.isEmpty {
                 VStack { MacPaneHeader(title: playlist.title, pane: pane); MacEmpty(text: "这个歌单里没有歌"); Spacer() }.padding(20)
@@ -428,9 +429,12 @@ struct MacSearchPage: View {
             .padding(12)
             .glassEffect(.regular, in: .capsule)
             .padding(.horizontal, 24).padding(.vertical, 12)
-            if results.isEmpty {
+            if results.isEmpty, busy {
+                SkeletonRows(count: 8).padding(.top, 8)
                 Spacer()
-                if !busy { MacEmpty(text: text.isEmpty ? "输入后按回车搜索" : "没有找到") }
+            } else if results.isEmpty {
+                Spacer()
+                MacEmpty(text: text.isEmpty ? "输入后按回车搜索" : "没有找到")
                 Spacer()
             } else {
                 ScrollView { MacSongTable(songs: results).padding(.horizontal, 24).padding(.bottom, 24) }
