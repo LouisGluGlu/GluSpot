@@ -143,39 +143,68 @@ struct MacListsPage: View {
     }
 }
 
-/// 我的: accounts and the few settings the Mac has so far.
+/// 我的, laid out as the phone's (`MePage`): who is signed in and how long was heard, history, then the
+/// settings in the phone's sections, with 灵动岛 for the Mac.
 struct MacMePage: View {
     @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    @AppStorage("listenUnit") private var unit = "hours"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                Text("我的").font(.system(size: 30, weight: .bold))
-                VStack(spacing: 0) {
-                    account("网易云音乐", model.account) { model.login = .netease } out: { Task { await model.logout() } }
-                    Divider().padding(.leading, 56)
-                    account("QQ 音乐", model.qqAccount) { model.login = .qq } out: { Task { await model.logoutQq() } }
-                }
-                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
-                MacBlock(title: "最近播放", sub: "播放历史", arts: [], symbol: "clock.fill") { model.open(.history) }.frame(maxWidth: 300)
-                MacSettings()
+        Form {
+            Section {
+                account("网易云音乐", model.account) { model.login = .netease } out: { Task { await model.logout() } }
+                account("QQ 音乐", model.qqAccount) { model.login = .qq } out: { Task { await model.logoutQq() } }
+                listened
             }
-            .padding(.horizontal, 24).padding(.vertical, 12)
+            Section {
+                Button { model.open(.history) } label: {
+                    LabeledContent("播放历史", value: "\(player.history.entries.count) 首").contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            MacSettingsSections()
         }
-        .scrollIndicators(.never)
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Text("我的").font(.system(size: 30, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24).padding(.top, 12)
+        }
     }
 
     private func account(_ name: String, _ a: Account?, login: @escaping () -> Void, out: @escaping () -> Void) -> some View {
-        HStack(spacing: 12) {
-            CoverImage(url: a?.avatarUrl ?? "", px: 80, radius: 16).frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(a?.nickname ?? name).font(.system(size: 14, weight: .semibold))
-                Text(a == nil ? "未登录" : name).font(.system(size: 12)).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            CoverImage(url: a?.avatarUrl ?? "", px: 120, radius: 22).frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(a?.nickname ?? "未登录").font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text(name).font(.caption).foregroundStyle(.secondary)
             }
-            Spacer()
-            if a == nil { Button("登录", action: login) } else { Button("退出", action: out) }
+            Spacer(minLength: 0)
+            if a == nil { Button("登录", action: login) } else { Button("退出", role: .destructive, action: out).foregroundStyle(.red) }
         }
-        .padding(12)
+        .padding(.vertical, 2)
+    }
+
+    /// GluSpot 听歌时长, live, in rolling digits (phone `MePage.listened`).
+    private var listened: some View {
+        let ms = player.history.listenMs, total = ms.values.reduce(0, +)
+        let text = unit == "hours" ? String(format: "%.1f", Double(total) / 3_600_000) : "\(total / 60_000)"
+        let parts = [("netease", "网易云"), ("qq", "QQ 音乐"), ("other", "其他")].compactMap { k, name in
+            (ms[k] ?? 0) > 0 ? String(format: "%@ %.1f 小时", name, Double(ms[k] ?? 0) / 3_600_000) : nil
+        }
+        return HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("GluSpot 听歌时长").font(.system(size: 12)).foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(text).font(.system(size: 30, weight: .bold).monospacedDigit()).contentTransition(.numericText()).animation(.appleSmooth, value: text)
+                    Text(unit == "hours" ? "小时" : "分钟").font(.system(size: 14, weight: .semibold))
+                }
+                Text(parts.isEmpty ? "开始播放后将在此累计" : parts.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Picker("单位", selection: $unit) { Text("小时").tag("hours"); Text("分钟").tag("minutes") }.pickerStyle(.segmented).fixedSize().labelsHidden()
+        }
     }
 }
 
@@ -550,114 +579,141 @@ struct MacLoginSheet: View {
 }
 
 /// ⌘, : the few settings the Mac page has so far.
-/// Settings in four groups — 外观, 歌词, 灵动岛, 播放 — drawn like the account card above them: one row
-/// per choice, the name on the left and its control on the right.
+/// The Settings window: the same sections as 我的.
 struct MacSettings: View {
+    var body: some View {
+        Form { MacSettingsSections() }.formStyle(.grouped)
+    }
+}
+
+/// The phone's settings sections (`MePage`) — 播放, 性能与存储, 外观, 歌词 — with 灵动岛 for the Mac.
+struct MacSettingsSections: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @AppStorage("cacheMB") private var cacheMB = 256
     @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
     @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
     @AppStorage("mac.island.screen") private var screen = 0
+    @State private var used = -1
 
     var body: some View {
         @Bindable var model = model
         @Bindable var player = player
-        VStack(alignment: .leading, spacing: 18) {
-            group("外观") {
-                row("深浅色") {
-                    Picker("", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
-                        .pickerStyle(.segmented).fixedSize()
-                }
-                Divider()
-                row("主题") {
-                    Picker("", selection: Binding(get: { model.background == .dynamic ? "dynamic" : "solid" },
-                                                  set: { model.background = $0 == "dynamic" ? .dynamic : .sea })) {
-                        Text("纯色").tag("solid")
-                        Text("灵动").tag("dynamic")
-                    }
-                    .pickerStyle(.segmented).fixedSize()
-                }
-                if model.background.solidFamily {
-                    Divider()
-                    row("随副歌变色") {
-                        Toggle("", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
-                            .toggleStyle(.switch).controlSize(.small)
-                    }
-                    Divider()
-                    // 纯色 and 随副歌变色 keep their own share of the theme's black or white; 随副歌变色 at most 40 %.
-                    let sea = model.background == .sea
-                    let share = sea ? model.seaMix : model.solidMix
-                    row("混入黑/白", note: sea ? "变色时最多 40%，两种颜色都看得清" : nil) {
-                        HStack(spacing: 10) {
-                            if sea { Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost) } else { Slider(value: $model.solidMix, in: 0.1...0.9) }
-                            Text("\(Int((share * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
-                        }
-                        .frame(width: 220)
-                    }
+        Section {
+            Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
+            Picker("漫游风格", selection: Binding(get: { model.roamMode.id }, set: { model.roamMode = RoamMode.of($0) })) {
+                ForEach(RoamMode.netease) { Text($0.label).tag($0.id) }
+            }
+            Toggle(isOn: $model.djEnabled.animation()) { note("私人 DJ", "私人漫游时，在歌曲之间插播 DJ 串场语音") }
+                .task(id: model.djEnabled) { if model.djEnabled { await model.loadDjVoices() } }
+            if model.djEnabled, !model.djVoices.isEmpty {
+                Picker("DJ 音色", selection: Binding(get: { model.djChosen }, set: { model.djVoice = $0 })) { ForEach(model.djVoices) { Text($0.name).tag($0.id) } }
+            }
+        } header: { Text("播放") } footer: { Text("网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。").foregroundStyle(.secondary) }
+        Section("性能与存储") {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("图片缓存上限", value: cacheMB >= 1024 ? String(format: "%.1f GB", Double(cacheMB) / 1024) : "\(cacheMB) MB")
+                // Squared, so most of the slider is the useful small sizes.
+                Slider(value: Binding(get: { (Double(cacheMB - 5) / 2043).squareRoot() }, set: { cacheMB = 5 + Int(2043 * $0 * $0) })) { editing in
+                    if !editing { URLCache.shared.diskCapacity = cacheMB << 20; measure() }
                 }
             }
-            group("歌词") {
-                row("显示翻译") { Toggle("", isOn: $model.showTranslation).toggleStyle(.switch).controlSize(.small) }
+            HStack {
+                Text(used < 0 ? "正在计算缓存…" : String(format: "已缓存 %.1f MB", Double(used) / 1_048_576)).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button("清除缓存", role: .destructive) { URLCache.shared.removeAllCachedResponses(); measure() }
             }
-            group("灵动岛") {
-                row("位置") {
-                    Picker("", selection: $model.macIsland) { ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) } }
-                        .pickerStyle(.segmented).fixedSize()
+        }
+        .onAppear(perform: measure)
+        Section("外观") {
+            Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
+                if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
+            }).animation()) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.segmented)
+            if model.background.solidFamily {
+                Toggle(isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }).animation()) {
+                    note("随副歌变色", "副歌到来时背景转为第二种颜色，播放页显示海平面效果；关闭后是固定的封面色")
                 }
-                Divider()
-                row("刘海歌词块", note: "仅刘海屏（或模拟刘海）") {
-                    Picker("", selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
-                        ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
+                // 纯色 and 随副歌变色 keep their own share; 随副歌变色 at most 40 %.
+                VStack(alignment: .leading, spacing: 4) {
+                    if model.background == .sea {
+                        LabeledContent("背景混色", value: String(format: "黑/白 %.0f%%", model.seaMix * 100))
+                        Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost)
+                    } else {
+                        LabeledContent("背景混色", value: String(format: "黑/白 %.0f%%", model.solidMix * 100))
+                        Slider(value: $model.solidMix, in: 0.1...0.9)
                     }
-                    .fixedSize()
-                }
-                Divider()
-                row("模拟刘海") {
-                    Toggle("", isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() }))
-                        .toggleStyle(.switch).controlSize(.small)
-                }
-                if NSScreen.screens.count > 1 {
-                    Divider()
-                    row("显示器") {
-                        Picker("", selection: Binding(get: { screen }, set: { screen = $0; MacIsland.shared.screenChanged() })) {
-                            Text("自动").tag(0)
-                            ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(MacIsland.displayID($0)) }
-                        }
-                        .fixedSize()
-                    }
+                    Text("封面颜色里混入主题的黑（深色）或白（浅色），混黑用白字、混白用黑字。随副歌变色单独调节，最多 40%。").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            group("播放") {
-                row("音质") {
-                    Picker("", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
-                        .fixedSize()
+            accent
+            Picker("主题", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
+        }
+        Section("灵动岛") {
+            Picker("位置", selection: $model.macIsland) { ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+            Picker(selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
+                ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
+            } label: { note("刘海歌词块", "刘海屏（或模拟刘海）上，歌词块在岛左、岛下或岛右") }
+            Toggle(isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() })) {
+                note("模拟刘海", "没有刘海的屏幕上，按 14 英寸 MacBook Pro 的刘海摆放")
+            }
+            if NSScreen.screens.count > 1 {
+                Picker("显示器", selection: Binding(get: { screen }, set: { screen = $0; MacIsland.shared.screenChanged() })) {
+                    Text("自动").tag(0)
+                    ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(MacIsland.displayID($0)) }
                 }
             }
         }
-        .labelsHidden()
-        .frame(maxWidth: 560, alignment: .leading)
-        .animation(.easeInOut(duration: 0.2), value: model.background)
-    }
-
-    private func group<C: View>(_ title: String, @ViewBuilder _ rows: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline).foregroundStyle(.secondary).padding(.leading, 4)
-            VStack(spacing: 0) { rows() }
-                .padding(.horizontal, 14)
-                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
+        Section("歌词") {
+            Picker("字重", selection: $model.lyricStyle.weight) { Text("常规").tag(400); Text("中等").tag(500); Text("粗").tag(700); Text("特粗").tag(900) }
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("字号", value: String(format: "%.0f%%", model.lyricStyle.scale * 100))
+                Slider(value: $model.lyricStyle.scale, in: 0.75...1.4)
+            }
+            Toggle(isOn: $model.showTranslation.animation()) { note("歌词翻译", "在每行歌词下方显示翻译") }
+            Toggle(isOn: $model.lyricStyle.blur) { note("景深模糊", "当前行以外的歌词轻微虚化；关闭后所有歌词保持清晰") }
+            if model.showTranslation {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent("翻译字号", value: String(format: "%.0f%%", model.lyricStyle.translationScale * 100))
+                    Slider(value: $model.lyricStyle.translationScale, in: 0.7...1.5)
+                }
+            }
         }
     }
 
-    private func row<C: View>(_ name: String, note: String? = nil, @ViewBuilder _ control: () -> C) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
-            }
-            Spacer(minLength: 12)
-            control()
+    private func measure() { used = URLCache.shared.currentDiskUsage }
+
+    private func note(_ title: String, _ hint: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(hint).font(.caption).foregroundStyle(.secondary)
         }
-        .padding(.vertical, 9)
-        .frame(minHeight: 40)
+    }
+
+    /// 配色: follow the playing cover, or a colour of one's own from the swatches or the hue slider.
+    private var accent: some View {
+        @Bindable var model = model
+        let swatches = [0xFF3B30, 0xFF9500, 0xFFCC00, 0x34C759, 0x00C7BE, 0x30B0C7, 0x32ADE6, 0x007AFF, 0x5856D6, 0xAF52DE, 0xFF2D55, 0xA2845E]
+        let now = macRgb(model.accentColor)
+        func hex(_ c: Rgb) -> Int { Int((c.r * 255).rounded()) << 16 | Int((c.g * 255).rounded()) << 8 | Int((c.b * 255).rounded()) }
+        return VStack(alignment: .leading, spacing: 10) {
+            Picker("配色", selection: $model.accentMode) { Text("跟随封面").tag("follow"); Text("自定义").tag("custom") }.pickerStyle(.segmented)
+            HStack(spacing: 10) {
+                ForEach(swatches, id: \.self) { c in
+                    Button { model.accentColor = c; model.accentMode = "custom" } label: {
+                        Circle().fill(Color(macRgb(c))).frame(width: 24, height: 24)
+                            .overlay { if c == model.accentColor { Circle().strokeBorder(.primary, lineWidth: 2.5) } }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(String(format: "颜色 %06X", c))
+                }
+            }
+            LabeledContent("色相", value: String(format: "%.0f°", max(0, now.hue)))
+            Slider(value: Binding(get: { max(0, now.hue) }, set: {
+                model.accentColor = hex(Rgb.hsv($0, max(0.6, now.saturation), max(0.75, now.value)))
+                model.accentMode = "custom"
+            }), in: 0...359)
+            Text(model.accentMode == "custom" ? "按钮、开关、选中的标签都用这个颜色。" : "跟着正在播放的封面变色；没在放歌时用上面选的颜色。")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
