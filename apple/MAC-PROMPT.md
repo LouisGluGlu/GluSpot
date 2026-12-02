@@ -15,14 +15,14 @@
 
 ## 目录
 
-- `ios/`：工程。`GluSpot.xcodeproj` 是手写的，用 Xcode 16+ 的同步文件夹，新增文件不用改工程。
+- `apple/`：工程。`GluSpot.xcodeproj` 是手写的，用 Xcode 16+ 的同步文件夹，新增文件不用改工程。
 - `reference/android/`：安卓源码和单元测试，**只读对照**。改接口前先读它，不要猜。
 - `reference/海平面背景规则.md`：海平面规则。它与安卓现状不一致时以安卓 `ui/SeaBackground.kt` 为准（安卓已去掉鼓点和人声闪光，变色 2.2 秒）。
 - `reference/AGENTS.md`：项目纪律。
 
 ## 现状（务必先知道）
 
-**`ios/` 里的代码是在 Windows 上写的，从未编译、从未运行，单元测试也从未跑过。** 只做过静态核对。预计会有编译错误。
+**`apple/` 里的代码是在 Windows 上写的，从未编译、从未运行，单元测试也从未跑过。** 只做过静态核对。预计会有编译错误。
 
 已写：
 - 网易云：扫码登录（钥匙串存会话）、账号、歌单、每日推荐、推荐歌单、搜索、喜欢、三段式取流、歌词、副歌时间
@@ -46,7 +46,7 @@
 1. `xcodebuild -version`，需要支持 iOS 27.2 的 Xcode。没有就告诉我，**不要自己下载安装**。
 2. 如果这里还不是 git 仓库，先问我放哪，再建分支。**不要推送，除非我明确说。**
 3. 编译到模拟器，修掉错误；再跑测试：
-   `xcodebuild test -project ios/GluSpot.xcodeproj -scheme GluSpot -destination 'platform=iOS Simulator,name=<可用机型>'`
+   `xcodebuild test -project apple/GluSpot.xcodeproj -scheme GluSpot -destination 'platform=iOS Simulator,name=<可用机型>'`
 4. 测试的期望值来自桌面和安卓版。**测试失败就改实现，不要改期望值。**
 
 ## 第二步：SE 3 真机
@@ -72,11 +72,11 @@
 
 ## 第四步：出包
 
-`bash ios/tools/build-ipa.sh` 生成 `ios/build/GluSpot-unsigned.ipa`。
+`bash apple/tools/build-ipa.sh` 生成 `apple/build/GluSpot-unsigned.ipa`。
 
 ## 规矩
 
 - 不提交会话、证书、描述文件；日志不打印 Cookie。
-- 第三方代码要看许可证并写进 `ios/THIRD_PARTY_NOTICES.md`。NeriPlayer 是 GPL，只能看，不能抄。
+- 第三方代码要看许可证并写进 `apple/THIRD_PARTY_NOTICES.md`。NeriPlayer 是 GPL，只能看，不能抄。
 - 没验证的就说没验证，失败就贴出原始输出。
 - 最后给我：改了什么、实测结果、没测的、需要我决定的一件事。

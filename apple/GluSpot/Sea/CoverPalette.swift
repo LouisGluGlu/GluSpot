@@ -4,7 +4,7 @@ import UIKit
 /// The cover's main colours and their shares, as Android gets them from androidx Palette
 /// (Palette.from(bitmap).maximumColorCount(16)): 112 x 112, 5 bits a channel, boxes split at the
 /// median, with the default filter. Adapted from ColorCutQuantizer and Palette (Apache-2.0),
-/// see ios/THIRD_PARTY_NOTICES.md.
+/// see apple/THIRD_PARTY_NOTICES.md.
 enum CoverPalette {
     private static let area = 112.0 * 112.0
 
