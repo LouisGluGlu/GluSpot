@@ -31,6 +31,9 @@ struct PlaylistsPage: View {
     @State private var frames: [String: CGRect] = [:]
     @State private var binFrame = CGRect.zero
     @State private var dragging = false
+    @State private var pageOver = false
+    @State private var showBin = false
+    @State private var pinch = 1.0
     @State private var overBin = false
     @State private var trip: PieceTrip?
     @State private var jumps = 0
@@ -51,15 +54,28 @@ struct PlaylistsPage: View {
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .animation(.compose(0.82, 300), value: lists.map(\.id))
+            .animation(.compose(0.82, 420), value: model.plCols)
         }
         .barsPage()
-        .dropDestination(for: String.self) { _, _ in dragging = false; return false } isTargeted: { on in if !on { dragging = false } }
+        // Pinched like Photos: in for bigger covers, out for more of them, a detent at each step.
+        .simultaneousGesture(MagnifyGesture(minimumScaleDelta: 0.04)
+            .onChanged { v in
+                let k = v.magnification / pinch
+                if k > 1.22, model.plCols > 2 { model.plCols -= 1; pinch = v.magnification; Haptics.detent() }
+                else if k < 0.82, model.plCols < 4 { model.plCols += 1; pinch = v.magnification; Haptics.detent() }
+            }
+            .onEnded { _ in pinch = 1 })
+        // A drag over the page: only then is there a bin (a long press alone is not a drag).
+        .dropDestination(for: String.self) { _, _ in false } isTargeted: { pageOver = $0 }
+        .onChange(of: pageOver || target != nil || overBin) { _, on in
+            if on { if !dragging { dragging = true; Haptics.lift() } ; return }
+            Task { try? await Task.sleep(for: .milliseconds(350)); if !(pageOver || target != nil || overBin) { dragging = false } }
+        }
         .overlay(alignment: .bottomTrailing) {
-            if dragging || trip?.to == binFrame {
-                Bin(hot: overBin, open: overBin || trip?.to == binFrame, jumps: jumps)
+            if dragging || showBin {
+                Bin(hot: overBin, open: overBin || showBin, jumps: jumps)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).insetBy(dx: -20, dy: -20) } action: { binFrame = $0 }
                     .dropDestination(for: String.self) { ids, _ in
-                        dragging = false
                         guard let id = ids.first, let l = model.gs.list(id), let from = frames[id] else { return false }
                         bin(l, from)
                         return true
@@ -69,15 +85,23 @@ struct PlaylistsPage: View {
             }
         }
         .overlay { if let trip { PieceFlight(trip: trip) { jumps += 1; Haptics.nudge() }.id(trip.id) } }
-        .animation(.appleBouncy, value: dragging || trip?.to == binFrame)
+        .animation(.appleBouncy, value: dragging || showBin)
         .navigationTitle("歌单")
         .toolbar {
             if !model.undo.steps.isEmpty { Button("撤回", systemImage: "arrow.uturn.backward") { Haptics.tick(); undoOpen = true } }
             Menu {
-                Button("新建歌单", systemImage: "plus") { name = ""; making = true }
-                Picker("列数", selection: $model.plCols.animation(.compose(0.82, 420))) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
+                Button("新建歌单", systemImage: "plus.square.on.square") { name = ""; making = true }
+                Button("导入歌单", systemImage: "square.and.arrow.down") { model.open(.imports) }
             } label: { Image(systemName: "plus") }
-            NavigationLink(value: Route.imports) { Label("管理", systemImage: "slider.horizontal.3") }
+            Menu {
+                Section("显示") {
+                    Picker("列数", systemImage: "square.grid.3x3", selection: $model.plCols) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
+                        .pickerStyle(.menu)
+                    Picker("封面", systemImage: "photo.stack", selection: $model.plCover) { Text("歌单封面").tag("cover"); Text("歌曲堆叠").tag("albums"); Text("歌单 + 歌曲").tag("mix") }
+                        .pickerStyle(.menu)
+                }
+                Section { Button("歌单管理", systemImage: "slider.horizontal.3") { model.open(.imports) } }
+            } label: { Image(systemName: "ellipsis") }
         }
         .refreshable { await model.refresh() }
         .sheet(isPresented: $undoOpen) { UndoSheet() }
@@ -139,6 +163,19 @@ struct PlaylistsPage: View {
         }
     }
 
+    /// A list's songs, read from its platforms first when it never was.
+    private func songs(_ l: GsPlaylist) async -> [Song] {
+        if l.songs.isEmpty, l.sources.contains(where: { $0.url.isEmpty && $0.readAt == 0 }) { await model.pullSources(l.id) }
+        return await model.resolve(l.id)
+    }
+
+    private func play(_ l: GsPlaylist, shuffled: Bool) async {
+        let s = await songs(l)
+        if s.isEmpty { model.toast("「\(l.name)」里没有歌"); return }
+        Haptics.confirm()
+        player.play(shuffled ? s.shuffled() : s, at: 0)
+    }
+
     private func arts(_ l: GsPlaylist) -> [String] {
         let a = l.liveSongs.map(\.art).filter { !$0.isEmpty }
         return a.isEmpty ? [l.sourceArt] : a
@@ -152,32 +189,38 @@ struct PlaylistsPage: View {
             model.deleteGs(l.id)
             Haptics.drop()
             model.toast("已删除「\(l.name)」，点撤回可以恢复")
-            dragging = false
             overBin = false
-            withAnimation(.compose(0.82, 300)) { trip = nil }
+            withAnimation(.compose(0.82, 300)) { trip = nil; showBin = false }
             hidden.remove(l.id)
             if !remote.isEmpty { deleting = nil; remoteAsk = remote }
         }
     }
 
     private func tile(_ l: GsPlaylist) -> some View {
-        let arts = Array(Set(l.liveSongs.prefix(12).map(\.art)).filter { !$0.isEmpty }.prefix(3))
+        var seen: Set<String> = []
+        let arts = Array(l.liveSongs.map(\.art).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(4))
         return NavigationLink(value: Route.gs(l.id)) {
-            face(l.name, "\(l.count) 首", l.sourceArt, arts, l.platforms, 0)
+            face(l.name, "\(l.count) 首", l.sourceArt, arts, l.platforms, 0, style: model.plCover)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[l.id] = $0 }
                 .opacity(hidden.contains(l.id) ? 0 : 1)
                 .overlay { if target == l.id { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.tint, lineWidth: 3).padding(-4) } }
                 .scaleEffect(target == l.id ? 1.06 : 1).animation(.appleBouncy, value: target)
         }
         .buttonStyle(CardPress())
-        .draggable(l.id) { face(l.name, "", l.sourceArt, arts, l.platforms, 0).frame(width: 110).onAppear { Haptics.lift(); dragging = true } }
+        .draggable(l.id) { face(l.name, "", l.sourceArt, arts, l.platforms, 0).frame(width: 110) }
         .dropDestination(for: String.self) { ids, _ in
             guard let from = ids.first, from != l.id, model.gs.list(from) != nil else { return false }
-            dragging = false
             joining = (from, l.id)
             return true
         } isTargeted: { on in if on { Haptics.nudge() }; target = on ? l.id : (target == l.id ? nil : target) }
         .contextMenu {
+            Section {
+                Button("播放", systemImage: "play.fill") { Task { await play(l, shuffled: false) } }
+                Button("随机播放", systemImage: "shuffle") { Task { await play(l, shuffled: true) } }
+                Button("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") {
+                    Task { let s = await songs(l); for x in s.reversed() { player.playNext(x) }; if !s.isEmpty { model.toast("\(s.count) 首将在下一首播放") } }
+                }
+            }
             Button("重命名", systemImage: "pencil") { name = l.name; renaming = l.id }
             Menu("并入…", systemImage: "arrow.triangle.merge") {
                 ForEach(model.gsLists.filter { $0.id != l.id }) { o in Button(o.name) { joining = (l.id, o.id) } }
@@ -187,16 +230,24 @@ struct PlaylistsPage: View {
                 model.undo.push(UndoStep(at: nowMs(), kind: "order", label: "调整了歌单顺序", listId: "", order: before))
                 withAnimation(.appleSmooth) { model.plOrder = [l.id] + before.filter { $0 != l.id } }
             }
-            Button("删除", systemImage: "trash", role: .destructive) { dragging = true; Task { try? await Task.sleep(for: .milliseconds(350)); if let f = frames[l.id] { bin(l, f) } } }
+            Divider()
+            Button("删除", systemImage: "trash", role: .destructive) {
+                // The bin comes up first, then the covers fall in.
+                showBin = true
+                Task { try? await Task.sleep(for: .milliseconds(450)); if let f = frames[l.id] { bin(l, f) } else { showBin = false } }
+            }
         }
     }
 
     /// A cover (or its songs' covers stacked, or four as one), the name on two lines and the count.
-    private func face(_ title: String, _ sub: String, _ own: String, _ arts: [String], _ marks: [String], _ fresh: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    /// `style`: the list's own cover, its songs' covers stacked, or its own on top of its songs' (Android 封面).
+    private func face(_ title: String, _ sub: String, _ own: String, _ arts: [String], _ marks: [String], _ fresh: Int, style: String = "cover") -> some View {
+        let stack: [String] = style == "albums" ? (arts.isEmpty ? [own] : arts) : style == "mix" ? Array(([own] + arts).filter { !$0.isEmpty }.prefix(3)) : []
+        return VStack(alignment: .leading, spacing: 4) {
             Color.clear.aspectRatio(1, contentMode: .fit)
                 .overlay {
-                    if own.isEmpty, arts.count >= 3 { StackedCovers(arts: arts) }
+                    if stack.count > 1 { StackedCovers(arts: stack) }
+                    else if own.isEmpty, arts.count >= 4 { Collage(arts: arts) }
                     else { Cover(url: own.isEmpty ? arts.first ?? "" : own, px: 400, radius: 14) }
                 }
                 .overlay(alignment: .bottomTrailing) { if !marks.isEmpty { Marks(platforms: marks).padding(6) } }

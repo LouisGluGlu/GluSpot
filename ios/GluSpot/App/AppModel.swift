@@ -54,6 +54,8 @@ final class AppModel {
     /// The 歌单 tiles' order.
     var plOrder: [String] = UserDefaults.standard.stringArray(forKey: "pl.order") ?? [] { didSet { UserDefaults.standard.set(plOrder, forKey: "pl.order") } }
     var plCols = UserDefaults.standard.object(forKey: "pl.cols") as? Int ?? 3 { didSet { UserDefaults.standard.set(plCols, forKey: "pl.cols") } }
+    /// cover, albums (its songs stacked) or mix.
+    var plCover = UserDefaults.standard.string(forKey: "pl.cover") ?? "cover" { didSet { UserDefaults.standard.set(plCover, forKey: "pl.cover") } }
     var qqAccount: Account?
     var biliAccount: BiliAccount?
     private(set) var qqPlaylists: [Playlist] = []
@@ -134,6 +136,8 @@ final class AppModel {
 
     func loggedIn() async {
         account = try? await api.account()
+        recommended = []
+        roamNext = []
         loginOpen = false
         // Closing the sheet cancels the sign-in task this runs in, so the library loads in its own.
         Task { await refresh() }
@@ -146,6 +150,9 @@ final class AppModel {
         playlists = []
         daily = []
         liked = []
+        // Another account's picks never stay on the page.
+        recommended = []
+        roamNext = []
     }
 
     /// A page another page (or the player) asks for, opened over the tab.
