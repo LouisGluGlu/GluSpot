@@ -248,6 +248,7 @@ struct PlaylistsPage: View {
                 .overlay {
                     if stack.count > 1 { StackedCovers(arts: stack) }
                     else if own.isEmpty, arts.count >= 4 { Collage(arts: arts) }
+                    else if own.isEmpty, arts.isEmpty { IdleCover(radius: 14, inset: 12) }
                     else { Cover(url: own.isEmpty ? arts.first ?? "" : own, px: 400, radius: 14) }
                 }
                 .overlay(alignment: .bottomTrailing) { if !marks.isEmpty { Marks(platforms: marks).padding(6) } }

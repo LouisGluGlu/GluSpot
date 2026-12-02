@@ -114,6 +114,8 @@ struct Orbit: View {
                             .zIndex(mine ? 2 : depth)
                             .animation(.compose(0.8, 120), value: mine)
                     }
+                    // A service not in the circle: the cat turns in the middle instead.
+                    if !Self.shown.contains(reading) { CatLoader().frame(width: 84, height: 84).position(c) }
                 }
             }
         }

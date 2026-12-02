@@ -179,7 +179,8 @@ struct Collage: View {
     var body: some View {
         let a = Array(arts.prefix(4))
         Group {
-            if a.count < 4 { Cover(url: a.first ?? "", px: 200, radius: 0) }
+            if a.isEmpty { GeometryReader { g in CatIdle().padding(g.size.width * 0.14) }.background(Color.secondary.opacity(0.15)) }
+            else if a.count < 4 { Cover(url: a.first ?? "", px: 200, radius: 0) }
             else {
                 Grid(horizontalSpacing: 0, verticalSpacing: 0) {
                     GridRow { Cover(url: a[0], px: 120, radius: 0); Cover(url: a[1], px: 120, radius: 0) }
