@@ -127,8 +127,30 @@ Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-
 - Both platforms have an island state and a status-bar state (decided 2026-12-02).
 - Windows: the existing placement modes stay — Free, Top, 沉浸栏 (Finder Bar / Tasker Bar) — as
   described in `README.md` § Placement Modes; tray icon.
-- macOS: island 待定 (position, e.g. under the notch / top centre; collapsed and expanded contents);
-  status-bar state 待定 (menu-bar item showing what, e.g. cover + sung line, and what its menu holds).
+- macOS (decided 2026-12-02). Two states, chosen in the menu-bar item's menu: 岛态, 状态栏态, or off.
+  - **岛态, notched screen:** a black strip wraps the notch; the cover sits left of the notch and the wave
+    right of it, as the iPhone island does.
+  - **岛态, no notch:** a black capsule centred just under the menu bar: cover left, sung line in the
+    middle, wave right.
+  - **状态栏态, notched screen:** 岛态 plus a lyric block (the sung line) in the menu bar. The user drags
+    the block to either side of the notch. Dropped below the island, it becomes a taller island with the
+    lyric on a second row (keep it as clean as the iPhone island).
+  - **状态栏态, no notch:** no capsule; cover · sung line · wave in the menu bar, menu-bar colours,
+    centred by default. It can be dragged sideways along the menu bar, and the place is kept per screen.
+  - **Never cover anything:** in both 状态栏态 forms the lyric only uses the free gap between the app
+    menus and the status icons. If the line is longer than the gap, it scrolls with both ends faded out.
+    If the gap is too small, the lyric hides and only the island parts stay.
+  - Hover or click on either state: a **mini player** (bigger cover, title and artist, two or three lyric
+    lines, progress, previous / play-pause / next). Clicking it again opens the main window's player page.
+  - The lyric uses the player page's reading. No lyrics: the title. Nothing playing: the cover alone.
+  - **Menu-bar item:** a small icon plus the sung line (capped width). While 状态栏态 is on, the lyric is
+    already in the bar, so the item shows only the icon. Its menu: cover and title, previous /
+    play-pause / next, like, 岛态 / 状态栏态 / 关, open the main window, quit.
+  - Mapping to Windows: 岛态 ≈ Top, 状态栏态 ≈ 沉浸栏 (Finder Bar). Windows keeps Free and its own
+    placements.
+  - Implementation notes: the free gap comes from the status-item windows (CGWindowList, no permission)
+    and the front app's menu-bar items (Accessibility, which the user grants once). Without that grant,
+    the lyric stays right of the notch, or centred, at a conservative width.
 - The island's look follows the new player page (same cover, reading and glass), on both platforms.
 
 ## 6. Devices and sources
@@ -147,6 +169,6 @@ Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-
 | Toolkit | SwiftUI (`apple/GluSpotMac`), shares `apple/GluSpot` core with iOS | Python / Qt (`local/`) |
 | Window chrome | hidden title bar, traffic lights left of the tab bar | own window buttons, same position logic |
 | Menus | menu bar commands (播放, 显示) | tray menu + in-window menus |
-| Status-bar state | menu-bar item (待定) | tray / taskbar (existing) |
+| Status-bar state | 岛态 / 状态栏态 around the notch + menu-bar item (§5) | tray / taskbar (existing) |
 | Haptics | trackpad haptics | none |
 | Outputs | AirPlay + CoreAudio | WASAPI + HomePod sender |
