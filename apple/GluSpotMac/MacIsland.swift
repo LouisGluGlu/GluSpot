@@ -755,11 +755,16 @@ struct MacIslandActions {
 }
 
 struct MacIslandView: View {
+    /// The panel's space, in which the island, its controls and its lights are placed.
+    static let space = "macIsland"
+
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(MacIslandState.self) private var state
     @Environment(\.colorScheme) private var scheme
     let actions: MacIslandActions
+    /// Lights spreading across the island: a press's ring, and the song change's from the cover.
+    @State private var ripples = MacIslandRipples()
 
     /// 灵动 theme: a top island keeps the notch's black inside.
     private var blackTop: Bool { state.place == .top && !model.background.solidFamily }
@@ -802,8 +807,15 @@ struct MacIslandView: View {
             Color.clear
             if state.shown { content(r, open: open) }
         }
+        .coordinateSpace(.named(Self.space))
         .frame(width: state.size.width, height: state.size.height, alignment: .topLeading)
         .animation(.easeInOut(duration: 0.6), value: album)
+        .onChange(of: player.current?.id) { old, new in
+            guard old != nil, new != nil, state.shown else { return }
+            let r = state.expanded ? state.open : state.compact
+            let c = coverCentre(r, open: state.expanded)
+            ripples.album(from: CGPoint(x: r.minX + c.x, y: r.minY + c.y), card: r)
+        }
     }
 
     @ViewBuilder private func content(_ r: CGRect, open: Bool) -> some View {
@@ -817,6 +829,15 @@ struct MacIslandView: View {
                     // Each place lays the island out its own way: cross-fade while the outline springs.
                     compact(r).id(state.place).transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
+            }
+            .frame(width: state.size.width, height: state.size.height, alignment: .topLeading)
+            // Held inside the outline as it springs: the opening card is laid out at its full size at once
+            // and would otherwise show past the still-small island for the first frames (and the closing one
+            // past the shrinking island). The mask's frame animates with the outline itself.
+            .mask(alignment: .topLeading) {
+                shape(open: open, height: r.height).fill(.black)
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
             }
             if state.block != .zero {
                 lyricBlock(state.block)
@@ -868,7 +889,7 @@ struct MacIslandView: View {
                         .padding(EdgeInsets(top: atTop ? -fade * 2 : fade * 0.6, leading: fade * 0.6, bottom: fade * 0.6, trailing: fade * 0.6))
                         .blur(radius: fade * 0.55)
                 }
-            MacIslandTrackLight(origin: coverCentre(r, open: open), tint: pigment)
+            MacIslandRippleLayer(ripples: ripples, origin: r.origin, light: !dark)
                 .clipShape(s)
                 .allowsHitTesting(false)
         }
@@ -985,11 +1006,10 @@ struct MacIslandView: View {
                 .id(s?.id)
                 .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
                 Spacer(minLength: 8)
-                HStack(spacing: 8) {
-                    MacIslandRound(symbol: player.playing ? "pause.fill" : "play.fill", ink: self.ink) { player.toggle() }
-                    MacIslandRound(symbol: "forward.end.fill", ink: self.ink) { player.next() }
-                }
-                .padding(.trailing, 12)
+                MacIslandTransport(ink: self.ink, card: r, ripples: ripples, cover: {
+                    let c = coverCentre(r, open: true); return CGPoint(x: r.minX + c.x, y: r.minY + c.y)
+                })
+                .padding(.trailing, 4)
             }
             .animation(MacIsland.spring, value: s?.id)
             MacIslandRows(width: r.width - 28, ink: self.ink)
@@ -1029,34 +1049,6 @@ private struct MacIslandPress: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.84 : 1)
             .animation(.spring(response: 0.26, dampingFraction: 0.5), value: configuration.isPressed)
-    }
-}
-
-/// A round Liquid Glass control with the old press ripple (a wash from the middle, 0.38 s).
-private struct MacIslandRound: View {
-    let symbol: String
-    let ink: NSColor
-    let action: () -> Void
-    @State private var hits = 0
-
-    var body: some View {
-        Button { hits += 1; action() } label: {
-            Image(systemName: symbol).font(.system(size: 12, weight: .heavy)).foregroundStyle(Color(nsColor: ink))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 27, height: 27)
-                .background {
-                    Circle().fill(Color(nsColor: ink))
-                        .keyframeAnimator(initialValue: 1.0, trigger: hits) { c, v in
-                            c.scaleEffect(0.35 + 0.75 * v).opacity(0.22 * (1 - v))
-                        } keyframes: { _ in
-                            LinearKeyframe(0, duration: 0)
-                            CubicKeyframe(1, duration: 0.38)
-                        }
-                }
-                .contentShape(.circle)
-        }
-        .buttonStyle(MacIslandPress())
-        .glassEffect(.regular.interactive(), in: .circle)
     }
 }
 
@@ -1113,32 +1105,218 @@ private struct MacIslandFlip: ViewModifier, Animatable {
     }
 }
 
-/// The song-change light: a ripple of the cover's colour spreads from the cover across the island and fades.
-private struct MacIslandTrackLight: View {
-    @Environment(Player.self) private var player
+/// The old island's lights (`_paint_island_button_ripples`): a soft ring of pearl light with a violet
+/// edge. A control's press sends a short one (0.38 s) out from the control across the card; previous, next
+/// and the song change send a long one (1.72 s) from the cover that reaches the card's far edge.
+@MainActor @Observable
+final class MacIslandRipples {
+    struct Ripple { let start: Date; let centre: CGPoint; let card: CGRect; let album: Bool; let source: CGFloat }
+    private(set) var list: [Ripple] = []
+    @ObservationIgnored private var lastAlbum = Date.distantPast
+
+    func press(at centre: CGPoint, side: CGFloat, card: CGRect) {
+        add(Ripple(start: Date(), centre: centre, card: card, album: false, source: side * 0.42))
+    }
+
+    /// From the cover; a press of previous or next and the song change it brings make one light, not two.
+    func album(from centre: CGPoint, card: CGRect) {
+        guard Date().timeIntervalSince(lastAlbum) > 1.2 else { return }
+        lastAlbum = Date()
+        add(Ripple(start: Date(), centre: centre, card: card, album: true, source: 0))
+    }
+
+    private func add(_ r: Ripple) {
+        let now = Date()
+        list = Array((list.filter { now.timeIntervalSince($0.start) < ($0.album ? 1.72 : 0.38) } + [r]).suffix(4))
+    }
+
+    func prune(_ now: Date) {
+        if list.contains(where: { now.timeIntervalSince($0.start) >= ($0.album ? 1.72 : 0.38) }) {
+            list = list.filter { now.timeIntervalSince($0.start) < ($0.album ? 1.72 : 0.38) }
+        }
+    }
+}
+
+/// Draws the lights over the island's face, in the panel's coordinates shifted to the island's.
+private struct MacIslandRippleLayer: View {
+    let ripples: MacIslandRipples
     let origin: CGPoint
-    let tint: Color
+    /// A light island (dark ink): softer, cooler light.
+    let light: Bool
 
     var body: some View {
-        GeometryReader { g in
-            let reach = 2.2 * hypot(max(origin.x, g.size.width - origin.x), max(origin.y, g.size.height - origin.y))
-            Color.clear
-                .keyframeAnimator(initialValue: 1.0, trigger: player.current?.id) { c, v in
-                    c.overlay {
-                        ZStack {
-                            Circle().fill(RadialGradient(colors: [tint.opacity(0.5), tint.opacity(0)], center: .center,
-                                                         startRadius: 0, endRadius: max(1, reach * v / 2)))
-                            Circle().stroke(tint.opacity(0.8), lineWidth: 8).blur(radius: 5)
-                        }
-                        .frame(width: max(1, reach * v), height: max(1, reach * v))
-                        .position(origin)
-                        .opacity(v >= 1 ? 0 : (1 - v) * min(1, v * 6))
-                    }
-                } keyframes: { _ in
-                    LinearKeyframe(0, duration: 0)
-                    CubicKeyframe(1, duration: 1.5)
-                }
+        TimelineView(.animation(paused: ripples.list.isEmpty)) { t in
+            Canvas { ctx, _ in
+                let now = t.date
+                for r in ripples.list { draw(r, now, &ctx) }
+            }
+            .onChange(of: t.date) { _, now in ripples.prune(now) }
         }
+    }
+
+    private func draw(_ rp: MacIslandRipples.Ripple, _ now: Date, _ ctx: inout GraphicsContext) {
+        let elapsed = now.timeIntervalSince(rp.start), duration = rp.album ? 1.72 : 0.38
+        let p = elapsed / duration
+        guard p >= 0, p < 1 else { return }
+        let c = CGPoint(x: rp.centre.x - origin.x, y: rp.centre.y - origin.y)
+        let card = rp.card.offsetBy(dx: -origin.x, dy: -origin.y)
+        let short = min(card.width, card.height)
+        var lum: Double, maxR: CGFloat, startR: CGFloat, expansion: Double
+        if rp.album {
+            let travel = min(1, elapsed / 1.5)
+            expansion = 0.4 * travel + 0.6 * travel * travel
+            let tail = max(0, 1 - max(0, elapsed - 1.5) / 0.22)
+            lum = min(1, expansion / 0.09) * (1 - 0.22 * expansion) * tail
+            maxR = max(0, card.maxX - c.x)
+            startR = 0
+        } else {
+            lum = min(1, p / 0.10) * pow(1 - p, 1.05)
+            let room = min(max(0, c.y - card.minY), max(0, card.maxY - c.y))
+            maxR = min(short * 0.60, max(short * 0.46, room * 1.18))
+            startR = min(maxR * 0.83, max(3, rp.source))
+            expansion = 1 - pow(1 - p, 1.7)
+        }
+        guard lum > 0.001 else { return }
+        let pearl = light ? (225.0, 219.0, 242.0) : (255.0, 252.0, 248.0)
+        let chroma = light ? (145.0, 130.0, 190.0) : (187.0, 171.0, 238.0)
+        func col(_ k: (Double, Double, Double), _ a: Double) -> Color { Color(red: k.0 / 255, green: k.1 / 255, blue: k.2 / 255, opacity: a / 255 * lum) }
+        let radius = startR + (maxR - startR) * expansion
+        let band = max(8.25, short * (rp.album ? 0.30 : 0.15))
+        let g = radius + band * 1.8
+        let inner = max(0, radius - band * 1.6) / g
+        var at = inner
+        func next(_ x: CGFloat) -> CGFloat { at = max(at + 0.001, min(1, x)); return at }
+        let stops: [Gradient.Stop] = [
+            .init(color: col(pearl, 0), location: 0),
+            .init(color: col(pearl, 0), location: inner),
+            .init(color: col(chroma, light ? 24 : 39), location: next((radius - band * 0.95) / g)),
+            .init(color: col(pearl, light ? 58 : 103), location: next((radius - band * 0.24) / g)),
+            .init(color: col(pearl, light ? 78 : 145), location: next(radius / g)),
+            .init(color: col(pearl, light ? 45 : 83), location: next((radius + band * 0.38) / g)),
+            .init(color: col(chroma, light ? 10 : 17), location: next((radius + band * 1.15) / g)),
+            .init(color: col(pearl, 0), location: 1),
+        ]
+        ctx.fill(Path(ellipseIn: CGRect(x: c.x - g, y: c.y - g, width: g * 2, height: g * 2)),
+                 with: .radialGradient(Gradient(stops: stops), center: c, startRadius: 0, endRadius: g))
+    }
+}
+
+/// The old island's transport (`_paint_music_standard_transport`): previous, play / pause, next as rounded
+/// glass squares (36 u, corner 13 u, 45 u apart) with the old drawn glyphs. Hover grows one by 10 % and
+/// nudges its neighbours away on a spring; a press overshoots by 10.5 % and sends a ring across the card.
+private struct MacIslandTransport: View {
+    @Environment(Player.self) private var player
+    let ink: NSColor
+    let card: CGRect
+    let ripples: MacIslandRipples
+    let cover: () -> CGPoint
+    @State private var over: Int?
+
+    private static let side: CGFloat = 36 * 0.75, gap: CGFloat = 9 * 0.75
+
+    var body: some View {
+        // 私人漫游 goes back only when it has songs behind it.
+        let back = !(player.roaming && player.index <= 0)
+        HStack(spacing: Self.gap) {
+            // Previous and next light from the cover (the song's own change), play / pause from itself.
+            if back { key(0, glyph: .previous, face: 24, ring: false) { player.previous(); ripples.album(from: cover(), card: card) } }
+            key(1, glyph: player.playing || (player.loading && player.willPlay) ? .pause : .play, face: 36, ring: true) { player.toggle() }
+            key(2, glyph: .next, face: 24, ring: false) { player.next(); ripples.album(from: cover(), card: card) }
+        }
+    }
+
+    private func key(_ i: Int, glyph: MacIslandGlyph.Kind, face: Double, ring: Bool, _ run: @escaping () -> Void) -> some View {
+        // Away from the hovered one: neighbours give way a few points (old `neighbor_displacement`).
+        let push: CGFloat = over.map { $0 == i ? 0 : ($0 < i ? 1 : -1) * min(12, max(3, Self.side * 0.18)) * 0.9 } ?? 0
+        return MacIslandKey(glyph: glyph, ink: ink, face: face, side: Self.side) { centre in
+            run()
+            if ring { ripples.press(at: centre, side: Self.side, card: card) }
+        }
+        .scaleEffect(over == i ? 1.10 : 1)
+        .offset(x: push)
+        .animation(.interpolatingSpring(stiffness: 784, damping: 42), value: over)
+        .onHover { h in if h { over = i } else if over == i { over = nil } }
+    }
+}
+
+private struct MacIslandKey: View {
+    let glyph: MacIslandGlyph.Kind
+    let ink: NSColor
+    /// The face's alpha on the old 0–255 scale (24 for the sides, 36 for play / pause).
+    let face: Double
+    let side: CGFloat
+    let action: (CGPoint) -> Void
+    @State private var kick = 0
+    @State private var frame = CGRect.zero
+
+    var body: some View {
+        let lightInk = (ink.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 1) >= 0.5
+        // Old `music_control_fill_color`: a dark face under light ink, a light one under dark ink.
+        let fill = lightInk ? Color(red: 18 / 255, green: 20 / 255, blue: 24 / 255).opacity(face / 255)
+                            : Color(red: 246 / 255, green: 247 / 255, blue: 248 / 255).opacity(face / 255)
+        let corner = 13 * 0.75 * side / 27
+        Button { kick += 1; action(CGPoint(x: frame.midX, y: frame.midY)) } label: {
+            MacIslandGlyph(kind: glyph)
+                .fill(Color(nsColor: ink).opacity(232 / 255))
+                .frame(width: side - 2 * 5.25, height: side - 2 * 5.25)
+                .contentTransition(.opacity)
+                .frame(width: side, height: side)
+                .background(fill, in: .rect(cornerRadius: corner, style: .continuous))
+                .contentShape(.rect(cornerRadius: corner, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: corner, style: .continuous))
+        // The old press: a quick overshoot (sin over 0.34 s, 10.5 %).
+        .keyframeAnimator(initialValue: 1.0, trigger: kick) { c, v in c.scaleEffect(v) } keyframes: { _ in
+            CubicKeyframe(1.105, duration: 0.15)
+            CubicKeyframe(1.0, duration: 0.19)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(MacIslandView.space)) } action: { frame = $0 }
+        .animation(.easeInOut(duration: 0.18), value: glyph)
+    }
+}
+
+/// The old island's control glyphs (assets/music_controls: 上一首, 暂停, 播放2), redrawn from their paths.
+struct MacIslandGlyph: Shape {
+    enum Kind { case previous, next, play, pause }
+    var kind: Kind
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+        switch kind {
+        case .play:
+            p.move(to: pt(128, 138.667))
+            p.addCurve(to: pt(202.176, 95.104), control1: pt(128, 91.435), control2: pt(161.323, 72))
+            p.addLine(to: pt(865.323, 470.059))
+            p.addCurve(to: pt(865.323, 553.942), control1: pt(906.283, 493.227), control2: pt(906.176, 530.859))
+            p.addLine(to: pt(202.176, 928.896))
+            p.addCurve(to: pt(128, 885.333), control1: pt(161.216, 952.064), control2: pt(128, 932.565))
+            p.closeSubpath()
+        case .pause:
+            p.addRoundedRect(in: CGRect(x: 194.4, y: 130.7, width: 158.9, height: 762.5), cornerSize: CGSize(width: 44, height: 44))
+            p.addRoundedRect(in: CGRect(x: 670.7, y: 130.7, width: 158.9, height: 762.5), cornerSize: CGSize(width: 44, height: 44))
+        case .previous, .next:
+            p.move(to: pt(364.302, 465.603))
+            p.addLine(to: pt(687.954, 218.588))
+            p.addCurve(to: pt(781.745, 264.984), control1: pt(726.37, 189.26), control2: pt(781.745, 216.659))
+            p.addLine(to: pt(781.745, 759.013))
+            p.addCurve(to: pt(687.954, 805.411), control1: pt(781.745, 807.338), control2: pt(726.37, 834.739))
+            p.addLine(to: pt(364.302, 558.397))
+            p.addCurve(to: pt(364.302, 465.603), control1: pt(333.701, 535.039), control2: pt(333.701, 488.961))
+            p.closeSubpath()
+            p.move(to: pt(238.945, 780.798))
+            p.addLine(to: pt(238.945, 287.122))
+            p.addCurve(to: pt(256.003, 211.281), control1: pt(238.945, 267.494), control2: pt(233.04, 226.646))
+            p.addCurve(to: pt(315.751, 243.2), control1: pt(281.527, 194.212), control2: pt(315.751, 212.491))
+            p.addLine(to: pt(315.751, 736.877))
+            p.addCurve(to: pt(298.704, 812.718), control1: pt(315.751, 756.505), control2: pt(321.666, 797.351))
+            p.addCurve(to: pt(238.945, 780.798), control1: pt(273.17, 829.787), control2: pt(238.945, 811.506))
+            p.closeSubpath()
+        }
+        var t = CGAffineTransform(scaleX: r.width / 1024, y: r.height / 1024)
+        if kind == .next { t = CGAffineTransform(translationX: r.width, y: 0).scaledBy(x: -r.width / 1024, y: r.height / 1024) }
+        return p.applying(t).offsetBy(dx: r.minX, dy: r.minY)
     }
 }
 
