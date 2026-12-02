@@ -58,7 +58,6 @@ struct SleepTimerPage: View {
                     }
                     .padding(16)
                     .background(.primary.opacity(0.07), in: .rect(cornerRadius: 20, style: .continuous))
-                    Text("音乐渐弱时摇一摇手机：定时再加 10 分钟，入睡检测重新计时").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -128,7 +127,7 @@ private struct Dial: View {
                 case "timer":
                     Text(SleepTimer.clock(left)).font(.system(size: 46, weight: .light).monospacedDigit()).contentTransition(.numericText(countsDown: true))
                         .animation(.compose(0.8, 380), value: SleepTimer.clock(left))
-                    Text(st.paused ? "已暂停 · 点按继续" : now - st.shookAt < 4000 ? "已延长 10 分钟" : st.fadeBy == "timer" ? "正在渐弱 · 摇一摇延长" : "后停止 · 点按暂停")
+                    Text(st.paused ? "已暂停 · 点按继续" : st.fadeBy == "timer" ? "正在渐弱" : "后停止 · 点按暂停")
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                 case "song":
                     Image(systemName: "music.note").font(.system(size: 36))

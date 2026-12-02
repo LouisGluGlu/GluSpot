@@ -9,15 +9,15 @@ import UIKit
 /// or (播完再停止) let the playing song end first. 入睡检测 is a switch of its own: while music plays with
 /// the phone locked (or GluSpot in the background) and no movement on the accelerometer or gyroscope for 30
 /// minutes, the music fades out and stops. iOS gives apps no light sensor, and the proximity sensor only in
-/// the foreground, so the dark-room and face-down shortcuts of Android are not here. A shake during a fade
-/// buys 10 more minutes (or starts the stillness again). The music keeps the app running, so this does too.
+/// the foreground, so the dark-room and face-down shortcuts of Android are not here. (Android's shake to
+/// extend is left out at the user's word.) The music keeps the app running, so this does too.
 @MainActor @Observable
 final class SleepTimer {
     static let maxMinutes = 401
     static let stillMs = 30 * 60_000
     private static let timerFade = 30_000, sleepFade = 60_000
-    /// m/s² beyond gravity that counts as handling the phone; a deliberate shake; rad/s of turning.
-    private static let moveG = 0.6 / 9.81, shakeG = 11 / 9.81, turn = 0.35
+    /// m/s² beyond gravity that counts as handling the phone; rad/s of turning.
+    private static let moveG = 0.6 / 9.81, turn = 0.35
 
     /// off, timer, song (the time is up, the song plays to its end).
     private(set) var mode = "off"
@@ -32,13 +32,11 @@ final class SleepTimer {
     /// Fading now (0..1 of the fade done), and why ("timer" or "sleep").
     private(set) var fading = 0.0
     private(set) var fadeBy = ""
-    private(set) var shookAt = 0
 
     @ObservationIgnored private weak var player: Player?
     @ObservationIgnored private let motion = CMMotionManager()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var moved = 0
-    @ObservationIgnored private var shakes: [Int] = []
 
     init() {}
 
@@ -120,8 +118,10 @@ final class SleepTimer {
         if mode == "off", !detect { loop?.cancel(); loop = nil; motion.stopDeviceMotionUpdates() } else { listen() }
     }
 
-    /// The phone's motion: handling it starts the stillness again; two hard jolts within a second are a shake.
+    /// The phone's motion: handling it starts the stillness again.
     private func listen() {
+        // Only sleep detection needs the motion.
+        guard detect else { motion.stopDeviceMotionUpdates(); return }
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
         motion.deviceMotionUpdateInterval = 0.1
         motion.startDeviceMotionUpdates(to: .main) { [weak self] m, _ in
@@ -129,20 +129,7 @@ final class SleepTimer {
             let a = m.userAcceleration, r = m.rotationRate, now = nowMs()
             let g = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
             if g > Self.moveG || (r.x * r.x + r.y * r.y + r.z * r.z).squareRoot() > Self.turn { self.moved = now }
-            if g > Self.shakeG {
-                self.shakes.removeAll { now - $0 > 1000 }
-                if self.shakes.last.map({ now - $0 > 150 }) ?? true { self.shakes.append(now) }
-                if self.shakes.count >= 2 { self.shakes = []; self.shook() }
-            }
         }
-    }
-
-    private func shook() {
-        guard fading > 0 else { return }
-        let now = nowMs()
-        if fadeBy == "timer" { extend(10) } else if fadeBy == "sleep" { moved = now; restore(); stillSince = now; fading = 0; fadeBy = "" }
-        shookAt = now
-        Haptics.confirm()
     }
 
     /// One step; false when nothing is left to watch.
