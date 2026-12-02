@@ -8,19 +8,26 @@ struct GluSpotMacApp: App {
     @State private var shell = MacShellState()
 
     var body: some Scene {
-        WindowGroup("GluSpot") {
+        WindowGroup("GluSpot", id: "main") {
             MacRootView()
                 .environment(model)
                 .environment(model.player)
                 .environment(shell)
                 .preferredColorScheme(model.theme.scheme)
                 .frame(minWidth: 420, minHeight: 520)
-                .task { await model.restore() }
+                .task { MacIsland.shared.start(model, shell); await model.restore() }
         }
         .defaultSize(width: 1180, height: 760)
         .windowStyle(.hiddenTitleBar)
         .windowBackgroundDragBehavior(.enabled)
         .commands { MacCommands(model: model, shell: shell) }
+
+        MenuBarExtra {
+            MacMenuBarMenu().environment(model).environment(model.player).environment(shell)
+        } label: {
+            MacMenuBarLabel().environment(model).environment(MacIslandState.shared)
+        }
+        .menuBarExtraStyle(.menu)
 
         Settings {
             MacSettings().environment(model).environment(model.player)
