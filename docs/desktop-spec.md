@@ -27,7 +27,7 @@ do not invent it, ask.
 - Partial two-pane: a tab page fills the window. Opening a playlist, daily songs, charts, history, an
   artist… slides it in as a right pane; the tab page (or the previous route) stays on the left at about
   44 % width. Opening from the right pane pushes it left. Esc / back returns one level; re-selecting the
-  current tab returns to its top. 专辑块 covers both panes.
+  current tab returns to its top.
 - Background: cover-tinted, as on iOS (纯色 or 灵动 setting).
 - Song rows: hover lights the row, click selects, double-click or Return plays from it, ↑/↓ move the
   selection, right-click has the rest (play next, add to playlist, artist, album…).
@@ -38,25 +38,49 @@ Same functions as the iOS player page except the sleep timer (decided 2026-12-02
 
 ### Layouts
 
-- Four layouts, in this order (decided 2026-12-02): **专辑外歌词** (cover left, lyrics right),
-  **仅专辑封面**, **播放列表** (cover left, queue right), **专辑块** (album mosaic from play history,
-  most-played larger). 封面内歌词 is removed.
-- One layout button ("four in one"), single click steps to the next layout; its glyph morphs from one
-  layout's icon to the next. No picker. Tab does the same.
-- Clicking the cover also steps to the next layout (decided 2026-12-02).
-- No lyrics: 专辑外歌词 shows as 仅专辑封面; the button then skips the lyrics layout.
+Revised 2026-12-02 (supersedes the four-in-one button):
+
+- Three layouts on **button one** and on a click on the cover, in this order: **仅专辑封面** →
+  **专辑外歌词** (cover + lyrics) → **播放列表** (cover + queue) → back. The glyph morphs into the next.
+  No lyrics: button one toggles 仅专辑封面 ↔ 播放列表. 封面内歌词 is removed.
+- **专辑块** is a mode, not a fourth layout: **button two** enters and leaves it. Gestures:
+  - Trackpad pinch anywhere on the player page; mouse wheel only while the pointer is over the cover
+    (whole page in 仅专辑封面). Wheel up = zoom in, wheel down = zoom out. On lyrics and the queue the
+    wheel still scrolls.
+  - Zoom out: the cover shrinks elastically with the gesture, the other covers slowly come in around
+    it, then it springs smaller and back up to its tile size and the wall is in place.
+  - Zoom in: the cover grows to a cap; past a threshold it carries on to that cap by itself whether or
+    not the gesture continues, then shrinks while the surrounding covers jump in, landing in the wall.
+  - Released before the threshold: springs back, nothing changes.
+- In 专辑块:
+  - Contents: the covers of the current queue (one tile per album, the playing one marked), repeated
+    so the wall is endless.
+  - Only a mouse drag (click and drag) pans; it pans without bounds.
+  - Click on the playing tile, or zoom (pinch or wheel, either direction): back to the player page,
+    the tile growing into the cover.
+  - Click on another tile = change song: a queue song → jump to it; otherwise → play now (inserted
+    after the current song).
+- Only for a queue of more than 10 songs, or 私人漫游 (decided 2026-12-02). Otherwise button two is
+  disabled with a tooltip and the gestures do nothing. If the queue stops qualifying while in the wall,
+  the wall leaves back to the player page.
+- The home page has no 专辑块 entry (decided 2026-12-02); listened albums are under 最近播放.
 - Narrow window: the phone's portrait arrangement (small cover + title row on top, content below,
   transport at the bottom). Wide: the phone's landscape arrangement.
 
 ### Controls (from iOS `PlayerPage.swift`)
 
-- Top: close (Esc), roam style picker while roaming, translation toggle, layout button, 更多 menu.
+- Top: close (Esc), roam style picker while roaming, translation toggle, layout button, 专辑块 button,
+  更多 menu.
 - 更多: like / unlike, add to playlist, lyric and cover sources, cast and output, lyric font, background
   (纯色 / 灵动, 随副歌变色 for 纯色), light / dark, private DJ and its voice (while roaming).
 - Bottom glass card: seek bar (drag to seek, thickens while dragged, dot where the sea changes colour),
   elapsed / remaining time, quality badge (actual quality and source; menu picks quality or Bili
   track), previous / play-pause / next.
 - Artist name opens the artist page. Motion cover video plays when the source has one.
+- Dragging (click and drag) on an empty part of the player page up, left or right carries the page with
+  the pointer; past a quarter of the way, or a quick flick, it closes; otherwise it springs back
+  (decided 2026-12-02; the phone's page drag). Covers, lyrics, the queue and controls keep their own
+  drags.
 - Idle: controls hide after 5 s of no pointer movement while playing, leaving a thin glowing progress
   line; moving the pointer brings them back.
 - Trackpad / drag sideways on the cover: previous / next.
@@ -69,6 +93,8 @@ Same functions as the iOS player page except the sleep timer (decided 2026-12-02
 - Lines move about 300 ms before they are sung; words keep the true time.
 - Wheel / trackpad scroll reads ahead; 3 s after the last scroll it returns to the sung line. Clicking
   a line seeks to it. Hover highlight only while browsing, never on the sung line during playback.
+- Bracketed (aside) vocals follow the phone exactly: each unit glows as it is read, at full ink even
+  after its line; then it breaks into grains and rests as a blur where it was read.
 - Line wrapping follows the Windows wrap rules (to be written here after study: **待定**).
 
 ## 4. Keyboard
@@ -83,7 +109,8 @@ confirmed against existing Windows shortcuts.
 | Seek ±10 s | ⌥⌘→ / ⌥⌘← | Ctrl+Alt+→ / ← |
 | Like | ⇧⌘L | Ctrl+Shift+L |
 | Player page | ⇧⌘P | Ctrl+Shift+P |
-| Next layout | Tab | Tab |
+| Next layout (three) | Tab | Tab |
+| Enter / leave 专辑块 | 待定 | 待定 |
 | Search | ⌘F | Ctrl+F |
 | Tabs | ⌘1–⌘4 | Ctrl+1–Ctrl+4 |
 | Back / close player | Esc | Esc |
