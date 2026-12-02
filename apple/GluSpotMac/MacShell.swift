@@ -79,6 +79,7 @@ struct MacTopBar: View {
                     .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
             }
             Spacer(minLength: 0)
+            MacIslandButton()
         }
         .frame(height: 50)
         .padding(.leading, 84)
