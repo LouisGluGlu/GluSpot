@@ -44,6 +44,14 @@ final class MacShellState {
     var playerUp = false
     var layout = PlayerLayout.stored() { didSet { UserDefaults.standard.set(layout.rawValue, forKey: "mac.playerLayout") } }
     var searchFocus = 0
+    /// 搜索's query, shared by the page's own field and the tab bar's.
+    var searchText = ""
+    /// The page has scrolled past its field: the field now lives in the tab bar, where you type on.
+    var searchDocked = false
+    /// One of the two fields has the keyboard, so docking or undocking carries it across.
+    var searchEditing = false
+    /// Return pressed in either field (the query is then remembered).
+    var searchSubmit = 0
 
     var path: [Route] { paths[tab] ?? [] }
 

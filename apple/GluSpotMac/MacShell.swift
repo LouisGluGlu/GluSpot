@@ -40,8 +40,10 @@ struct MacRootView: View {
             }
             .ignoresSafeArea()
             // The bar floats over the pages: they scroll under its glass, as under the phone's tab bar.
+            // A bar, not just an inset: pages run on to the window's top under it, and scrolling content
+            // softens beneath it (the scroll edge effect) instead of meeting a band of plain background.
             MacPanes()
-                .safeAreaInset(edge: .top, spacing: 0) { MacTopBar() }
+                .safeAreaBar(edge: .top, spacing: 0) { MacTopBar() }
                 .ignoresSafeArea(edges: .top)
             if shell.playerUp, player.current != nil {
                 // Over the whole window, title-bar strip included, so nothing of the library shows above it.
@@ -75,7 +77,7 @@ struct MacTopBar: View {
     var body: some View {
         HStack(spacing: 10) {
             MacTabsBar()
-                .frame(width: 330)
+                .frame(width: shell.tab == .search && shell.searchDocked ? 480 : 330)
             if player.current != nil {
                 MacMusicBar()
                     .frame(maxWidth: 560)
@@ -90,40 +92,68 @@ struct MacTopBar: View {
         .padding(.top, 8)
         .padding(.bottom, 8)
         .animation(.compose(0.7, 400), value: player.current == nil)
+        .animation(.compose(0.82, 380), value: shell.tab == .search && shell.searchDocked)
     }
 }
 
-/// The phone's tab bar: a lens slides to the chosen tab; hover lights the one under the pointer.
+/// The phone's tab bar: a lens slides to the chosen tab; hover lights the one under the pointer. On 搜索,
+/// once its page has scrolled past its own field, the 搜索 tab opens into that field (iOS 26's search tab):
+/// typing carries on there.
 struct MacTabsBar: View {
     @Environment(MacShellState.self) private var shell
     @Namespace private var lens
     @State private var over: MacTab?
+    @FocusState private var typing: Bool
 
     var body: some View {
+        @Bindable var shell = shell
         HStack(spacing: 0) {
             ForEach(MacTab.allCases, id: \.self) { t in
                 let on = shell.tab == t
-                Button { shell.select(t) } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: t.symbol).font(.system(size: 14))
-                        Text(t.label).font(.system(size: 13, weight: .medium))
+                if t == .search, on, shell.searchDocked {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 14)).foregroundStyle(.tint)
+                        TextField("歌曲、歌手、专辑", text: $shell.searchText)
+                            .textFieldStyle(.plain).font(.system(size: 13))
+                            .focused($typing)
+                            .onSubmit { shell.searchSubmit += 1 }
+                        if !shell.searchText.isEmpty {
+                            Button { shell.searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                                .buttonStyle(.plain)
+                        }
                     }
-                    .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background {
-                        if on { Capsule().fill(.primary.opacity(0.1)).matchedGeometryEffect(id: "lens", in: lens) }
-                        else if over == t { Capsule().fill(.primary.opacity(0.05)) }
+                    .padding(.horizontal, 12)
+                    .frame(width: 210)
+                    .frame(maxHeight: .infinity)
+                    .background { Capsule().fill(.primary.opacity(0.1)).matchedGeometryEffect(id: "lens", in: lens) }
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                } else {
+                    Button { shell.select(t) } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: t.symbol).font(.system(size: 14))
+                            Text(t.label).font(.system(size: 13, weight: .medium))
+                        }
+                        .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if on { Capsule().fill(.primary.opacity(0.1)).matchedGeometryEffect(id: "lens", in: lens) }
+                            else if over == t { Capsule().fill(.primary.opacity(0.05)) }
+                        }
+                        .contentShape(.capsule)
                     }
-                    .contentShape(.capsule)
+                    .buttonStyle(.plain)
+                    .onHover { over = $0 ? t : (over == t ? nil : over) }
+                    .help("\(t.label)（⌘\(t.rawValue + 1)）")
                 }
-                .buttonStyle(.plain)
-                .onHover { over = $0 ? t : (over == t ? nil : over) }
-                .help("\(t.label)（⌘\(t.rawValue + 1)）")
             }
         }
         .padding(4)
         .glassEffect(.regular.interactive(), in: .capsule)
         .animation(.compose(0.62, 380), value: shell.tab)
+        // The keyboard follows the field up into the bar and back down to the page.
+        .onChange(of: shell.searchDocked) { _, docked in if docked, shell.searchEditing { typing = true } }
+        .onChange(of: shell.searchFocus) { if shell.searchDocked { typing = true } }
+        .onChange(of: typing) { _, now in if now { shell.searchEditing = true } else if shell.searchDocked { shell.searchEditing = false } }
     }
 }
 

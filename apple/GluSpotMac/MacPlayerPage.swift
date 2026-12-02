@@ -56,9 +56,9 @@ struct MacPlayerPage: View {
                     .id(shell.wall ? "wall" : layout.rawValue)
                     // The cover itself travels between layouts (matched geometry); the rest only fades.
                     .transition(.opacity)
-                    // Beside the cover (歌词 / 播放列表) the card sits in the right column, inside the content.
-                    // (Narrow 仅专辑封面 carries it in its own column too.)
-                    if shell.wall || (narrow ? layout != .cover : layout == .cover) { bottomBar(narrow: narrow, layout: layout) }
+                    // With lyrics or the queue the card floats over the bottom of their column, which runs on under
+                    // it (`floating`); 仅专辑封面 narrow carries it in its own column.
+                    if shell.wall || (!narrow && layout == .cover) { bottomBar(narrow: narrow, layout: layout) }
                 }
             }
             .overlay { if !chromeShown, player.playing { MacGlowProgress().transition(.opacity) } }
@@ -242,6 +242,16 @@ struct MacPlayerPage: View {
         max(160, min(size.width * 0.42 - 72, size.height - 62 - 150))
     }
 
+    /// Lyrics or the queue with the control card over their bottom: they run the column's full height and
+    /// pass under its glass, so the card may cover lines past the sung one but never cuts the column short.
+    /// The sung line sits at 38 % of the height, well above the card.
+    private func floating<C: View>(narrow: Bool, layout: PlayerLayout, @ViewBuilder _ list: () -> C) -> some View {
+        ZStack(alignment: .bottom) {
+            list().frame(maxWidth: .infinity, maxHeight: .infinity)
+            bottomBar(narrow: narrow, layout: layout)
+        }
+    }
+
     @ViewBuilder
     private func content(_ layout: PlayerLayout, narrow: Bool, size: CGSize) -> some View {
         switch layout {
@@ -250,16 +260,13 @@ struct MacPlayerPage: View {
                 VStack(spacing: 0) {
                     SongHeader(cover: 56).padding(.horizontal, 22).padding(.vertical, 8)
                         .onTapGesture { next() }
-                    MacLyricsView(align: .leading)
+                    floating(narrow: true, layout: layout) { MacLyricsView(align: .leading) }
                 }
             } else {
                 HStack(spacing: 0) {
                     CoverColumn(side: Self.coverSide(size), tap: next)
                         .frame(width: size.width * 0.42)
-                    VStack(spacing: 0) {
-                        MacLyricsView(align: .leading).padding(.trailing, 40)
-                        bottomBar(narrow: false, layout: layout)
-                    }
+                    floating(narrow: false, layout: layout) { MacLyricsView(align: .leading).padding(.trailing, 40) }
                 }
             }
         case .cover:
@@ -277,15 +284,12 @@ struct MacPlayerPage: View {
                 VStack(spacing: 0) {
                     SongHeader(cover: 56).padding(.horizontal, 22).padding(.vertical, 8)
                         .onTapGesture { next() }
-                    MacQueueList()
+                    floating(narrow: true, layout: layout) { MacQueueList() }
                 }
             } else {
                 HStack(spacing: 0) {
                     CoverColumn(side: Self.coverSide(size), tap: next).frame(width: size.width * 0.42)
-                    VStack(spacing: 0) {
-                        MacQueueList().padding(.trailing, 32)
-                        bottomBar(narrow: false, layout: layout)
-                    }
+                    floating(narrow: false, layout: layout) { MacQueueList().padding(.trailing, 32) }
                 }
             }
         }
@@ -442,6 +446,8 @@ struct MacQueueList: View {
                 .padding(.vertical, 20)
             }
             .scrollIndicators(.never)
+            // The last songs can rise clear of the control card floating over the bottom.
+            .contentMargins(.bottom, 150, for: .scrollContent)
             .onAppear { proxy.scrollTo(player.index, anchor: .center) }
         }
     }

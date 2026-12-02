@@ -14,12 +14,17 @@ struct PlatformTag: View {
 struct HomePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    #if os(iOS)
     @Environment(Bars.self) private var bars
+    #endif
     @State private var editor = BlockEditor()
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var offset: CGFloat = 0
     @State private var view = CGRect.zero
     @Environment(\.nav) private var nav
+    #if os(macOS)
+    @AppStorage("mac.home.cell2") private var macCell = 130.0
+    #endif
 
     private var greeting: String {
         switch Calendar.current.component(.hour, from: Date()) {
@@ -32,14 +37,14 @@ struct HomePage: View {
 
     var body: some View {
         GeometryReader { g in
-            let width = max(120, min(g.size.width, 560) - 32)
+            let width = Self.width(g.size.width)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     header
                     if model.ready, model.account == nil {
                         Button("登录网易云音乐") { model.loginOpen = true }.buttonStyle(.glassProminent).controlSize(.large)
                     }
-                    BlockGrid(editor: editor, specs: specs, cols: model.homeCols, width: width,
+                    BlockGrid(editor: editor, specs: specs, cols: cols(width), width: width,
                               resize: { id, w, h in model.change(id) { $0.w = w; $0.h = h } },
                               remove: { id in model.sections.removeAll { $0.id == id } },
                               extra: { chip($0.id) }) { block($0.id, width) }
@@ -62,13 +67,24 @@ struct HomePage: View {
             .refreshable { await model.refresh() }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { view = $0 }
-        .overlay { CarriedBlock(editor: editor) { block($0, max(120, min(view.width, 560) - 32)) } }
+        .overlay { CarriedBlock(editor: editor) { block($0, Self.width(view.width)) } }
         .overlay(alignment: .bottom) { if editor.editing { tray.transition(.move(edge: .bottom).combined(with: .opacity)) } }
+        #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         .onChange(of: editor.editing) { _, on in withAnimation(.compose(0.9, 260)) { bars.away = on } }
+        #endif
         .onAppear { editor.onMove = { model.move($0, onto: $1) } }
         .onDisappear { if editor.editing { finish() } }
         .task(id: editor.dragging) { await edgeScroll() }
+    }
+
+    /// The phone's column of blocks; a Mac window gives them room to a comfortable reading width.
+    private static func width(_ room: CGFloat) -> CGFloat {
+        #if os(iOS)
+        max(120, min(room, 560) - 32)
+        #else
+        max(120, min(room - 48, 1180))
+        #endif
     }
 
     private var specs: [BlockSpec] { model.liveSections.map { BlockSpec(id: $0.id, w: $0.w, h: $0.h, full: $0.list) } }
@@ -91,6 +107,13 @@ struct HomePage: View {
                 Text(greeting).font(.system(size: 32, weight: .bold))
                 Spacer()
                 if editor.editing { Button("完成") { finish() }.font(.system(size: 17, weight: .semibold)).transition(.scale.combined(with: .opacity)) }
+                #if os(macOS)
+                // No long press on a mouse by habit: the way into editing stays in sight.
+                if !editor.editing {
+                    Button { Haptics.lift(); withAnimation(.compose(0.7, 300)) { editor.editing = true } } label: { Label("编辑首页", systemImage: "square.grid.2x2") }
+                        .buttonStyle(.glass).help("排列、缩放、添加或移除卡片（也可以长按卡片）")
+                }
+                #endif
             }
             .frame(height: 44)
             if let a = model.account {
@@ -113,15 +136,32 @@ struct HomePage: View {
     private var tray: some View {
         @Bindable var model = model
         return VStack(spacing: 8) {
-            Text("列数").font(.system(size: 12)).foregroundStyle(.secondary)
-            Picker("列数", selection: $model.homeCols.animation(.compose(0.82, 420))) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
+            Text(Self.trayTitle).font(.system(size: 12)).foregroundStyle(.secondary)
+            #if os(iOS)
+            Picker("列数", selection: $model.homeCols.animation(.compose(0.82, 420))) { ForEach(Self.colChoices, id: \.self) { Text("\($0) 列").tag($0) } }
                 .pickerStyle(.segmented)
+            #else
+            Picker("卡片大小", selection: $macCell.animation(.compose(0.82, 420))) { Text("小").tag(110.0); Text("中").tag(130.0); Text("大").tag(160.0) }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 260)
+            #endif
         }
         .padding(16)
         .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
+
+    #if os(iOS)
+    private static let colChoices = [2, 3, 4]
+    private static let trayTitle = "列数"
+    /// The phone's chosen number of columns.
+    private func cols(_ width: CGFloat) -> Int { model.homeCols }
+    #else
+    private static let trayTitle = "卡片大小"
+    /// A Mac window is far wider than a phone: the cells keep a card's size and the window takes as many
+    /// columns as fit (at least the phone's four), so a 4×2 block reads as on the phone, not stretched.
+    private func cols(_ width: CGFloat) -> Int { max(4, Int((width + 12) / (macCell + 12))) }
+    #endif
 
     @ViewBuilder private var addList: some View {
         let add = model.addableSections
@@ -163,7 +203,7 @@ struct HomePage: View {
 
     @ViewBuilder private func block(_ id: String, _ width: CGFloat) -> some View {
         if let s = model.sections.first(where: { $0.id == id }) {
-            let cell = (width - 12 * CGFloat(model.homeCols - 1)) / CGFloat(model.homeCols)
+            let cell = (width - 12 * CGFloat(cols(width) - 1)) / CGFloat(cols(width))
             switch s.kind {
             case .daily:
                 FeatureCard(title: "每日推荐", subtitle: "根据你的口味，每天 6:00 更新", plain: (Rgb(r: 1, g: 0.36, b: 0.478), Rgb(r: 0.69, g: 0.188, b: 0.43)),
@@ -226,8 +266,8 @@ struct HomePage: View {
         if items.isEmpty {
             if s.kind == .recommended, model.recommendedLoading { CatLoader().frame(width: 72, height: 72).frame(maxWidth: .infinity, minHeight: 120) }
         } else if editor.editing || s.layout == "grid" {
-            let shown = editor.editing ? Array(items.prefix(model.homeCols)) : items
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 12, alignment: .top), count: model.homeCols), spacing: 14) {
+            let shown = editor.editing ? Array(items.prefix(cols(width))) : items
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 12, alignment: .top), count: cols(width)), spacing: 14) {
                 ForEach(shown) { item in
                     Button { open(item) } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -247,6 +287,7 @@ struct HomePage: View {
 }
 
 
+#if os(iOS)
 /// A sideways pan that leaves up and down to the page.
 private struct SidePan: UIGestureRecognizerRepresentable {
     let moved: (CGFloat) -> Void
@@ -274,6 +315,15 @@ private struct SidePan: UIGestureRecognizerRepresentable {
         }
     }
 }
+
+#else
+/// The Mac's sideways drag of the stack; the speed it leaves with is read from where it would coast to.
+@MainActor private func SidePan(moved: @escaping (CGFloat) -> Void, ended: @escaping (_ translation: CGFloat, _ velocity: CGFloat) -> Void) -> some Gesture {
+    DragGesture(minimumDistance: 6)
+        .onChanged { moved($0.translation.width) }
+        .onEnded { ended($0.translation.width, ($0.predictedEndTranslation.width - $0.translation.width) * 4) }
+}
+#endif
 
 /// Covers stacked from the centre out, running to the screen's edges (Android CoverStack.kt). Only the
 /// covers that can be seen exist: a lazy stack would make hundreds to start from the middle.

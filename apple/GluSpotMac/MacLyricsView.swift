@@ -69,7 +69,7 @@ struct MacLyricsView: View {
             }
         }
         .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
-                                     .init(color: .black, location: 0.85), .init(color: .clear, location: 1)],
+                                     .init(color: .black, location: 0.9), .init(color: .clear, location: 1)],
                              startPoint: .top, endPoint: .bottom))
     }
 

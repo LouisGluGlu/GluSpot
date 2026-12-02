@@ -95,6 +95,7 @@ final class BlockEditor {
     }
 }
 
+#if os(iOS)
 /// A hold that picks a block up and then follows the finger; scrolling keeps working until it does.
 private struct HoldDrag: UIGestureRecognizerRepresentable {
     let hold: Double
@@ -124,6 +125,22 @@ private struct HoldDrag: UIGestureRecognizerRepresentable {
         }
     }
 }
+
+#else
+/// The Mac's hold: the button held still for `hold`, then dragged. While editing it starts at once.
+@MainActor private func holdDrag(_ editor: BlockEditor, hold: Double, began: @escaping (CGPoint) -> Void, moved: @escaping (CGPoint) -> Void,
+                                 ended: @escaping () -> Void) -> some Gesture {
+    LongPressGesture(minimumDuration: hold, maximumDistance: 8)
+        .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
+        .onChanged { v in
+            // A corner being pulled is a resize, not a move: the block stays where it is.
+            guard editor.resizing == nil, case .second(true, let d?) = v else { return }
+            if editor.dragging == nil { began(d.startLocation) }
+            moved(d.location)
+        }
+        .onEnded { _ in if editor.dragging != nil { ended() } }
+}
+#endif
 
 struct BlockSpec: Identifiable, Equatable {
     var id: String
@@ -159,7 +176,13 @@ struct BlockGrid<Content: View, Extra: View>: View {
                     .overlay(alignment: .bottomTrailing) { if editor.editing, !spec.full { handle(spec) } }
                     .scaleEffect(editor.editing && !live ? 0.965 : 1)
                     .opacity(editor.dragging == spec.id ? 0 : 1)
+                    #if os(iOS)
                     .gesture(HoldDrag(hold: editor.editing ? 0.22 : 0.45, began: { editor.start(spec.id, $0) }, moved: { editor.move($0) }, ended: { editor.drop() }))
+                    #else
+                    // Alongside the card's own click, which ignores a release once editing has begun.
+                    .simultaneousGesture(holdDrag(editor, hold: editor.editing ? 0.01 : 0.45, began: { editor.start(spec.id, $0) }, moved: { editor.move($0) }, ended: { editor.drop() }),
+                                         including: editor.resizing == nil ? .all : .subviews)
+                    #endif
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[spec.id] = $0 }
                     .onDisappear { editor.frames[spec.id] = nil }
                     .layoutValue(key: BlockSpan.self, value: .init(w: spec.w, h: spec.h, full: spec.full, pulled: live ? pulledSize(spec) : nil, column: live ? column : nil))
@@ -195,6 +218,8 @@ struct BlockGrid<Content: View, Extra: View>: View {
             .contentShape(.rect)
             .highPriorityGesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .onChanged { d in
+                    // The block's own carry may have caught the same press first; it lets go here.
+                    if editor.dragging == spec.id, editor.resizing != spec.id { editor.drop() }
                     if editor.resizing != spec.id {
                         editor.from = (w: min(cols, spec.w), h: spec.h)
                         if let f = editor.frames[spec.id], let left = editor.frames.values.map(\.minX).min() { column = Int(((f.minX - left) / (cell + gap)).rounded()) }

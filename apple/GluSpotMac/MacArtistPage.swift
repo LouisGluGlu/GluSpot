@@ -22,9 +22,12 @@ struct MacArtistPage: View {
     @State private var light = false
 
     var body: some View {
+        // Up to the window's top, under the tab bar: the header and the page colour start there, as on the
+        // phone under its status bar; only the back button and the docked bar keep below the tab bar.
         GeometryReader { g in
-            if let d = data { page(d, g.size) } else { Color.clear }
+            if let d = data { page(d, g.size, top: g.safeAreaInsets.top) } else { Color.clear }
         }
+        .ignoresSafeArea(edges: .top)
         .onAppear {
             if data == nil { data = model.artistData(name, id) }
             data?.load(model)
@@ -53,8 +56,8 @@ struct MacArtistPage: View {
         return c
     }
 
-    private func page(_ d: ArtistData, _ size: CGSize) -> some View {
-        let c = colours(d), height = min(420, size.height * 0.56)
+    private func page(_ d: ArtistData, _ size: CGSize, top: CGFloat) -> some View {
+        let c = colours(d), height = min(420, (size.height - top) * 0.56) + top
         let lum = (SeaColors.luminance(c.top) + SeaColors.luminance(c.bottom)) / 2
         let ink: Rgb = light ? Rgb(r: 0.08, g: 0.08, b: 0.08) : .white
         let docked = min(1, max(0, (scroll - (height - 150)) / 80))
@@ -72,7 +75,7 @@ struct MacArtistPage: View {
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in scroll = y }
             .scrollIndicators(.never)
-            bar(d, docked)
+            bar(d, docked, top: top)
         }
         .clipped()
         .environment(\.colorScheme, light ? .light : .dark)
@@ -85,7 +88,7 @@ struct MacArtistPage: View {
     }
 
     /// The back button; past the header, a glass bar with the photo and name.
-    private func bar(_ d: ArtistData, _ docked: Double) -> some View {
+    private func bar(_ d: ArtistData, _ docked: Double, top: CGFloat) -> some View {
         HStack(spacing: 10) {
             if pane == .right {
                 Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28) }
@@ -99,6 +102,7 @@ struct MacArtistPage: View {
             Spacer()
         }
         .padding(.horizontal, 20).padding(.vertical, 10)
+        .padding(.top, top)
         .background { Rectangle().fill(.ultraThinMaterial).opacity(docked).ignoresSafeArea() }
     }
 

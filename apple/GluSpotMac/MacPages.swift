@@ -7,7 +7,7 @@ struct MacTabPage: View {
 
     var body: some View {
         switch tab {
-        case .home: MacHomePage()
+        case .home: HomePage()
         case .lists: MacListsPage()
         case .search: MacSearchPage()
         case .me: MacMePage()
@@ -44,91 +44,6 @@ struct MacRoutePage: View {
         }
     }
 }
-
-/// 推荐: the phone's blocks — daily, roam, charts, recent — then recommended playlists. 专辑块 lives in
-/// the player page only (desktop spec § Layouts).
-struct MacHomePage: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Player.self) private var player
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                Text(Self.greeting).font(.system(size: 30, weight: .bold))
-                if model.account == nil, model.ready {
-                    MacEmpty(text: "登录网易云音乐后，这里会有每日推荐和你的歌单", action: ("登录网易云音乐", { model.login = .netease }))
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 14)], spacing: 14) {
-                    if !model.daily.isEmpty {
-                        MacBlock(title: "每日推荐", sub: "\(model.daily.count) 首", arts: model.daily.prefix(3).map(\.artworkUrl)) { model.open(.daily) }
-                    }
-                    if model.account != nil {
-                        MacBlock(title: "私人漫游", sub: model.roamMode.label, arts: model.roamNext.prefix(3).map(\.artworkUrl), symbol: "dot.radiowaves.left.and.right") {
-                            Task { await model.playRoam() }
-                        }
-                    }
-                    MacBlock(title: "排行榜", sub: "网易云 · QQ · 酷狗", arts: [], symbol: "chart.bar.fill") { model.open(.charts("songs")) }
-                    MacBlock(title: "最近播放", sub: "\(player.history.entries.count) 首", arts: player.history.entries.prefix(3).map(\.song.artworkUrl), symbol: "clock.fill") { model.open(.history) }
-                }
-                if !model.recommended.isEmpty {
-                    MacShelf(title: "推荐歌单") { MacPlaylistGrid(lists: model.recommended) }
-                } else if model.recommendedLoading {
-                    CatLoader().frame(width: 80, height: 80).frame(maxWidth: .infinity)
-                }
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12)
-        }
-        .scrollIndicators(.never)
-    }
-
-    static var greeting: String {
-        let h = Calendar.current.component(.hour, from: Date())
-        return h < 5 ? "夜深了" : h < 11 ? "早上好" : h < 13 ? "中午好" : h < 18 ? "下午好" : "晚上好"
-    }
-}
-
-/// A home block: up to three covers fanned behind the name; hover lifts it.
-struct MacBlock: View {
-    let title: String
-    let sub: String
-    let arts: [String]
-    var symbol = "music.note"
-    let action: () -> Void
-    @State private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.primary.opacity(hover ? 0.1 : 0.06))
-                HStack(spacing: -26) {
-                    ForEach(Array(arts.filter { !$0.isEmpty }.prefix(3).enumerated()), id: \.offset) { i, a in
-                        CoverImage(url: a, px: 200, radius: 10).frame(width: 58, height: 58)
-                            .rotationEffect(.degrees(Double(i - 1) * 7))
-                            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
-                            .zIndex(Double(3 - i))
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(14)
-                if arts.allSatisfy(\.isEmpty) {
-                    Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(.tint)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(16)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 17, weight: .bold))
-                    Text(sub).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .padding(14)
-            }
-            .frame(height: 132)
-            .contentShape(.rect(cornerRadius: 20))
-            .scaleEffect(hover ? 1.02 : 1)
-        }
-        .buttonStyle(.plain)
-        .onHover { h in withAnimation(.appleSnappy) { hover = h } }
-    }
-}
-
 
 /// 我的, laid out as the phone's (`MePage`): who is signed in and how long was heard, history, then the
 /// settings in the phone's sections, with 灵动岛 for the Mac.
@@ -257,6 +172,9 @@ struct MacPlaylistGrid: View {
                     .contextMenu {
                         Button("打开") { model.open(.playlist(p)) }
                         Button("播放") { play(p) }
+                        if !model.signedIn.isEmpty {
+                            Button(model.pinned(p.id) ? "取消置顶" : "置顶到首页") { model.togglePin(p) }
+                        }
                     }
             }
         }
@@ -314,6 +232,7 @@ struct MacPlaylistPage: View {
                                     Button { model.player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }
                                         .buttonStyle(.borderedProminent)
                                     Button { model.player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
+                                    pin
                                 }
                             }
                         }
@@ -332,6 +251,18 @@ struct MacPlaylistPage: View {
     }
 }
 
+extension MacPlaylistPage {
+    /// The phone's 置顶到首页: the list becomes a block on 推荐.
+    @ViewBuilder var pin: some View {
+        if !model.signedIn.isEmpty {
+            let on = model.pinned(playlist.id)
+            Button { Haptics.confirm(); withAnimation(.compose(0.82, 420)) { model.togglePin(playlist) } } label: {
+                Label(on ? "取消置顶" : "置顶到首页", systemImage: on ? "pin.slash" : "pin")
+            }
+        }
+    }
+}
+
 /// Songs as rows: hover lights a row, a click chooses it, double-click or Return plays from it, the arrow
 /// keys move the choice, right-click has the rest.
 struct MacSongTable: View {
@@ -342,6 +273,10 @@ struct MacSongTable: View {
     var compact = false
     /// A GluSpot list's songs can be taken out of it.
     var remove: ((Song) -> Void)? = nil
+    /// Instead of playing the list from a song (search plays only that song, right after the current one).
+    var playOne: ((Song) -> Void)? = nil
+    /// The platforms each song (by id) was found on, shown as the phone's marks.
+    var marks: [String: [String]] = [:]
     @State private var hovered: String?
     @State private var chosen: Int?
 
@@ -352,7 +287,7 @@ struct MacSongTable: View {
                 HStack(spacing: 12) {
                     ZStack {
                         if hovered == s.id {
-                            Button { player.play(songs, at: i) } label: { Image(systemName: "play.fill") }.buttonStyle(.borderless)
+                            Button { start(i) } label: { Image(systemName: "play.fill") }.buttonStyle(.borderless)
                         } else if on {
                             Image(systemName: player.playing ? "speaker.wave.2.fill" : "speaker.fill").foregroundStyle(.tint)
                         } else {
@@ -370,6 +305,7 @@ struct MacSongTable: View {
                         Text(s.album).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    if let m = marks[s.id], !m.isEmpty { Marks(platforms: m) }
                     if model.liked.contains(s.id) { Image(systemName: "heart.fill").font(.caption).foregroundStyle(.pink) }
                     Text(clock(s.durationMs)).font(.callout).monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
                 }
@@ -377,10 +313,10 @@ struct MacSongTable: View {
                 .background(chosen == i ? Color.primary.opacity(0.13) : hovered == s.id ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 8))
                 .contentShape(.rect)
                 .onHover { if $0 { hovered = s.id } else if hovered == s.id { hovered = nil } }
-                .gesture(TapGesture(count: 2).onEnded { chosen = i; player.play(songs, at: i) }
+                .gesture(TapGesture(count: 2).onEnded { chosen = i; start(i) }
                     .exclusively(before: TapGesture(count: 1).onEnded { chosen = i }))
                 .contextMenu {
-                    Button("播放") { player.play(songs, at: i) }
+                    Button("播放") { start(i) }
                     Button("下一首播放") { player.playNext(s) }
                     let who = ArtistData.main(s.artist)
                     if !who.isEmpty { Button("歌手：\(who)") { shell.open(.artist(who, nil)) } }
@@ -393,54 +329,207 @@ struct MacSongTable: View {
         }
         .focusable()
         .focusEffectDisabled()
-        .onKeyPress(.return) { if let c = chosen, songs.indices.contains(c) { player.play(songs, at: c); return .handled }; return .ignored }
+        .onKeyPress(.return) { if let c = chosen, songs.indices.contains(c) { start(c); return .handled }; return .ignored }
         .onKeyPress(.downArrow) { chosen = min(songs.count - 1, (chosen ?? -1) + 1); return .handled }
         .onKeyPress(.upArrow) { chosen = max(0, (chosen ?? 1) - 1); return .handled }
     }
+
+    private func start(_ i: Int) { if let playOne { playOne(songs[i]) } else { player.play(songs, at: i) } }
 }
 
-/// 搜索: ⌘F lands in the field; Return searches.
+/// 搜索, as the phone's `SearchPage`: every platform at once as you type, the artist the query names, the best
+/// match large, then the rest with the platforms each was found on; a song plays right after the current
+/// one. Recent searches when the field is empty. Tapping 搜索 drops the field down under the tab bar;
+/// scrolled past, the field goes up into the tab bar (`MacTabsBar`) and typing carries on there.
 struct MacSearchPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
     @Environment(MacShellState.self) private var shell
-    @State private var text = ""
-    @State private var results: [Song] = []
+    @AppStorage("searchHistory") private var stored = ""
+    @State private var results: [MoreSearch.Row]?
+    @State private var artist: ArtistInfo?
     @State private var busy = false
+    @State private var editing = false
+    @State private var confirmClear = false
+    @State private var dropped = false
     @FocusState private var focused: Bool
 
+    private var history: [String] { stored.isEmpty ? [] : stored.components(separatedBy: "\n") }
+    private var query: String { shell.searchText }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("歌曲、歌手、专辑", text: $text).textFieldStyle(.plain).font(.title3)
-                    .focused($focused)
-                    .onSubmit { Task { await search() } }
-                if busy { ProgressView().controlSize(.small) }
+        @Bindable var shell = shell
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("搜索").font(.system(size: 30, weight: .bold))
+                if dropped {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("歌曲、歌手、专辑", text: $shell.searchText).textFieldStyle(.plain).font(.title3)
+                            .focused($focused)
+                            .onSubmit { shell.searchSubmit += 1 }
+                        if busy { ProgressView().controlSize(.small) }
+                        else if !query.isEmpty {
+                            Button { shell.searchText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(12)
+                    .glassEffect(.regular, in: .capsule)
+                    .opacity(shell.searchDocked ? 0 : 1)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                Text("聚合 网易云 · QQ 音乐 · Apple Music · 酷狗").font(.system(size: 12)).foregroundStyle(.secondary)
+                if let results {
+                    if results.isEmpty { MacEmpty(text: "没有找到「\(query)」") }
+                    if let artist, !results.isEmpty {
+                        Button { remember(); shell.open(.artist(artist.name, artist.id)) } label: { who(artist) }.buttonStyle(CardPress())
+                    }
+                    if let first = results.first {
+                        Button { play(first.song) } label: { best(first) }.buttonStyle(CardPress())
+                            .contextMenu { Button("播放全部") { remember(); player.play(results.map(\.song), at: 0) } }
+                    }
+                    let rest = Array(results.dropFirst())
+                    if !rest.isEmpty {
+                        MacSongTable(songs: rest.map(\.song), playOne: play,
+                                     marks: Dictionary(rest.map { ($0.song.id, $0.platforms) }) { a, _ in a })
+                    }
+                } else if busy {
+                    SkeletonRows(count: 8).padding(.top, 8)
+                } else if history.isEmpty {
+                    Text("输入歌名、歌手或专辑，边打边搜；点一首歌会排在正在播放的后面。").font(.system(size: 14)).foregroundStyle(.secondary)
+                } else {
+                    recent
+                }
             }
-            .padding(12)
-            .glassEffect(.regular, in: .capsule)
             .padding(.horizontal, 24).padding(.vertical, 12)
-            if results.isEmpty, busy {
-                SkeletonRows(count: 8).padding(.top, 8)
-                Spacer()
-            } else if results.isEmpty {
-                Spacer()
-                MacEmpty(text: text.isEmpty ? "输入后按回车搜索" : "没有找到")
-                Spacer()
-            } else {
-                ScrollView { MacSongTable(songs: results).padding(.horizontal, 24).padding(.bottom, 24) }
-            }
         }
-        .onAppear { focused = true }
-        .onChange(of: shell.searchFocus) { focused = true }
+        .scrollIndicators(.never)
+        // Past its own field, the field goes up into the tab bar.
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 74 } action: { _, past in
+            if past != shell.searchDocked { shell.searchDocked = past }
+        }
+        .task(id: query) { await search() }
+        .onAppear {
+            // Comes down from under the tab bar, ready to type.
+            withAnimation(.compose(0.8, 380).delay(0.05)) { dropped = true }
+            Task { try? await Task.sleep(for: .milliseconds(120)); if !shell.searchDocked { focused = true } }
+        }
+        .onDisappear { shell.searchDocked = false; shell.searchEditing = false }
+        .onChange(of: shell.searchFocus) { if !shell.searchDocked { focused = true } }
+        .onChange(of: shell.searchDocked) { _, docked in if !docked, shell.searchEditing { focused = true } }
+        .onChange(of: focused) { _, now in if now { shell.searchEditing = true } else if !shell.searchDocked { shell.searchEditing = false } }
+        .onChange(of: shell.searchSubmit) { remember() }
+        .confirmationDialog("清除全部搜索记录？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清除", role: .destructive) { stored = ""; editing = false }
+        } message: { Text("最近搜索会全部删除，无法恢复。") }
     }
 
+    /// Recent searches. Deleting is a mode of its own, so a click can never remove one by accident.
+    private var recent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("最近搜索").font(.system(size: 17, weight: .bold))
+                Spacer()
+                if editing { Button("全部清除", role: .destructive) { confirmClear = true } }
+                Button(editing ? "完成" : "编辑") { withAnimation(.appleSnappy) { editing.toggle() } }.fontWeight(.semibold)
+            }
+            .buttonStyle(.borderless)
+            WordFlow(gap: 8) {
+                ForEach(history, id: \.self) { h in
+                    Button {
+                        if editing { withAnimation(.appleSnappy) { stored = history.filter { $0 != h }.joined(separator: "\n") } } else { shell.searchText = h }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(h).font(.system(size: 14)).lineLimit(1)
+                            if editing { Image(systemName: "xmark.circle.fill").font(.system(size: 14)).opacity(0.5) }
+                        }
+                        .frame(maxWidth: 240).fixedSize()
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(.primary.opacity(0.07), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if editing { Text("点一条即可删除").font(.system(size: 12)).foregroundStyle(.secondary) }
+        }
+    }
+
+    /// The artist this search is, above the songs; it opens their page.
+    private func who(_ a: ArtistInfo) -> some View {
+        HStack(spacing: 14) {
+            CoverImage(url: a.avatar, px: 200, radius: 28).frame(width: 56, height: 56)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("歌手").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(a.name).font(.system(size: 18, weight: .bold)).lineLimit(1)
+                Text("\(a.songCount) 首歌曲 · \(a.albumCount) 张专辑").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 22, style: .continuous))
+        .contentShape(.rect)
+    }
+
+    private func best(_ row: MoreSearch.Row) -> some View {
+        HStack(spacing: 14) {
+            CoverImage(url: row.song.artworkUrl, px: 240, radius: 14).frame(width: 84, height: 84)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack { Text("最佳匹配").font(.system(size: 12)).foregroundStyle(.secondary); Marks(platforms: row.platforms) }
+                Text(marked(row.song.title)).font(.system(size: 19, weight: .bold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(marked(row.song.artist)).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "play.fill").foregroundStyle(.white).frame(width: 42, height: 42).background(.tint, in: .circle)
+        }
+        .padding(12)
+        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 22, style: .continuous))
+        .contentShape(.rect)
+    }
+
+    /// The parts that match the query's words.
+    private func marked(_ text: String) -> AttributedString {
+        var out = AttributedString(text)
+        for word in query.split(whereSeparator: \.isWhitespace) {
+            var from = out.startIndex
+            while from < out.endIndex, let r = out[from...].range(of: word, options: .caseInsensitive) {
+                out[r].foregroundColor = .accentColor
+                out[r].inlinePresentationIntent = .stronglyEmphasized
+                from = r.upperBound
+            }
+        }
+        return out
+    }
+
+    private func play(_ song: Song) { Haptics.confirm(); remember(); player.playNow(song) }
+
+    private func remember() {
+        let q = query.trimmed
+        if !q.isEmpty { stored = ([q] + history.filter { $0 != q }).prefix(12).joined(separator: "\n") }
+    }
+
+    /// The phone's search, unchanged: after a short pause in the typing, every platform at once.
     private func search() async {
-        let q = text.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
+        let q = query.trimmed
+        guard !q.isEmpty else { results = nil; artist = nil; busy = false; return }
+        try? await Task.sleep(for: .milliseconds(350))
+        if Task.isCancelled { return }
         busy = true
-        defer { busy = false }
-        do { results = try await model.api.search(q) } catch { model.report(error) }
+        async let netease = (try? model.api.search(q)) ?? []
+        async let qq = model.qq.search(q)
+        async let apple = MoreSearch.apple(q)
+        async let kugou = MoreSearch.kugou(q)
+        async let people = (try? await model.api.searchArtists(q, limit: 3)) ?? []
+        let lists = await [(name: "netease", songs: netease), (name: "qq", songs: qq), (name: "apple", songs: apple), (name: "kugou", songs: kugou)]
+        if Task.isCancelled { return }
+        let k = BiliMatch.norm(q)
+        let who = await people.first { a in
+            let n = BiliMatch.norm(a.name)
+            return n == k || a.alias.contains { BiliMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
+        }
+        if Task.isCancelled { return }
+        withAnimation(.appleSmooth) { artist = who; results = MoreSearch.merge(lists, signedIn: model.signedIn) }
+        busy = false
     }
 }
 
@@ -603,6 +692,9 @@ struct MacSettingsSections: View {
                 .task(id: model.djEnabled) { if model.djEnabled { await model.loadDjVoices() } }
             if model.djEnabled, !model.djVoices.isEmpty {
                 Picker("DJ 音色", selection: Binding(get: { model.djChosen }, set: { model.djVoice = $0 })) { ForEach(model.djVoices) { Text($0.name).tag($0.id) } }
+            }
+            Toggle(isOn: $model.biliFallback) {
+                note("补全音源", "网易云和 QQ 音乐都放不了、或只有试听片段时，从哔哩哔哩找同一首（歌手必须对得上，拿不准就不放）。不登录也能用。")
             }
         } header: { Text("播放") } footer: { Text("网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。").foregroundStyle(.secondary) }
         Section("性能与存储") {
