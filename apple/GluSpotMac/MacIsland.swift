@@ -80,6 +80,8 @@ final class MacIslandState {
     static let shared = MacIslandState()
     var bar = MacMenuBarGeometry()
     var expanded = false
+    /// The panel is on screen; nothing draws or ticks while it is not.
+    var shown = false
     var dragging = false
     /// The place being drawn (follows a drag before it is kept).
     var place = MacIslandMode.top
@@ -204,6 +206,11 @@ final class MacIsland {
     func screenChanged() { scan(force: true); layout(morph: true) }
 
     private func tick() {
+        // With the window open there is no island: no window-list scans (they cost the player page frames).
+        if windowShown {
+            if state.shown { layout() }
+            return
+        }
         scan(force: false)
         measure()
         if let p = model?.player, let s = p.current {
@@ -419,7 +426,9 @@ final class MacIsland {
         let place = self.place
         guard place != .off, model.player.current != nil, state.bar.screen.width > 0, !windowShown else {
             if panel.isVisible { panel.orderOut(nil) }
-            state.expanded = false
+            if state.shown { state.shown = false }
+            // Observation fires on every set, even of the same value: only real changes.
+            if state.expanded { state.expanded = false }
             drawn = nil
             return
         }
@@ -466,6 +475,7 @@ final class MacIsland {
         }
         if let anim, from != nil { withAnimation(anim, apply) } else { withTransaction(t, apply) }
         drawn = (c, o, k ?? .zero, canvas)
+        if !state.shown { state.shown = true }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
@@ -483,7 +493,7 @@ final class MacIsland {
         shell.playerUp = true
         state.expanded = false
         NSApp.activate()
-        guard let w = mainWindow else { panel?.orderOut(nil); openMain?(); return }
+        guard let w = mainWindow else { panel?.orderOut(nil); state.shown = false; openMain?(); return }
         if w.isMiniaturized { w.deminiaturize(nil); return }
         guard !w.isVisible, from != .zero, !w.styleMask.contains(.fullScreen) else { w.makeKeyAndOrderFront(nil); return }
         let home = w.frame
@@ -491,6 +501,7 @@ final class MacIsland {
         w.setFrame(from, display: false)
         w.makeKeyAndOrderFront(nil)
         panel?.orderOut(nil)
+        state.shown = false
         drawn = nil
         NSAnimationContext.runAnimationGroup { c in
             c.duration = 0.42
@@ -750,6 +761,13 @@ struct MacIslandView: View {
         let r = open ? state.open : state.compact
         ZStack(alignment: .topLeading) {
             Color.clear
+            if state.shown { content(r, open: open) }
+        }
+        .frame(width: state.size.width, height: state.size.height, alignment: .topLeading)
+        .animation(.easeInOut(duration: 0.6), value: album)
+    }
+
+    @ViewBuilder private func content(_ r: CGRect, open: Bool) -> some View {
             island(r, open: open)
                 .frame(width: r.width, height: r.height)
                 .offset(x: r.minX, y: r.minY)
@@ -773,9 +791,6 @@ struct MacIslandView: View {
                     .onTapGesture(perform: actions.tap)
                     .offset(x: state.compact.minX, y: state.compact.minY)
             }
-        }
-        .frame(width: state.size.width, height: state.size.height, alignment: .topLeading)
-        .animation(.easeInOut(duration: 0.6), value: album)
     }
 
     private func shape(open: Bool, height: CGFloat) -> IslandShape {
@@ -794,19 +809,19 @@ struct MacIslandView: View {
     private func island(_ r: CGRect, open: Bool) -> some View {
         let s = shape(open: open, height: r.height)
         let bare = state.place == .bar && !open
-        let fade: CGFloat = open ? 14 : 7
+        // A wide rim of clear glass: the face only holds the middle.
+        let fade: CGFloat = open ? 26 : 12
         let atTop = state.place == .top
-        // 纯色 on top: black where it meets the screen edge (and the notch), then the theme colour.
+        // 纯色 on top: black along the screen edge (and the notch) running down into the theme colour.
         let notchEnd = state.notch == .zero ? 0 : state.notch.height / max(1, r.height)
-        let black = max(notchEnd, open ? 0.05 : 0.1)
+        let black = max(notchEnd, open ? 0.14 : 0.32)
         let fill: AnyShapeStyle = flaredTop
             ? AnyShapeStyle(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: black),
-                                                   .init(color: face, location: min(1, black + (open ? 0.2 : 0.4))), .init(color: face, location: 1)],
+                                                   .init(color: face, location: min(1, black + (open ? 0.34 : 0.5))), .init(color: face, location: 1)],
                                            startPoint: .top, endPoint: .bottom))
             : AnyShapeStyle(face)
         return ZStack {
-            // High-clarity Liquid Glass, seen where the face fades out toward the rim.
-            s.fill(.clear).glassEffect(.clear, in: s)
+            MacClearGlass(shape: s, edgeAtTop: atTop)
             s.fill(fill)
                 .mask {
                     s.fill(.black)
@@ -935,6 +950,25 @@ struct MacIslandView: View {
         .padding(.top, top + 11)
         .frame(width: r.width, height: r.height, alignment: .top)
         .offset(x: r.minX, y: r.minY)
+    }
+}
+
+/// High-clarity glass: the desktop shows through unblurred; only a faint sheen, a bright rim lit from above
+/// and a soft inner glow mark the edge (system Liquid Glass frosts and greys out in a panel that is never key).
+private struct MacClearGlass<S: Shape>: View {
+    let shape: S
+    var edgeAtTop = false
+
+    var body: some View {
+        ZStack {
+            shape.fill(LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.03), .white.opacity(0.07)],
+                                      startPoint: .top, endPoint: .bottom))
+            shape.stroke(.white.opacity(0.22), lineWidth: 6).blur(radius: 4).clipShape(shape)
+            shape.stroke(LinearGradient(colors: [.white.opacity(edgeAtTop ? 0.15 : 0.8), .white.opacity(0.18), .white.opacity(0.5)],
+                                        startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                .clipShape(shape)
+        }
+        .allowsHitTesting(false)
     }
 }
 
