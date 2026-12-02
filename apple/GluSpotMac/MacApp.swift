@@ -30,7 +30,7 @@ struct GluSpotMacApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            MacSettings().environment(model).environment(model.player)
+            MacSettings().padding(20).frame(width: 560).environment(model).environment(model.player)
         }
     }
 }

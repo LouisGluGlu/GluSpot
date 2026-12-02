@@ -550,34 +550,114 @@ struct MacLoginSheet: View {
 }
 
 /// ⌘, : the few settings the Mac page has so far.
+/// Settings in four groups — 外观, 歌词, 灵动岛, 播放 — drawn like the account card above them: one row
+/// per choice, the name on the left and its control on the right.
 struct MacSettings: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
+    @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
+    @AppStorage("mac.island.screen") private var screen = 0
 
     var body: some View {
         @Bindable var model = model
         @Bindable var player = player
-        Form {
-            Picker("深浅色", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
-            Picker("主题", selection: Binding(get: { model.background == .dynamic ? "dynamic" : "solid" },
-                                            set: { model.background = $0 == "dynamic" ? .dynamic : .sea })) {
-                Text("纯色").tag("solid")
-                Text("灵动").tag("dynamic")
-            }
-            if model.background.solidFamily {
-                Toggle("随副歌变色", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
-                // 纯色 and 随副歌变色 keep their own share of the theme's black or white; 随副歌变色 at most 40 %.
-                if model.background == .sea {
-                    LabeledContent("背景混色（黑/白 \(Int(model.seaMix * 100))%）") { Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost) }
-                } else {
-                    LabeledContent("背景混色（黑/白 \(Int(model.solidMix * 100))%）") { Slider(value: $model.solidMix, in: 0.1...0.9) }
+        VStack(alignment: .leading, spacing: 18) {
+            group("外观") {
+                row("深浅色") {
+                    Picker("", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
+                        .pickerStyle(.segmented).fixedSize()
+                }
+                Divider()
+                row("主题") {
+                    Picker("", selection: Binding(get: { model.background == .dynamic ? "dynamic" : "solid" },
+                                                  set: { model.background = $0 == "dynamic" ? .dynamic : .sea })) {
+                        Text("纯色").tag("solid")
+                        Text("灵动").tag("dynamic")
+                    }
+                    .pickerStyle(.segmented).fixedSize()
+                }
+                if model.background.solidFamily {
+                    Divider()
+                    row("随副歌变色") {
+                        Toggle("", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
+                            .toggleStyle(.switch).controlSize(.small)
+                    }
+                    Divider()
+                    // 纯色 and 随副歌变色 keep their own share of the theme's black or white; 随副歌变色 at most 40 %.
+                    let sea = model.background == .sea
+                    let share = sea ? model.seaMix : model.solidMix
+                    row("混入黑/白", note: sea ? "变色时最多 40%，两种颜色都看得清" : nil) {
+                        HStack(spacing: 10) {
+                            if sea { Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost) } else { Slider(value: $model.solidMix, in: 0.1...0.9) }
+                            Text("\(Int((share * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 36, alignment: .trailing)
+                        }
+                        .frame(width: 220)
+                    }
                 }
             }
-            Toggle("显示翻译", isOn: $model.showTranslation)
-            Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
+            group("歌词") {
+                row("显示翻译") { Toggle("", isOn: $model.showTranslation).toggleStyle(.switch).controlSize(.small) }
+            }
+            group("灵动岛") {
+                row("位置") {
+                    Picker("", selection: $model.macIsland) { ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) } }
+                        .pickerStyle(.segmented).fixedSize()
+                }
+                Divider()
+                row("刘海歌词块", note: "仅刘海屏（或模拟刘海）") {
+                    Picker("", selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
+                        ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
+                    }
+                    .fixedSize()
+                }
+                Divider()
+                row("模拟刘海") {
+                    Toggle("", isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() }))
+                        .toggleStyle(.switch).controlSize(.small)
+                }
+                if NSScreen.screens.count > 1 {
+                    Divider()
+                    row("显示器") {
+                        Picker("", selection: Binding(get: { screen }, set: { screen = $0; MacIsland.shared.screenChanged() })) {
+                            Text("自动").tag(0)
+                            ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(MacIsland.displayID($0)) }
+                        }
+                        .fixedSize()
+                    }
+                }
+            }
+            group("播放") {
+                row("音质") {
+                    Picker("", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
+                        .fixedSize()
+                }
+            }
         }
-        .formStyle(.grouped)
-        .scrollDisabled(true)
-        .frame(maxWidth: 520, minHeight: 260)
+        .labelsHidden()
+        .frame(maxWidth: 560, alignment: .leading)
+        .animation(.easeInOut(duration: 0.2), value: model.background)
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder _ rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).foregroundStyle(.secondary).padding(.leading, 4)
+            VStack(spacing: 0) { rows() }
+                .padding(.horizontal, 14)
+                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
+        }
+    }
+
+    private func row<C: View>(_ name: String, note: String? = nil, @ViewBuilder _ control: () -> C) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 12)
+            control()
+        }
+        .padding(.vertical, 9)
+        .frame(minHeight: 40)
     }
 }

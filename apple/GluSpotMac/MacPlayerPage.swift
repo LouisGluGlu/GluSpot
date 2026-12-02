@@ -24,6 +24,13 @@ struct MacPlayerPage: View {
 
     private static let narrowBelow: CGFloat = 760
 
+    /// The controls' glass. Over a 纯色 page plain glass takes the page's colour; a neutral tint keeps it as
+    /// grey as over 灵动.
+    private var glass: Glass {
+        guard model.background.solidFamily else { return .regular }
+        return .regular.tint(scheme == .dark ? Color.black.opacity(0.3) : Color.white.opacity(0.45))
+    }
+
     var body: some View {
         GeometryReader { g in
             let narrow = g.size.width < Self.narrowBelow
@@ -53,7 +60,7 @@ struct MacPlayerPage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(shell.wall ? "wall" : layout.rawValue)
                     .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
-                    if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout) }
+                    if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout, width: g.size.width) }
                 }
             }
             .overlay { if !chromeShown, player.playing { MacGlowProgress().transition(.opacity) } }
@@ -206,7 +213,7 @@ struct MacPlayerPage: View {
             Button { withAnimation(.appleSheet) { shell.playerUp = false } } label: {
                 Image(systemName: "chevron.up").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 34).contentShape(.rect)
             }
-            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).help("收起播放页（Esc）")
+            .buttonStyle(.plain).glassEffect(glass.interactive(), in: .capsule).help("收起播放页（Esc）")
             if player.roaming { MacRoamPicker() }
             Spacer()
             HStack(spacing: 0) {
@@ -216,7 +223,7 @@ struct MacPlayerPage: View {
                 MacRoutePicker().frame(width: 40, height: 34).help("投放与输出")
                 MacMoreMenu(sheet: $sheet)
             }
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffect(glass.interactive(), in: .capsule)
             MacIslandButton()
         }
         // Icons take the page's ink by the theme rule rather than the glass's vibrant grey.
@@ -229,7 +236,8 @@ struct MacPlayerPage: View {
     }
 
     /// The phone's control card: the seek bar (sea marker, times, quality) over previous / play / next.
-    private func bottomBar(narrow: Bool, layout: PlayerLayout) -> some View {
+    private func bottomBar(narrow: Bool, layout: PlayerLayout, width: CGFloat = 0) -> some View {
+        let right = !narrow && !shell.wall && layout != .cover && width > 0
         var plan = player.plan
         if model.background != .sea { plan.changeEndMs = nil }
         return VStack(spacing: 2) {
@@ -238,9 +246,12 @@ struct MacPlayerPage: View {
                 .frame(height: narrow ? 48 : 56)
         }
         .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 10)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
+        .glassEffect(glass, in: .rect(cornerRadius: 26, style: .continuous))
         .frame(maxWidth: 560)
         .padding(.horizontal, 20).padding(.bottom, 18)
+        // Beside the cover (歌词 / 播放列表) the card sits under the right-hand column, not mid-page.
+        .frame(maxWidth: .infinity)
+        .padding(.leading, right ? width * 0.42 : 0)
         .opacity(chromeShown ? 1 : 0)
         .allowsHitTesting(chromeShown)
     }

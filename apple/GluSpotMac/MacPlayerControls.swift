@@ -459,7 +459,7 @@ struct MacTranslateButton: View {
         Button {
             Haptics.toggle()
             withAnimation(.spring(duration: 0.5, bounce: 0)) { turn = (turn ?? (on ? 1 : 0)) + 1 }
-            model.showTranslation.toggle()
+            withAnimation(MacLyricsView.toggle) { model.showTranslation.toggle() }
         } label: {
             // The page's ink (white over a dark mix, black over a light one), not the glass's grey:
             // full and on a soft plate when on, dimmed when off.

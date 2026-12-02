@@ -770,7 +770,10 @@ struct MacIslandView: View {
     /// the system surface without a cover.
     private var field: SeaField? {
         guard !blackTop, let tint = player.tint else { return nil }
-        return Tint.render(tint, dark: scheme == .dark, mix: model.mix)
+        guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
+        // 随副歌变色: the island turns with the page, from the first colour to the chorus colour.
+        let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
+        return SeaField(color: pair.before.color.mixed(pair.after.color, k), ink: k < 0.5 ? pair.before.ink : pair.after.ink)
     }
     private var album: Rgb? { field?.color }
     private var face: Color {
@@ -847,14 +850,15 @@ struct MacIslandView: View {
         let s = shape(open: open, height: r.height)
         let bare = state.place == .bar && !open
         // A wide rim of clear glass: the face only holds the middle.
-        let fade: CGFloat = open ? 26 : 12
+        // Open, the rim is narrower: more of the card is the theme colour (and its black top).
+        let fade: CGFloat = open ? 15 : 12
         let atTop = state.place == .top
         // 纯色 on top: black along the screen edge (and the notch) running down into the theme colour.
         let notchEnd = state.notch == .zero ? 0 : state.notch.height / max(1, r.height)
-        let black = max(notchEnd, open ? 0.14 : 0.32)
+        let black = max(notchEnd, open ? 0.2 : 0.32)
         let fill: AnyShapeStyle = flaredTop
             ? AnyShapeStyle(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: black),
-                                                   .init(color: face, location: min(1, black + (open ? 0.34 : 0.5))), .init(color: face, location: 1)],
+                                                   .init(color: face, location: min(1, black + (open ? 0.26 : 0.5))), .init(color: face, location: 1)],
                                            startPoint: .top, endPoint: .bottom))
             : AnyShapeStyle(face)
         return ZStack {
