@@ -520,7 +520,9 @@ struct MacIslandView: View {
     /// In the menu bar: cover and the line, no background, ink following the system appearance.
     private func barStrip(_ r: CGRect) -> some View {
         let side = r.height - 8
-        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        // The menu bar's text colour follows the wallpaper, not the app: read it off our status-bar window.
+        let bar = NSApp.windows.first { String(describing: type(of: $0)).contains("StatusBar") }?.effectiveAppearance ?? NSApp.effectiveAppearance
+        let dark = bar.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return HStack(spacing: 8) {
             cover(side, radius: 4)
             MacIslandLyric(width: max(0, r.width - side - 20), size: 13, centered: false, ink: dark ? .white : .black)
