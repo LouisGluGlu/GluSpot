@@ -56,7 +56,8 @@ final class MacReadingLayerView: NSView {
         stop()
         guard window != nil else { return }
         let l = displayLink(target: Ticker(self), selector: #selector(Ticker.tick))
-        l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        // 60 is smooth for a fill and halves the window's recompositing on a 120/144 Hz screen.
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         l.add(to: .main, forMode: .common)
         link = l
         if pieces.isEmpty { build() } else { tick() }

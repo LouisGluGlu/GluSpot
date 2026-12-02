@@ -34,6 +34,7 @@ struct MacLyricsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: Alignment(horizontal: align, vertical: .center))
                     .padding(.horizontal, 8)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: model.showTranslation)
                 }
                 .scrollIndicators(.never)
                 .onScrollPhaseChange { _, phase in
@@ -56,6 +57,10 @@ struct MacLyricsView: View {
                         try? await Task.sleep(for: .milliseconds(50))
                     }
                 }
+                .onChange(of: model.showTranslation) {
+                    // Rows above grow or shrink: the sung line stays where it is read.
+                    if !browsing { withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { proxy.scrollTo(max(0, shown), anchor: UnitPoint(x: 0.5, y: 0.38)) } }
+                }
                 .onChange(of: browsing) { _, now in
                     if !now { withAnimation(.appleSmooth) { proxy.scrollTo(max(0, shown), anchor: UnitPoint(x: 0.5, y: 0.38)) } }
                 }
@@ -72,6 +77,22 @@ struct MacLyricsView: View {
     }
 
     private func settle() { back?.cancel(); browsing = false }
+}
+
+/// A blur drawn once into a bitmap (with room for its spread) instead of a live filter the window
+/// recomposites every frame: on a 5K 144 Hz screen a dozen live blurs under the reading line cost frames.
+/// The phone bakes its blurs the same way (`ReadingLayer.blurred`).
+private struct BakedBlur: ViewModifier {
+    let radius: Double
+
+    func body(content: Content) -> some View {
+        if radius > 0 {
+            let room = radius * 3
+            content.padding(room).blur(radius: radius).drawingGroup().padding(-room)
+        } else {
+            content
+        }
+    }
 }
 
 /// One row, as the phone's `LineRow`: the sung line read word by word (rise, fill and glow from the
@@ -107,17 +128,20 @@ private struct LyricLineView: View {
                                     position: { player.livePositionMs })
                 } else {
                     Text(line.text).font(.system(size: size, weight: style.font)).foregroundStyle(Color(nsColor: ink))
+                        .modifier(BakedBlur(radius: blur))
                 }
             }
             .opacity(look)
-            .blur(radius: blur)
             if !line.aside.isEmpty { aside(ink, size, style, look, blur) }
             if translation, !line.translation.isEmpty {
                 Text(line.translation).font(.system(size: size * 0.5 * style.translationScale, weight: .semibold))
                     .foregroundStyle(Color(nsColor: ink).opacity(0.45))
+                    .modifier(BakedBlur(radius: blur))
                     .padding(.top, size * 0.25)
                     .opacity(look)
-                    .blur(radius: blur)
+                    // 翻译 on/off: the line under it unfolds and folds away instead of jumping.
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -size * 0.3)).combined(with: .scale(scale: 0.96, anchor: .topLeading)),
+                                            removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading))))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -127,6 +151,7 @@ private struct LyricLineView: View {
         .scaleEffect(current ? 1 : Reading.otherScale, anchor: .leading)
         .animation(.compose(0.85, 220), value: current)
         .animation(.compose(1, 200), value: browsing)
+        .animation(.spring(response: 0.42, dampingFraction: 0.86), value: translation)
         .contentShape(.rect)
         .onHover { hover = $0 }
     }
