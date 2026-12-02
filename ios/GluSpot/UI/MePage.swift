@@ -46,6 +46,9 @@ struct MePage: View {
             }
             .listRowBackground(row)
             Section("外观") {
+                NavigationLink { AppIconPage() } label: {
+                    HStack { Text("应用图标"); Spacer(); IconTile(choice: AppIcons.all.first { $0.key == AppIcons.current } ?? AppIcons.all[0], size: 30) }
+                }
                 Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
                     if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
                 }).animation()) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.segmented)
