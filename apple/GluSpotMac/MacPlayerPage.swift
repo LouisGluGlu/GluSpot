@@ -231,7 +231,7 @@ struct MacPlayerPage: View {
         var plan = player.plan
         if model.background != .sea { plan.changeEndMs = nil }
         return VStack(spacing: 2) {
-            MacSeekBar(marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
+            MacSeekBar(marker: plan.changeEndMs, markerColor: plan.pair(dark: scheme == .dark, mix: model.mix).after.color)
             MacTransportButtons(size: narrow ? 22 : 26)
                 .frame(height: narrow ? 48 : 56)
         }

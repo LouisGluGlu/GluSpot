@@ -731,12 +731,13 @@ struct MacIslandView: View {
     private var blackTop: Bool { state.place == .top && !model.background.solidFamily }
     /// 纯色 theme on top: the outline curves out into the screen edge, black at the top, then the theme colour.
     private var flaredTop: Bool { state.place == .top && model.background.solidFamily }
-    /// Old "solid album" face: the cover's most occupied colour, chroma-restrained; the system surface
-    /// without a cover.
-    private var album: Rgb? {
-        guard !blackTop, let top = player.pool.max(by: { $0.share < $1.share }) else { return nil }
-        return SolidAlbum.field(top.color)
+    /// The theme colour, mixed by the same rule as the library and the player page (颜色一 with 随副歌变色);
+    /// the system surface without a cover.
+    private var field: SeaField? {
+        guard !blackTop, let tint = player.tint else { return nil }
+        return Tint.render(tint, dark: scheme == .dark, mix: model.mix)
     }
+    private var album: Rgb? { field?.color }
     private var face: Color {
         if blackTop { return .black }
         if let a = album { return Color(red: a.r, green: a.g, blue: a.b) }
@@ -745,7 +746,7 @@ struct MacIslandView: View {
     private var dark: Bool {
         // Top islands start black at the screen edge: their words are always white.
         if blackTop || flaredTop { return true }
-        if let a = album { return SeaColors.contrast(Rgb(r: 1, g: 1, b: 1), a) > SeaColors.contrast(Rgb(r: 0, g: 0, b: 0), a) }
+        if let f = field { return f.ink == .white }
         return scheme == .dark
     }
     /// The outward curve where a 纯色 top island meets the screen edge.
@@ -1300,45 +1301,3 @@ struct MacMenuBarMenu: View {
     }
 }
 
-/// Old `restrained_field_color`: keep the cover tone's hue and lightness, cap OKLab chroma with a soft shoulder
-/// (reds lower), since a whole field reads far louder than the same pigment on a cover.
-enum SolidAlbum {
-    static func field(_ c: Rgb) -> Rgb {
-        var (l, a, b) = oklab(c)
-        let chroma = hypot(a, b)
-        guard chroma > 1e-6, c.saturation >= 0.08 else { return c }
-        let hue = atan2(b, a) * 180 / .pi
-        let redness = pow(max(0, cos((hue - 25) * .pi / 180)), 4)
-        let limit = 0.19 - (0.19 - 0.14) * redness, knee = limit * 0.7
-        guard chroma > knee else { return c }
-        let shoulder = limit - knee
-        let fraction = (knee + shoulder * (1 - exp(-(chroma - knee) / shoulder))) / chroma
-        l *= 1 - 0.25 * (1 - fraction)
-        a *= fraction; b *= fraction
-        return rgb(l, a, b)
-    }
-
-    private static func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-    private static func gam(_ v: Double) -> Double {
-        let x = min(1, max(0, v)); return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055
-    }
-
-    private static func oklab(_ c: Rgb) -> (Double, Double, Double) {
-        let r = lin(c.r), g = lin(c.g), b = lin(c.b)
-        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
-        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
-        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
-        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
-    }
-
-    private static func rgb(_ L: Double, _ a: Double, _ b: Double) -> Rgb {
-        let l = pow(L + 0.3963377774 * a + 0.2158037573 * b, 3)
-        let m = pow(L - 0.1055613458 * a - 0.0638541728 * b, 3)
-        let s = pow(L - 0.0894841775 * a - 1.2914855480 * b, 3)
-        return Rgb(r: gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-                   g: gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-                   b: gam(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
-    }
-}

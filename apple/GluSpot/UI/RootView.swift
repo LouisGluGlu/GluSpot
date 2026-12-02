@@ -30,10 +30,10 @@ struct RootView: View {
         guard player.current != nil, let tint = player.tint else { return plain }
         switch model.background {
         case .dynamic: return plain
-        case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.solidMix)
+        case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.mix)
         case .sea:
-            let p = player.plan.dark
-            return Tint.solidSurface(turned ? p.after.color : p.before.color, dark: dark, mix: model.solidMix)
+            let p = player.plan.pair(dark: dark, mix: model.mix)
+            return turned ? p.after.color : p.before.color
         }
     }
 
@@ -384,7 +384,7 @@ struct MiniPlayer: View {
     }
 
     private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
-    private var water: Rgb { model.background == .sea ? player.plan.dark.before.vignette().centre : player.tint ?? base }
+    private var water: Rgb { model.background == .sea ? player.plan.first ?? base : player.tint ?? base }
 
     private func track(_ song: Song, live: Bool) -> some View {
         HStack(spacing: 12) {

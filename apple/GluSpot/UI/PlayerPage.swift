@@ -94,7 +94,8 @@ struct PlayerPage: View {
         let black = Rgb(r: 0.067, g: 0.067, b: 0.067)
         guard model.background == .sea else { return dark ? .white : black }
         func c(_ i: Ink) -> Rgb { i == .white ? .white : black }
-        return c(plan.dark.before.ink).mixed(c(plan.dark.after.ink), turn)
+        let p = plan.pair(dark: dark, mix: model.mix)
+        return c(p.before.ink).mixed(c(p.after.ink), turn)
     }
 
     // MARK: idle
@@ -383,7 +384,7 @@ struct PlayerPage: View {
                             control(player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill", player.playing ? "暂停" : "播放", 26) { player.toggle() }.frame(width: 46)
                             control("forward.fill", "下一首", 22, feel: Haptics.tick) { player.next() }.frame(width: 46)
                         }
-                        SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
+                        SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.pair(dark: dark, mix: model.mix).after.color)
                     }
                     .frame(height: 62)
                     .padding(.leading, 14).padding(.trailing, 18).padding(.top, 4).padding(.bottom, 8)
@@ -434,7 +435,7 @@ struct PlayerPage: View {
 
     private func controls(_ ink: Color) -> some View {
         VStack(spacing: 0) {
-            SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
+            SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.pair(dark: dark, mix: model.mix).after.color)
             HStack(spacing: 0) {
                 control("backward.fill", "上一首", feel: Haptics.tick) { player.previous() }
                 control(player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill", player.playing ? "暂停" : "播放", 40) { player.toggle() }

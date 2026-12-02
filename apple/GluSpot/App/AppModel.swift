@@ -95,9 +95,16 @@ final class AppModel {
     }
     /// Stored with the desktop's names: sea_level, solid_album, dynamic.
     var background = Background.stored() { didSet { UserDefaults.standard.set(background.rawValue, forKey: "backgroundStyle") } }
-    var solidMix = UserDefaults.standard.object(forKey: "solidMix") as? Double ?? 0.68 {
+    /// 纯色: how much of the theme's black (dark) or white (light) goes into the cover colour.
+    var solidMix = UserDefaults.standard.object(forKey: "solidMix") as? Double ?? 0.4 {
         didSet { UserDefaults.standard.set(solidMix, forKey: "solidMix") }
     }
+    /// 随副歌变色 has its own share, at most 40 %, so both colours stay colours.
+    var seaMix = UserDefaults.standard.object(forKey: "seaMix") as? Double ?? 0.4 {
+        didSet { UserDefaults.standard.set(seaMix, forKey: "seaMix") }
+    }
+    /// The share the current background uses.
+    var mix: Double { background == .sea ? min(Tint.seaMixMost, seaMix) : solidMix }
     var lyricStyle = LyricStyle.stored() { didSet { lyricStyle.store() } }
     /// 显示歌词: the play bar's second row is the line being sung.
     var barLyrics = UserDefaults.standard.bool(forKey: "barLyrics") { didSet { UserDefaults.standard.set(barLyrics, forKey: "barLyrics") } }

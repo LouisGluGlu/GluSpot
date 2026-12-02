@@ -390,11 +390,10 @@ final class Player {
             guard !Task.isCancelled else { return }
             self.pool = pool
             self.tint = tint
-            let dark = SeaColors.pick(pool), light = SeaColors.pickLight(pool)
+            let second = tint.map { SeaColors.second($0, pool) }
             self.artwork = image
             // Without a cover the page stays the plain theme surface.
-            if !pool.isEmpty { self.plan = SeaPlan(dark: .init(before: dark.before, after: dark.after),
-                                light: .init(before: light.before, after: light.after), changeEndMs: nil) }
+            if !pool.isEmpty, let tint { self.plan = SeaPlan(first: tint, second: second, changeEndMs: nil) }
             self.publish()
             let found = await words, c = await chorus
             guard !Task.isCancelled else { return }

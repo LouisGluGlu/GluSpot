@@ -566,6 +566,12 @@ struct MacSettings: View {
             }
             if model.background.solidFamily {
                 Toggle("随副歌变色", isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }))
+                // 纯色 and 随副歌变色 keep their own share of the theme's black or white; 随副歌变色 at most 40 %.
+                if model.background == .sea {
+                    LabeledContent("背景混色（黑/白 \(Int(model.seaMix * 100))%）") { Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost) }
+                } else {
+                    LabeledContent("背景混色（黑/白 \(Int(model.solidMix * 100))%）") { Slider(value: $model.solidMix, in: 0.1...0.9) }
+                }
             }
             Toggle("显示翻译", isOn: $model.showTranslation)
             Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }

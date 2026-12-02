@@ -41,61 +41,37 @@ struct SeaField: Equatable, Sendable {
     var ink: Ink
     struct Vignette { var centre: Rgb, edge: Rgb, x: Double, y: Double }
 
+    /// The field shows its own colour in the middle (the same as 纯色), shading a little toward the edges.
     func vignette() -> Vignette {
-        let hue = max(0, color.hue), sat = color.saturation, v = color.value
-        let neutral = color.hue < 0 || sat < 0.12
-        if ink == .white {
-            if neutral || sat < 0.5 {
-                return Vignette(centre: .hsv(hue, neutral ? 0 : sat * 0.62, min(0.62, 0.22 + v * 0.75)),
-                                edge: .hsv(hue, neutral ? 0 : min(1, sat * 0.9), min(0.13, v * 0.35)), x: 0.36, y: 0.46)
-            }
-            return Vignette(centre: .hsv(hue, sat * 0.62, 0.60), edge: .hsv(hue + 20, min(1, sat * 0.9), 0.13), x: 0.36, y: 0.46)
-        }
-        return Vignette(centre: .hsv(hue, neutral ? 0 : min(1, sat * 0.95), neutral ? 0.93 : 0.78),
-                        edge: .hsv(hue, neutral ? 0 : min(1, sat * 1.05), neutral ? 0.62 : 0.42), x: 0.5, y: 0.5)
+        Vignette(centre: color, edge: color.mixed(.black, ink == .white ? 0.24 : 0.10), x: 0.5, y: 0.46)
     }
 }
 
-/// The two field colours of a song (Android SeaColors.kt): the cover's most vivid colour lands after the change.
+/// The colours of a song: 颜色一 is the 纯色 colour (`Tint.album`), 颜色二 the one 随副歌变色 turns to at the
+/// chorus. Both are mixed by `Tint.render`.
 enum SeaColors {
     static let charcoal = Rgb(r: 22.0 / 255, g: 22.0 / 255, b: 24.0 / 255)
     static let paper = Rgb(r: 242.0 / 255, g: 242.0 / 255, b: 240.0 / 255)
     struct Swatch: Hashable, Sendable { var color: Rgb; var share: Double }
 
-    static func pick(_ pool: [Swatch]) -> (before: SeaField, after: SeaField) {
+    /// 颜色二 for 随副歌变色: next to 颜色一 (the 纯色 colour, `Tint.album`), the cover's next most vivid or
+    /// characteristic colour that is clearly another colour, else a partner (neighbour or contrast) of 颜色一.
+    static func second(_ first: Rgb, _ pool: [Swatch]) -> Rgb {
         let coloured = pool.filter { $0.color.hue >= 0 && $0.color.saturation >= 0.15 && $0.share >= 0.003 }
-        guard var top = coloured.first else {
-            return (SeaField(color: charcoal, ink: .white), SeaField(color: paper, ink: .black))
-        }
-        for s in coloured where (vivid(s.color), s.share) > (vivid(top.color), top.share) { top = s }
-        let feature = enrich(top.color)
         var candidates: [(color: Rgb, real: Bool)] = []
-        for s in coloured where s.share >= 0.05 && s.color != top.color && s.color.value >= 0.30 && vivid(s.color) >= 0.22 {
-            candidates.append((color: enrich(s.color), real: true))
+        for s in coloured where s.share >= 0.03 && s.color.value >= 0.30 && vivid(s.color) >= 0.22 {
+            candidates.append((color: s.color, real: true))
         }
-        for c in partners(feature) { candidates.append((color: c, real: false)) }
-        let after = tasteful(feature, nil)
-        let other: Ink = after.ink == .black ? .white : .black
-        var best = Rgb.hsv(feature.hue + 150, 0.80, 0.62), bestScore = 0.0
+        for c in partners(first) { candidates.append((color: c, real: false)) }
+        var best = Rgb.hsv(max(0, first.hue) + 150, 0.80, 0.62), bestScore = 0.0
         for c in candidates {
-            var s = score(feature, c.color, c.real)
-            if s > 0, naturalInk(c.color) == other { s += 0.30 }
+            let s = score(first, c.color, c.real)
             if s > bestScore { best = c.color; bestScore = s }
         }
-        return (tasteful(best, other), after)
-    }
-
-    /// The same two colours lightened until black words read (light theme).
-    static func pickLight(_ pool: [Swatch]) -> (before: SeaField, after: SeaField) {
-        let p = pick(pool)
-        return (tasteful(p.before.color, .black), tasteful(p.after.color, .black))
+        return best
     }
 
     static func vivid(_ c: Rgb) -> Double { pow(c.saturation, 1.2) * (0.35 + 0.65 * c.value) }
-
-    static func enrich(_ c: Rgb) -> Rgb {
-        c.hue < 0 ? c : .hsv(c.hue, max(0.70, min(1, c.saturation * 1.12)), max(0.50, min(0.92, c.value)))
-    }
 
     private static func harmony(_ a: Rgb, _ b: Rgb) -> Double {
         var gap = a.hue < 0 || b.hue < 0 ? 0 : abs(a.hue - b.hue)
@@ -122,26 +98,6 @@ enum SeaColors {
         let muddy = p.hue >= 50 && p.hue <= 95 && p.value < 0.6
         let base = 0.50 * harmony(f, p) + 0.28 * vivid(p) + 0.22 * min(1, d / 0.35)
         return base + (real ? 0.12 : 0) - (muddy ? 0.4 : 0)
-    }
-
-    static func naturalInk(_ c: Rgb) -> Ink {
-        let warm = c.hue >= 0 && (c.hue >= 330 || c.hue <= 65) && c.saturation > 0.25
-        if warm { return .black }
-        return c.lightness < 0.62 ? .white : .black
-    }
-
-    /// The colour adjusted until its ink reads (4.5:1 white, 5.6:1 black).
-    static func tasteful(_ color: Rgb, _ want: Ink?) -> SeaField {
-        let ink = want ?? naturalInk(color)
-        let target = ink == .black ? Rgb.black : Rgb.white
-        var c = color
-        for _ in 0..<40 {
-            if contrast(c, target) >= (ink == .black ? 5.6 : 4.5) { break }
-            var s = c.saturation, v = c.value
-            if ink == .white { v -= 0.02 } else if v < 0.999 { v += 0.02 } else { s -= 0.03 }
-            c = .hsv(max(0, c.hue), min(1, max(0, s)), min(1, max(0, v)))
-        }
-        return SeaField(color: c, ink: ink)
     }
 
     private static func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }

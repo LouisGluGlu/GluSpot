@@ -56,10 +56,16 @@ struct MePage: View {
                     Toggle(isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid })) {
                         note("随副歌变色", "副歌到来时背景转为第二种颜色，播放页显示海平面效果；关闭后是固定的封面色")
                     }
+                    // 纯色 and 随副歌变色 keep their own share; 随副歌变色 at most 40 %.
                     VStack(alignment: .leading, spacing: 4) {
-                        LabeledContent("背景混色", value: String(format: "主题色 %.0f%%", model.solidMix * 100))
-                        Slider(value: $model.solidMix, in: 0.2...0.9)
-                        Text("越高越接近主题的黑/白，越低越接近封面颜色。音乐库和播放页一起变。").font(.caption).foregroundStyle(.secondary)
+                        if model.background == .sea {
+                            LabeledContent("背景混色", value: String(format: "黑/白 %.0f%%", model.seaMix * 100))
+                            Slider(value: $model.seaMix, in: 0.1...Tint.seaMixMost)
+                        } else {
+                            LabeledContent("背景混色", value: String(format: "黑/白 %.0f%%", model.solidMix * 100))
+                            Slider(value: $model.solidMix, in: 0.1...0.9)
+                        }
+                        Text("封面颜色里混入主题的黑（深色）或白（浅色），混黑用白字、混白用黑字。随副歌变色单独调节，最多 40%。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 accent

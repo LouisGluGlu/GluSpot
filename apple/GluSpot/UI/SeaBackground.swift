@@ -14,12 +14,12 @@ struct PlayerBackdrop: View {
     var body: some View {
         switch model.background {
         case .sea:
-            let pair = player.plan.dark
+            // Starts on exactly the 纯色 colour (颜色一), mixed by the same rule.
+            let pair = player.plan.pair(dark: dark, mix: model.mix)
             SeaBackground(pair: pair, plan: player.plan, position: { player.livePositionMs }, moving: player.playing)
                 .animation(.timingCurve(0.6, 0, 0.3, 1, duration: 1.5), value: pair)
-                .overlay { if dark { Color.black.opacity(0.18) } }
         case .solid:
-            Color(Tint.solidSurface(player.tint ?? (dark ? Ambient.darkBase : Ambient.lightBase), dark: dark, mix: model.solidMix))
+            Color(player.tint.map { Tint.solidSurface($0, dark: dark, mix: model.mix) } ?? (dark ? Ambient.darkBase : Ambient.lightBase))
                 .animation(.easeInOut(duration: 1.5), value: player.tint)
         case .dynamic:
             BlobBackground(pool: player.pool, dark: dark, moving: player.playing)

@@ -62,7 +62,24 @@ enum Ambient {
 
 /// Theme colours taken from the cover (Android Theme.kt).
 enum Tint {
-    static func solidSurface(_ album: Rgb, dark: Bool, mix: Double = 0.68) -> Rgb { album.mixed(dark ? .black : .white, min(1, max(0, mix))) }
+    /// 随副歌变色's most black or white, so both colours stay colours.
+    static let seaMixMost = 0.4
+
+    /// One rule for 纯色 and 随副歌变色: the colour with the theme's black (dark) or white (light) mixed in,
+    /// white words on black-mixed and black words on white-mixed. If those words would not read (4.5:1), a
+    /// little more is mixed in until they do.
+    static func render(_ c: Rgb, dark: Bool, mix: Double) -> SeaField {
+        let toward = dark ? Rgb.black : .white, ink = dark ? Ink.white : .black
+        let words = dark ? Rgb.white : .black
+        var m = min(1, max(0, mix)), out = c.mixed(toward, m)
+        while SeaColors.contrast(out, words) < 4.5, m < 0.95 {
+            m += 0.03
+            out = c.mixed(toward, m)
+        }
+        return SeaField(color: out, ink: ink)
+    }
+
+    static func solidSurface(_ album: Rgb, dark: Bool, mix: Double) -> Rgb { render(album, dark: dark, mix: mix).color }
 
     static func hsl(_ c: Rgb) -> (h: Double, s: Double, l: Double) {
         let d = c.value - min(c.r, c.g, c.b), l = c.lightness

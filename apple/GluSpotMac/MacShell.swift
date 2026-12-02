@@ -24,7 +24,8 @@ struct MacRootView: View {
         guard player.current != nil, let tint = player.tint else { return plain }
         switch model.background {
         case .dynamic: return plain
-        case .solid, .sea: return Tint.solidSurface(tint, dark: dark, mix: model.solidMix)
+        case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.mix)
+        case .sea: return player.plan.pair(dark: dark, mix: model.mix).before.color
         }
     }
 

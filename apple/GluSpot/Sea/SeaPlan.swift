@@ -1,19 +1,24 @@
 import Foundation
 
-/// One song's sea for both themes, and when the second colour has landed (ms), if known.
+/// One song's sea: 颜色一 (the 纯色 colour) until the chorus, 颜色二 after it, and when the second colour has
+/// landed (ms), if known.
 struct SeaPlan: Equatable, Sendable {
     struct Pair: Equatable, Sendable { var before: SeaField, after: SeaField }
-    var dark: Pair
-    var light: Pair
+    var first: Rgb?
+    var second: Rgb?
     var changeEndMs: Int?
 
-    static let plain: SeaPlan = {
-        let d = SeaField(color: Rgb(r: 16.0 / 255, g: 17.0 / 255, b: 20.0 / 255), ink: .white)
-        let l = SeaField(color: Rgb(r: 247.0 / 255, g: 247.0 / 255, b: 245.0 / 255), ink: .black)
-        return SeaPlan(dark: Pair(before: d, after: d), light: Pair(before: l, after: l), changeEndMs: nil)
-    }()
+    static let plain = SeaPlan(first: nil, second: nil, changeEndMs: nil)
 
-    func pair(dark isDark: Bool) -> Pair { isDark ? dark : light }
+    /// Both colours mixed for the theme (the same rule as 纯色); the plain surface without a cover.
+    func pair(dark: Bool, mix: Double) -> Pair {
+        guard let first else {
+            let f = dark ? SeaField(color: Rgb(r: 16.0 / 255, g: 17.0 / 255, b: 20.0 / 255), ink: .white)
+                         : SeaField(color: Rgb(r: 247.0 / 255, g: 247.0 / 255, b: 245.0 / 255), ink: .black)
+            return Pair(before: f, after: f)
+        }
+        return Pair(before: Tint.render(first, dark: dark, mix: mix), after: Tint.render(second ?? first, dark: dark, mix: mix))
+    }
 
     /// How much of the page the new colour covers, 0...1 (seaCovered: 1300 ms cover + 900 ms lead).
     func covered(_ pos: Int) -> Double {
