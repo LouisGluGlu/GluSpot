@@ -1,0 +1,113 @@
+import SwiftUI
+
+/// GluSpot for the Mac: the Android landscape app with desktop handling — a sidebar instead of tabs,
+/// a transport bar along the bottom, menus and keyboard shortcuts, hover and right-click.
+@main
+struct GluSpotMacApp: App {
+    @State private var model = AppModel()
+    @State private var shell = MacShellState()
+
+    var body: some Scene {
+        WindowGroup("GluSpot") {
+            MacRootView()
+                .environment(model)
+                .environment(model.player)
+                .environment(shell)
+                .preferredColorScheme(model.theme.scheme)
+                .frame(minWidth: 420, minHeight: 520)
+                .task { await model.restore() }
+        }
+        .defaultSize(width: 1180, height: 760)
+        .windowToolbarStyle(.unifiedCompact)
+        .commands { MacCommands(model: model, shell: shell) }
+
+        Settings {
+            MacSettings().environment(model).environment(model.player)
+        }
+    }
+}
+
+/// What the window shows besides the model: the sidebar choice, the player page and its layout.
+@MainActor @Observable
+final class MacShellState {
+    var section: MacSection? = .home
+    var playerUp = false
+    var layout = PlayerLayout.stored() { didSet { UserDefaults.standard.set(layout.rawValue, forKey: "mac.playerLayout") } }
+    var searchFocus = 0
+
+    func cycleLayout(hasLyrics: Bool) {
+        let all = PlayerLayout.allCases.filter { hasLyrics || $0 != .lyrics }
+        let i = all.firstIndex(of: layout) ?? -1
+        withAnimation(.appleSnappy) { layout = all[(i + 1) % all.count] }
+    }
+}
+
+enum MacSection: Hashable {
+    case home, charts, search, history, playlist(Playlist)
+}
+
+/// The player page's four layouts, in the order Tab steps through them.
+enum PlayerLayout: String, CaseIterable, Identifiable {
+    case lyrics, cover, queue, wall
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .lyrics: "专辑外歌词"
+        case .cover: "仅专辑封面"
+        case .queue: "播放列表"
+        case .wall: "专辑块"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .lyrics: "quote.bubble"
+        case .cover: "square"
+        case .queue: "list.bullet"
+        case .wall: "square.grid.3x3.square"
+        }
+    }
+    static func stored() -> PlayerLayout { PlayerLayout(rawValue: UserDefaults.standard.string(forKey: "mac.playerLayout") ?? "") ?? .lyrics }
+}
+
+/// The menu bar: playback and view commands with the usual Mac shortcuts.
+struct MacCommands: Commands {
+    let model: AppModel
+    let shell: MacShellState
+
+    var body: some Commands {
+        CommandMenu("播放") {
+            Button(model.player.playing ? "暂停" : "播放") { model.player.toggle() }
+                .keyboardShortcut(.space, modifiers: [])
+                .disabled(model.player.current == nil)
+            Button("下一首") { model.player.next() }
+                .keyboardShortcut(.rightArrow, modifiers: .command)
+            Button("上一首") { model.player.previous() }
+                .keyboardShortcut(.leftArrow, modifiers: .command)
+            Divider()
+            Button("快进 10 秒") { model.player.seek(model.player.livePositionMs + 10_000) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            Button("快退 10 秒") { model.player.seek(max(0, model.player.livePositionMs - 10_000)) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            Divider()
+            Picker("循环", selection: Binding(get: { model.player.repeatMode }, set: { model.player.repeatMode = $0 })) {
+                Text("列表循环").tag(RepeatMode.all)
+                Text("单曲循环").tag(RepeatMode.one)
+            }
+            if let s = model.player.current {
+                Button(model.liked.contains(s.id) ? "取消喜欢" : "喜欢") { Task { await model.toggleLike(s) } }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+            }
+        }
+        CommandGroup(after: .sidebar) {
+            Button(shell.playerUp ? "关闭播放页" : "打开播放页") { withAnimation(.appleSheet) { shell.playerUp.toggle() } }
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.player.current == nil)
+            Button("切换版式") { shell.cycleLayout(hasLyrics: !model.player.lyrics.lines.isEmpty) }
+                .keyboardShortcut(.tab, modifiers: [])
+                .disabled(!shell.playerUp)
+            Divider()
+            Button("搜索") { shell.playerUp = false; shell.section = .search; shell.searchFocus += 1 }
+                .keyboardShortcut("f", modifiers: .command)
+        }
+    }
+}
