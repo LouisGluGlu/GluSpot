@@ -11,6 +11,8 @@ struct MacReadingLayer: NSViewRepresentable {
     let size: CGFloat
     let weight: NSFont.Weight
     let center: Bool
+    /// An aside (bracketed vocal): each unit glows whole as it is read, instead of filling.
+    var bloom = false
     let position: () -> Int
 
     func makeNSView(context: Context) -> MacReadingLayerView { MacReadingLayerView() }
@@ -77,7 +79,7 @@ final class MacReadingLayerView: NSView {
     func set(_ new: MacReadingLayer) {
         let old = given
         given = new
-        if old?.units != new.units || old?.size != new.size || old?.weight != new.weight || old?.center != new.center {
+        if old?.units != new.units || old?.size != new.size || old?.weight != new.weight || old?.bloom != new.bloom || old?.center != new.center {
             build()
         } else if old?.ink != new.ink { tick() }
     }
@@ -93,8 +95,8 @@ final class MacReadingLayerView: NSView {
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         for (i, u) in g.units.enumerated() {
             let spoken = Reading.isCjk(u.text) ? u.text.count : 1
-            // A long note floats letter by letter.
-            let apart = Double(u.durationMs) / Double(max(1, spoken)) >= Reading.sparseMsPerUnit
+            // A long note floats letter by letter; asides glow whole.
+            let apart = !g.bloom && Double(u.durationMs) / Double(max(1, spoken)) >= Reading.sparseMsPerUnit
             let texts = apart ? u.text.map { String($0) } : [u.text]
             for (k, t) in texts.enumerated() {
                 let s = NSAttributedString(string: t, attributes: [.font: font, .foregroundColor: NSColor.white])
@@ -111,7 +113,7 @@ final class MacReadingLayerView: NSView {
                 mask.contents = image
                 mask.contentsScale = scale
                 p.fill.mask = mask
-                if apart, let soft = Self.blurred(image, g.size * 0.2 * scale) {
+                if apart || g.bloom, let soft = Self.blurred(image, g.size * 0.2 * scale) {
                     let m = CALayer()
                     m.frame = whole
                     m.contents = soft
@@ -199,14 +201,17 @@ final class MacReadingLayerView: NSView {
         for p in pieces {
             let u = g.units[p.unit]
             var lift = 0.0, grow = 1.0, read = u.progress(pos), glow = 0.0
-            if p.glyphs > 1 || p.glow.superlayer != nil {
+            if p.glyphs > 1 || (p.glow.superlayer != nil && !g.bloom) {
                 let f = Reading.glyph(Double(pos - u.startMs) / Double(max(1, u.durationMs)), p.glyph, p.glyphs)
                 lift = 0.12 * f.lift
                 grow = f.scale
                 read = f.read
                 glow = f.glow
             } else {
+                let level = g.bloom && read > 0 ? 0.5 + 0.5 * Reading.smooth(read) : 0
                 lift = 0.08 * Reading.lift(sentence, p.unit, n)
+                grow = 1 + Reading.sparseGrowth * level
+                glow = Reading.sparseGlow * level
             }
             // Flipped view: up is negative y.
             p.box.setAffineTransform(CGAffineTransform(translationX: 0, y: -lift * g.size).scaledBy(x: grow, y: grow))
@@ -220,5 +225,97 @@ final class MacReadingLayerView: NSView {
             else { p.fill.colors = [ink, dim] }
         }
         CATransaction.commit()
+    }
+}
+
+/// A read aside breaking into fine grains, left to right, that lift and settle into its blur — the phone's
+/// `AsideDissolve` with the glyphs sampled through AppKit.
+struct MacAsideDissolve: View {
+    let text: String
+    let phase: Double
+    let ink: Color
+    let size: CGFloat
+    let weight: NSFont.Weight
+    @State private var grains: Grains?
+
+    struct Grain { var x: CGFloat, y: CGFloat, cover: Double, fx: Double, a: Double, b: Double }
+    struct Grains { var list: [Grain], side: CGFloat, width: CGFloat }
+    private static let sweep = 0.45, flight = 0.55
+
+    var body: some View {
+        let label = Text(text).font(.system(size: size, weight: Self.font(weight))).lineLimit(1).fixedSize().foregroundStyle(ink)
+        label.opacity(0)
+            .background {
+                // The blur condenses column by column behind the grains.
+                label.opacity(Reading.unread).blur(radius: 3).mask {
+                    LinearGradient(stops: (0...12).map { i in
+                        let fx = Double(i) / 12
+                        let local = min(1, max(0, (phase - fx * Self.sweep) / Self.flight))
+                        return .init(color: .black.opacity(Reading.smooth((local - 0.25) / 0.6)), location: fx)
+                    }, startPoint: .leading, endPoint: .trailing).padding(-8)
+                }
+            }
+            .background(alignment: .leading) {
+                GeometryReader { g in
+                    let front = min(1, phase / Self.sweep)
+                    label.mask(alignment: .trailing) { Rectangle().frame(width: g.size.width * (1 - front)) }
+                    if let grains {
+                        Canvas { c, _ in
+                            let scale = max(0.6, size / 24)
+                            for p in grains.list where p.fx * Self.sweep < phase {
+                                let local = min(1, max(0, (phase - p.fx * Self.sweep) / Self.flight))
+                                let up = sin(Double.pi * local)
+                                let a = (1 - Reading.smooth((local - 0.35) / 0.65)) * p.cover
+                                if a <= 0.03 { continue }
+                                let s = grains.side * (1 - 0.25 * up)
+                                let x = p.x + 24 + ((p.a - 0.5) * 6 + 2) * scale * up, y = p.y + 24 - (2 + 6 * p.b) * scale * up
+                                c.fill(Path(CGRect(x: x, y: y, width: s, height: s)), with: .color(ink.opacity(a)))
+                            }
+                        }
+                        .padding(-24)
+                    }
+                }
+            }
+            .onAppear { if grains == nil { grains = Self.sample(text, size, weight) } }
+    }
+
+    static func font(_ w: NSFont.Weight) -> Font.Weight { w == .black ? .black : w == .bold ? .bold : w == .medium ? .medium : .regular }
+
+    /// Grains carry the glyphs' ink: the crisp text sampled into cells.
+    private static func sample(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight) -> Grains? {
+        let s = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: NSColor.white])
+        let w = max(1, Int(ceil(s.size().width))), h = max(1, Int(ceil(s.size().height)))
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = px.withUnsafeMutableBytes { b -> Bool in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB), let c = CGContext(data: b.baseAddress, width: w, height: h, bitsPerComponent: 8,
+                bytesPerRow: w * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            // Row 0 of the buffer is the top of the text, as on the phone.
+            c.translateBy(x: 0, y: CGFloat(h))
+            c.scaleBy(x: 1, y: -1)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
+            s.draw(at: .zero)
+            NSGraphicsContext.restoreGraphicsState()
+            return true
+        }
+        guard drawn else { return nil }
+        var random = SystemRandomNumberGenerator()
+        var step = max(1, Int(size / 16))
+        while true {
+            var out: [Grain] = []
+            for y in stride(from: 0, through: h - step, by: step) {
+                for x in stride(from: 0, through: w - step, by: step) {
+                    var sum = 0
+                    for dy in 0..<step { for dx in 0..<step { sum += Int(px[((y + dy) * w + x + dx) * 4 + 3]) } }
+                    let cover = Double(sum) / Double(255 * step * step)
+                    if cover > 0.08 {
+                        out.append(Grain(x: CGFloat(x), y: CGFloat(y), cover: cover, fx: (Double(x) + Double(step) / 2) / Double(w),
+                                         a: .random(in: 0...1, using: &random), b: .random(in: 0...1, using: &random)))
+                    }
+                }
+            }
+            if out.count <= 1500 { return Grains(list: out, side: CGFloat(step), width: CGFloat(w)) }
+            step += 1
+        }
     }
 }

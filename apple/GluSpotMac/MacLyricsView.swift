@@ -13,6 +13,8 @@ struct MacLyricsView: View {
     @State private var shown = -1
     @State private var browsing = false
     @State private var back: Task<Void, Never>?
+    /// Rows whose aside is being read, or breaking up, right now (it may outlast its line).
+    @State private var live: Set<Int> = []
 
     var body: some View {
         let lines = player.lyrics.lines
@@ -22,7 +24,8 @@ struct MacLyricsView: View {
                     VStack(alignment: align, spacing: 0) {
                         Color.clear.frame(height: g.size.height * 0.38)
                         ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                            LyricLineView(line: line, index: i, current: i == shown, distance: abs(i - shown),
+                            LyricLineView(line: line, next: i + 1 < lines.count ? lines[i + 1] : nil, asideLive: live.contains(i),
+                                          index: i, current: i == shown, distance: abs(i - shown),
                                           browsing: browsing, translation: model.showTranslation, width: g.size.width)
                                 .id(i)
                                 .onTapGesture { player.seek(line.startMs) ; settle() }
@@ -41,7 +44,11 @@ struct MacLyricsView: View {
                     shown = -1
                     // The line follows the clock; a quarter of a second is enough to look immediate.
                     while !Task.isCancelled {
-                        let i = player.lyrics.index(at: player.livePositionMs + Self.leadMs)
+                        let pos = player.livePositionMs, all = player.lyrics.lines
+                        var now = Set<Int>()
+                        for (k, l) in all.enumerated() where !l.aside.isEmpty && Reading.asideLive(l, k + 1 < all.count ? all[k + 1] : nil, pos) { now.insert(k) }
+                        if now != live { live = now }
+                        let i = player.lyrics.index(at: pos + Self.leadMs)
                         if i != shown {
                             shown = i
                             if !browsing { withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { proxy.scrollTo(max(0, i), anchor: UnitPoint(x: 0.5, y: 0.38)) } }
@@ -75,6 +82,9 @@ private struct LyricLineView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var scheme
     let line: LyricLine
+    let next: LyricLine?
+    /// The aside is being read, or breaking up, right now.
+    let asideLive: Bool
     let index: Int
     let current: Bool
     let distance: Int
@@ -101,6 +111,7 @@ private struct LyricLineView: View {
             }
             .opacity(look)
             .blur(radius: blur)
+            if !line.aside.isEmpty { aside(ink, size, style, look, blur) }
             if translation, !line.translation.isEmpty {
                 Text(line.translation).font(.system(size: size * 0.5 * style.translationScale, weight: .semibold))
                     .foregroundStyle(Color(nsColor: ink).opacity(0.45))
@@ -118,5 +129,35 @@ private struct LyricLineView: View {
         .animation(.compose(1, 200), value: browsing)
         .contentShape(.rect)
         .onHover { hover = $0 }
+    }
+
+    /// The bracketed vocal (the phone's `LineRow.aside`): every unit glows as it is read, at full ink even
+    /// when its line is past; then it breaks into grains and rests as a blur right where it was read.
+    @ViewBuilder private func aside(_ ink: NSColor, _ size: CGFloat, _ style: LyricStyle, _ look: Double, _ blur: Double) -> some View {
+        let w = Reading.asideWindow(line, next), small = size * 0.84, player = player
+        Group {
+            if asideLive {
+                TimelineView(.animation(minimumInterval: nil, paused: !player.playing)) { _ in
+                    let pos = player.livePositionMs
+                    if pos < w.end {
+                        MacReadingLayer(units: Reading.asideUnits(line, w), ink: ink, size: small, weight: style.uiFont, center: false, bloom: true,
+                                        position: { player.livePositionMs })
+                    } else {
+                        MacAsideDissolve(text: line.aside, phase: min(1, Double(pos - w.end) / Double(Reading.dissolveMs)), ink: Color(nsColor: ink),
+                                         size: small, weight: style.uiFont)
+                            .offset(y: -small * 0.08).scaleEffect(1 + Reading.sparseGrowth)
+                    }
+                }
+            } else {
+                let done = player.livePositionMs >= w.end
+                Text(line.aside).font(.system(size: small, weight: style.font))
+                    .foregroundStyle(Color(nsColor: ink).opacity(Reading.unread))
+                    .opacity(look)
+                    .blur(radius: done ? max(3, blur) : blur)
+                    .offset(y: done ? -small * 0.08 : 0)
+                    .scaleEffect(done ? 1 + Reading.sparseGrowth : 1)
+            }
+        }
+        .padding(.top, small * 0.18)
     }
 }
