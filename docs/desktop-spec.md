@@ -110,12 +110,11 @@ confirmed against existing Windows shortcuts.
 | Like | ⇧⌘L | Ctrl+Shift+L |
 | Player page | ⇧⌘P | Ctrl+Shift+P |
 | Next layout (three) | Tab | Tab |
-| Enter / leave 专辑块 | 待定 | 待定 |
 | Search | ⌘F | Ctrl+F |
 | Tabs | ⌘1–⌘4 | Ctrl+1–Ctrl+4 |
 | Back / close player | Esc | Esc |
 
-Media keys control playback on both.
+Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-02).
 
 ## 5. Island and status-bar state
 
