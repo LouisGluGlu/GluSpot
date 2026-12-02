@@ -87,6 +87,15 @@ final class MacIsland {
     private var grab = CGPoint.zero
     private var dragStart = CGPoint.zero
     private var widthKey = ""
+    /// Screen rects last drawn, so a change of place can spring from them.
+    private var drawn: (c: CGRect, o: CGRect, canvas: CGRect)?
+    private var morphUntil = Date.distantPast
+    private var morphCanvas = CGRect.null
+    /// A drag near the top edge shows the island where it will land (old drag back to Top).
+    private var previewTop = false
+
+    /// Old island motion: response 0.34, damping 0.76 for every size and place change.
+    static let spring = Animation.spring(response: 0.34, dampingFraction: 0.76)
 
     private var place: MacIslandMode { model?.macIsland ?? .off }
 
@@ -143,7 +152,7 @@ final class MacIsland {
         scan(force: true)
     }
 
-    func placeChanged() { state.expanded = false; layout() }
+    func placeChanged() { state.expanded = false; layout(morph: true) }
 
     private func tick() {
         scan(force: false)
@@ -264,51 +273,71 @@ final class MacIsland {
             // With a notch the content sits under it.
             let extra = state.bar.notch?.height ?? 0
             return CGRect(x: x, y: s.maxY - h - extra, width: w, height: h + extra)
-        case .bar: return CGRect(x: x, y: s.maxY - state.bar.menuHeight - 6 - h, width: w, height: h)
+        case .bar: return CGRect(x: x, y: s.maxY - state.bar.menuHeight - 3 - h, width: w, height: h)
         default:
             let y = min(c.maxY, s.maxY - state.bar.menuHeight - 4) - h
             return CGRect(x: x, y: max(s.minY + 4, y), width: w, height: h)
         }
     }
 
-    private func layout() {
+    private func layout(morph: Bool = false) {
         guard let model, let panel else { return }
         let place = self.place
         guard place != .off, model.player.current != nil, state.bar.screen.width > 0, !playerShown else {
             if panel.isVisible { panel.orderOut(nil) }
             state.expanded = false
+            drawn = nil
             return
         }
-        let shown: MacIslandMode = dragRect != nil ? .free : place
+        let shown: MacIslandMode = dragRect != nil ? (previewTop ? .top : .free) : place
         let c = dragRect ?? compactRect(place)
-        let o = openRect(c, place)
+        let o = openRect(c, shown)
         // The panel holds both, so the change between them animates inside it; its empty parts pass clicks.
-        let canvas = (state.dragging ? c : c.union(o)).insetBy(dx: -4, dy: -4)
+        // While dragged it covers the screen, so the island can spring after the pointer in one space.
+        var canvas = state.dragging ? state.bar.screen : c.union(o).insetBy(dx: -4, dy: -4)
+        let anim: Animation? = morph ? Self.spring : state.dragging ? .interactiveSpring(response: 0.16, dampingFraction: 0.86) : nil
+        let from = anim != nil && panel.isVisible ? drawn : nil
+        if morph, let from {
+            morphCanvas = from.canvas.union(canvas)
+            morphUntil = Date().addingTimeInterval(0.7)
+        }
+        if !state.dragging, Date() < morphUntil { canvas = morphCanvas.union(canvas) }
         func local(_ r: CGRect) -> CGRect { CGRect(x: r.minX - canvas.minX, y: canvas.maxY - r.maxY, width: r.width, height: r.height) }
         var t = Transaction()
         t.disablesAnimations = true
-        // Only real changes: a rewrite every tick would cut a running spring short.
-        let n = shown == .top ? state.bar.notch.map(local) ?? .zero : .zero
-        withTransaction(t) {
-            if state.place != shown { state.place = shown }
-            if state.compact != local(c) { state.compact = local(c) }
-            if state.open != local(o) { state.open = local(o) }
-            if state.notch != n { state.notch = n }
-            if state.size != canvas.size { state.size = canvas.size }
+        if let from, from.canvas != canvas {
+            // Same picture in the new panel first, then the spring.
+            withTransaction(t) {
+                state.size = canvas.size
+                state.compact = local(from.c)
+                state.open = local(from.o)
+                if state.notch != .zero, let n = state.bar.notch { state.notch = local(n) }
+            }
         }
         if panel.frame != canvas { panel.setFrame(canvas, display: true) }
+        // Only real changes: a rewrite every tick would cut a running spring short.
+        let n = shown == .top ? state.bar.notch.map(local) ?? .zero : .zero
+        let apply = {
+            if self.state.place != shown { self.state.place = shown }
+            if self.state.compact != local(c) { self.state.compact = local(c) }
+            if self.state.open != local(o) { self.state.open = local(o) }
+            if self.state.notch != n { self.state.notch = n }
+            if self.state.size != canvas.size { self.state.size = canvas.size }
+        }
+        if let anim, from != nil { withAnimation(anim, apply) } else { withTransaction(t, apply) }
+        drawn = (c, o, canvas)
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
     // MARK: pointer
 
     private func tap() {
-        withAnimation(.spring(duration: 0.5, bounce: 0.16)) { state.expanded.toggle() }
+        withAnimation(Self.spring) { state.expanded.toggle() }
     }
 
     private func fold() {
         guard state.expanded, let panel, !panel.frame.contains(NSEvent.mouseLocation) else { return }
-        withAnimation(.spring(duration: 0.4, bounce: 0.1)) { state.expanded = false }
+        withAnimation(Self.spring) { state.expanded = false }
     }
 
     /// The island grows into the player window.
@@ -365,11 +394,24 @@ final class MacIsland {
 
     /// Follow the pointer as a free island.
     private func free(at p: CGPoint) {
-        let c = compactRect(.free)
+        let c = compactRect(.free), b = state.bar
         let w = c.width, h: CGFloat = 36
-        dragRect = CGRect(x: p.x - min(grab.x, w - 10), y: p.y + min(grab.y, h - 6) - h, width: w, height: h)
-        layout()
+        let r = CGRect(x: p.x - min(grab.x, w - 10), y: p.y + min(grab.y, h - 6) - h, width: w, height: h)
+        let near = place != .bar && nearTop(r)
+        // Springs when it leaves its place or crosses the top line; otherwise it follows the pointer exactly.
+        let changed = dragRect == nil || near != previewTop
+        if near {
+            // Shown already attached at the top; without a notch it still follows the pointer sideways.
+            let t = compactRect(.top)
+            dragRect = b.notch != nil ? t : CGRect(x: r.midX - t.width / 2, y: t.minY, width: t.width, height: t.height)
+        } else {
+            dragRect = r
+        }
+        previewTop = near
+        layout(morph: changed)
     }
+
+    private func nearTop(_ r: CGRect) -> Bool { r.maxY > state.bar.screen.maxY - state.bar.menuHeight - 24 }
 
     private func dropped() {
         guard state.dragging else { return }
@@ -381,15 +423,16 @@ final class MacIsland {
             if state.squash > 0.5 { next = .bar; UserDefaults.standard.set(Double((p.x - b.screen.minX) / max(1, b.screen.width)), forKey: "mac.island.barX") }
         } else if let r = dragRect {
             if place == .bar, p.y > b.screen.maxY - b.screen.height / 3 { next = .top }
-            else if place != .bar, r.maxY > b.screen.maxY - b.menuHeight - 24 { next = .top }
+            else if place != .bar, previewTop || nearTop(r) { next = .top }
             else {
                 next = .free
                 UserDefaults.standard.set([Double(r.minX), Double(r.maxY)], forKey: "mac.island.free")
             }
         }
         dragRect = nil
-        withAnimation(.spring(duration: 0.4, bounce: 0.2)) { state.squash = 0 }
-        if next != place, let model { model.macIsland = next } else { layout() }
+        previewTop = false
+        withAnimation(Self.spring) { state.squash = 0 }
+        if next != place, let model { model.macIsland = next } else { layout(morph: true) }
     }
 }
 
