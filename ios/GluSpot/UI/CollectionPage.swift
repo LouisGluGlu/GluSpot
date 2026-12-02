@@ -7,40 +7,26 @@ private struct CoverStream: UIViewRepresentable {
     let height: CGFloat
 
     func makeUIView(context: Context) -> StreamView { StreamView(arts, height) }
-    func updateUIView(_ v: StreamView, context: Context) {}
+    // The page's first layout can come before its size is known: the rows follow the height they are given.
+    func updateUIView(_ v: StreamView, context: Context) { v.fit(height) }
 
     final class StreamView: UIView {
         private var rows: [CALayer] = []
         private let arts: [String]
-        private let side: CGFloat
+        private var side: CGFloat = 0
         private let per: Int
         private let still = UIAccessibility.isReduceMotionEnabled
         private var job: Task<Void, Never>?
+        /// Covers already loaded, by their place in `arts`, so a new size keeps them.
+        private var loaded: [Int: CGImage] = [:]
 
         init(_ arts: [String], _ height: CGFloat) {
             self.arts = arts
-            side = (height - 20) / 3
             per = max(8, min(14, arts.count))
             super.init(frame: .zero)
             clipsToBounds = true
             isUserInteractionEnabled = false
-            for r in 0..<3 {
-                let row = CALayer()
-                row.frame = CGRect(x: 0, y: CGFloat(r) * (side + 10), width: 0, height: side)
-                // Three times over, so the end of one run is the start of the next.
-                for i in 0..<(per * 3) {
-                    let c = CALayer()
-                    c.frame = CGRect(x: CGFloat(i) * (side + 10), y: 0, width: side, height: side)
-                    c.cornerRadius = 14
-                    c.cornerCurve = .continuous
-                    c.masksToBounds = true
-                    c.contentsGravity = .resizeAspectFill
-                    c.opacity = 0
-                    row.addSublayer(c)
-                }
-                layer.addSublayer(row)
-                rows.append(row)
-            }
+            fit(height)
             // The list's own covers are asked for first.
             job = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(900))
@@ -56,7 +42,40 @@ private struct CoverStream: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
         deinit { job?.cancel() }
 
+        /// Lays the three rows out for `height`; covers already there come back at once.
+        func fit(_ height: CGFloat) {
+            let s = max(1, (height - 20) / 3)
+            guard abs(s - side) > 0.5 else { return }
+            side = s
+            rows.forEach { $0.removeFromSuperlayer() }
+            rows = []
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for r in 0..<3 {
+                let row = CALayer()
+                row.frame = CGRect(x: 0, y: CGFloat(r) * (side + 10), width: 0, height: side)
+                // Three times over, so the end of one run is the start of the next.
+                for i in 0..<(per * 3) {
+                    let c = CALayer()
+                    c.frame = CGRect(x: CGFloat(i) * (side + 10), y: 0, width: side, height: side)
+                    c.cornerRadius = 14
+                    c.cornerCurve = .continuous
+                    c.masksToBounds = true
+                    c.contentsGravity = .resizeAspectFill
+                    let image = loaded[((i % per) * 3 + r) % arts.count]
+                    c.contents = image
+                    c.opacity = image == nil ? 0 : 1
+                    row.addSublayer(c)
+                }
+                layer.addSublayer(row)
+                rows.append(row)
+            }
+            CATransaction.commit()
+            if window != nil { drift() }
+        }
+
         private func show(_ image: UIImage, _ n: Int) {
+            loaded[n] = image.cgImage
             for (r, row) in rows.enumerated() {
                 for (i, c) in (row.sublayers ?? []).enumerated() where ((i % per) * 3 + r) % arts.count == n {
                     c.contents = image.cgImage
