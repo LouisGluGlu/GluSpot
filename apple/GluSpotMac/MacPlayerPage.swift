@@ -20,6 +20,7 @@ struct MacPlayerPage: View {
     @State private var entering = false
     @State private var coverRect = CGRect.zero
     @State private var wheel: Any?
+    @State private var sheet: MacPlayerSheet?
 
     private static let narrowBelow: CGFloat = 760
 
@@ -55,6 +56,7 @@ struct MacPlayerPage: View {
                     if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout) }
                 }
             }
+            .overlay { if !chromeShown, player.playing { MacGlowProgress().transition(.opacity) } }
             .environment(\.macCoverZoom, zoom)
             .onPreferenceChange(CoverFrameKey.self) { coverRect = $0 }
             .simultaneousGesture(MagnifyGesture().onChanged { pinched($0.magnification) }.onEnded { _ in pinchEnded() })
@@ -71,6 +73,18 @@ struct MacPlayerPage: View {
         .onContinuousHover { phase in if case .active = phase { wake() } }
         .onAppear { wake(); listenWheel() }
         .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+        .onChange(of: player.playing) { _, _ in wake() }
+        .onChange(of: sheet == nil) { _, _ in wake() }
+        .sheet(item: $sheet) { s in
+            Group {
+                switch s {
+                case .font: MacFontSheet()
+                case .sources: MacSourcesSheet()
+                case .add(let songs): MacAddToList(songs: songs)
+                }
+            }
+            .environment(model).environment(player)
+        }
     }
 
     // MARK: into 专辑块 and out
@@ -193,10 +207,19 @@ struct MacPlayerPage: View {
                 Image(systemName: "chevron.up").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 34).contentShape(.rect)
             }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).help("收起播放页（Esc）")
+            if player.roaming { MacRoamPicker() }
             Spacer()
             HStack(spacing: 0) {
+                Button { Haptics.toggle(); model.showTranslation.toggle() } label: {
+                    Image(systemName: "translate").opacity(model.showTranslation ? 1 : 0.4)
+                        .font(.system(size: 16, weight: .medium)).frame(width: 40, height: 34).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help(model.showTranslation ? "翻译：开" : "翻译：关")
                 LayoutButton()
                 WallButton()
+                MacRoutePicker().frame(width: 40, height: 34).help("投放与输出")
+                MacMoreMenu(sheet: $sheet)
             }
             .glassEffect(.regular.interactive(), in: .capsule)
         }
@@ -204,40 +227,35 @@ struct MacPlayerPage: View {
         .frame(height: 50)
         .padding(.leading, 84).padding(.trailing, 16).padding(.top, 8).padding(.bottom, 4)
         .opacity(chromeShown ? 1 : 0)
+        .allowsHitTesting(chromeShown)
     }
 
+    /// The phone's control card: the seek bar (sea marker, times, quality) over previous / play / next.
     private func bottomBar(narrow: Bool, layout: PlayerLayout) -> some View {
-        VStack(spacing: 10) {
-            MacProgress()
-            HStack {
-                Button { Task { if let s = player.current { await model.toggleLike(s) } } } label: {
-                    Image(systemName: player.current.map { model.liked.contains($0.id) } == true ? "heart.fill" : "heart")
-                }
-                .buttonStyle(.borderless).help("喜欢（⇧⌘L）")
-                Spacer()
-                MacTransportButtons(size: narrow ? 18 : 20)
-                Spacer()
-                Button { player.repeatMode = player.repeatMode == .all ? .one : .all } label: {
-                    Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
-                }
-                .buttonStyle(.borderless)
-            }
-            .font(.title3)
+        var plan = player.plan
+        if model.background != .sea { plan.changeEndMs = nil }
+        return VStack(spacing: 2) {
+            MacSeekBar(marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
+            MacTransportButtons(size: narrow ? 22 : 26)
+                .frame(height: narrow ? 48 : 56)
         }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        .padding(.horizontal, 18).padding(.top, 8).padding(.bottom, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
         .frame(maxWidth: 560)
         .padding(.horizontal, 20).padding(.bottom, 18)
-        .opacity(chromeShown || layout == .cover ? 1 : 0)
+        .opacity(chromeShown ? 1 : 0)
+        .allowsHitTesting(chromeShown)
     }
 
-    /// The chrome fades after the pointer rests, as the desktop player page does; moving brings it back.
+    /// As on the phone: five seconds after the pointer rests, while playing, the controls go and a glowing
+    /// line is left; moving brings them back. Paused, or with a sheet open, they stay.
     private func wake() {
         if !chromeShown { withAnimation(.easeOut(duration: 0.2)) { chromeShown = true } }
         idle?.cancel()
+        guard player.playing, sheet == nil else { return }
         idle = Task {
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled, effectiveLayout != .cover || shell.wall { withAnimation(.easeInOut(duration: 0.6)) { chromeShown = false } }
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, player.playing, sheet == nil { withAnimation(.appleSheet) { chromeShown = false } }
         }
     }
 
