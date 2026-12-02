@@ -743,7 +743,8 @@ struct MacIslandView: View {
         return scheme == .dark ? .black : Color(white: 0.957)
     }
     private var dark: Bool {
-        if blackTop { return true }
+        // Top islands start black at the screen edge: their words are always white.
+        if blackTop || flaredTop { return true }
         if let a = album { return SeaColors.contrast(Rgb(r: 1, g: 1, b: 1), a) > SeaColors.contrast(Rgb(r: 0, g: 0, b: 0), a) }
         return scheme == .dark
     }
