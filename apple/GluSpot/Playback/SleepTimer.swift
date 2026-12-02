@@ -126,13 +126,13 @@ final class SleepTimer {
         if mode == "off", !detect { loop?.cancel(); loop = nil; stopMotion() } else { listen() }
     }
 
-    /// The phone's motion: handling it starts the stillness again.
     private func stopMotion() {
         #if os(iOS)
         motion.stopDeviceMotionUpdates()
         #endif
     }
 
+    /// The phone's motion: handling it starts the stillness again.
     private func listen() {
         #if os(iOS)
         // Only sleep detection needs the motion.
