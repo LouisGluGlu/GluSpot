@@ -27,7 +27,6 @@ struct MacRoutePage: View {
         case .daily: MacSongsPage(title: "每日推荐", songs: model.daily, pane: pane)
         case .history: MacHistoryPage(pane: pane)
         case .charts: MacChartsPage(pane: pane)
-        case .wall: MacWallPage()
         default:
             VStack(alignment: .leading) {
                 MacPaneHeader(title: "", pane: pane)
@@ -38,7 +37,8 @@ struct MacRoutePage: View {
     }
 }
 
-/// 推荐: the phone's blocks — daily, roam, charts, album wall, recent — then recommended playlists.
+/// 推荐: the phone's blocks — daily, roam, charts, recent — then recommended playlists. 专辑块 lives in
+/// the player page only (desktop spec § Layouts).
 struct MacHomePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
@@ -60,7 +60,6 @@ struct MacHomePage: View {
                         }
                     }
                     MacBlock(title: "排行榜", sub: "网易云 · QQ · 酷狗", arts: [], symbol: "chart.bar.fill") { model.open(.charts("songs")) }
-                    MacBlock(title: "专辑块", sub: "听过的专辑", arts: player.history.entries.prefix(3).map(\.song.artworkUrl), symbol: "square.grid.3x3.fill") { model.open(.wall) }
                     MacBlock(title: "最近播放", sub: "\(player.history.entries.count) 首", arts: player.history.entries.prefix(3).map(\.song.artworkUrl), symbol: "clock.fill") { model.open(.history) }
                 }
                 if !model.recommended.isEmpty {
@@ -198,21 +197,6 @@ struct MacSongsPage: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .scrollIndicators(.never)
-    }
-}
-
-/// 专辑块 over both panes.
-struct MacWallPage: View {
-    @Environment(MacShellState.self) private var shell
-
-    var body: some View {
-        GeometryReader { g in
-            MacAlbumWall(cols: max(5, Int(g.size.width / 130)))
-                .overlay(alignment: .topLeading) {
-                    Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 30, height: 30) }
-                        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).padding(16).help("返回（Esc）")
-                }
-        }
     }
 }
 

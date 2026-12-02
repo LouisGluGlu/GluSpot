@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The player page over the window. Four layouts — 专辑外歌词, 仅专辑封面, 播放列表, 专辑块 — stepped
-/// through with Tab or the switcher at the top. Below 760 pt wide it takes the phone's portrait arrangement.
-/// Esc or the chevron closes it.
+/// The player page, come down from the top of the window. Three layouts — 仅专辑封面, 专辑外歌词,
+/// 播放列表 — stepped through with button one, Tab or a click on the cover; button two enters and leaves
+/// 专辑块. Below 760 pt wide it takes the phone's portrait arrangement. Esc, the chevron, or dragging an
+/// empty part of the page up or sideways closes it (desktop spec § Player page).
 struct MacPlayerPage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
@@ -10,6 +11,9 @@ struct MacPlayerPage: View {
     @Environment(\.colorScheme) private var scheme
     @State private var chromeShown = true
     @State private var idle: Task<Void, Never>?
+    /// How far a drag on an empty part of the page has carried it.
+    @State private var pull = CGSize.zero
+    @State private var axis = 0
 
     private static let narrowBelow: CGFloat = 760
 
@@ -17,21 +21,37 @@ struct MacPlayerPage: View {
         GeometryReader { g in
             let narrow = g.size.width < Self.narrowBelow
             let layout = effectiveLayout
+            let leaving = min(1, abs(pull.width) / max(1, g.size.width) + abs(pull.height) / max(1, g.size.height))
             ZStack {
+                // Empty parts of the page are the backdrop: a drag there carries the whole page away.
                 PlayerBackdrop(dark: scheme == .dark).ignoresSafeArea()
+                    .contentShape(.rect)
+                    .gesture(pageDrag(g.size))
                 VStack(spacing: 0) {
                     topBar(narrow: narrow)
-                    content(layout, narrow: narrow, size: g.size)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .id(layout)
-                        .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
-                    if layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout) }
+                    Group {
+                        if shell.wall {
+                            MacAlbumWall(cols: narrow ? 4 : max(6, Int(g.size.width / 120)))
+                        } else {
+                            content(layout, narrow: narrow, size: g.size)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .id(shell.wall ? "wall" : layout.rawValue)
+                    .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                    if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout) }
                 }
             }
+            .clipShape(.rect(cornerRadius: min(28, 56 * leaving), style: .continuous))
+            .scaleEffect(1 - 0.06 * leaving)
+            .offset(pull)
             .animation(.appleSnappy, value: layout)
+            .animation(.appleSnappy, value: shell.wall)
             .animation(.appleSmooth, value: narrow)
         }
         .onExitCommand { withAnimation(.appleSheet) { shell.playerUp = false } }
+        // The queue stopped qualifying (a short list started): 专辑块 gives way to the page.
+        .onChange(of: player.wallAllowed) { _, allowed in if !allowed, shell.wall { withAnimation(.appleSnappy) { shell.wall = false } } }
         .onContinuousHover { phase in if case .active = phase { wake() } }
         .onAppear { wake() }
     }
@@ -44,16 +64,47 @@ struct MacPlayerPage: View {
         shell.layout == .lyrics && player.lyrics.lines.isEmpty ? .cover : shell.layout
     }
 
+    // MARK: drag to close
+
+    /// Up or sideways, as the phone's page drag (it comes down from the top here, so up sends it back).
+    private func pageDrag(_ size: CGSize) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .global)
+            .onChanged { d in
+                if axis == 0 { axis = abs(d.translation.width) > abs(d.translation.height) ? 1 : 2 }
+                pull = axis == 1 ? CGSize(width: d.translation.width, height: 0) : CGSize(width: 0, height: min(0, d.translation.height))
+            }
+            .onEnded { d in
+                let x = pull.width, y = pull.height, v = d.velocity
+                axis = 0
+                // A quarter of the way, or a flick after a real start; else it springs back.
+                let out = abs(x) > size.width * 0.25 || -y > size.height * 0.2
+                    || (abs(v.width) > 350 && abs(x) > 20 && v.width * x > 0) || (v.height < -450 && y < -20)
+                guard out else { withAnimation(.appleBouncy) { pull = .zero }; return }
+                Haptics.lift()
+                withAnimation(.easeOut(duration: 0.2)) {
+                    pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: -size.height * 1.1)
+                } completion: {
+                    var t = Transaction()
+                    t.disablesAnimations = true
+                    withTransaction(t) { shell.playerUp = false }
+                }
+            }
+    }
+
     // MARK: chrome
 
     private func topBar(narrow: Bool) -> some View {
         HStack(spacing: 6) {
             Button { withAnimation(.appleSheet) { shell.playerUp = false } } label: {
-                Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 30, height: 30)
+                Image(systemName: "chevron.up").font(.title3.weight(.semibold)).frame(width: 30, height: 30)
             }
-            .buttonStyle(.plain).help("关闭播放页（Esc）")
+            .buttonStyle(.plain).help("收起播放页（Esc）")
             Spacer()
-            LayoutButton().glassEffect(.regular.interactive(), in: .capsule)
+            HStack(spacing: 0) {
+                LayoutButton()
+                WallButton()
+            }
+            .glassEffect(.regular.interactive(), in: .capsule)
         }
         .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
         .opacity(chromeShown ? 1 : 0)
@@ -90,7 +141,7 @@ struct MacPlayerPage: View {
         idle?.cancel()
         idle = Task {
             try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled, effectiveLayout != .cover { withAnimation(.easeInOut(duration: 0.6)) { chromeShown = false } }
+            if !Task.isCancelled, effectiveLayout != .cover || shell.wall { withAnimation(.easeInOut(duration: 0.6)) { chromeShown = false } }
         }
     }
 
@@ -136,14 +187,12 @@ struct MacPlayerPage: View {
                     MacQueueList().padding(.trailing, 32)
                 }
             }
-        case .wall:
-            MacAlbumWall(cols: narrow ? 4 : max(6, Int(size.width / 120)))
         }
     }
 }
 
-/// One button for the four layouts: it shows the layout on screen, and each click (or Tab, or a click on
-/// the cover) steps to the next, the glyph turning into the next one's.
+/// Button one: it shows the layout on screen, and each click (or Tab, or a click on the cover) steps to
+/// the next of the three, the glyph turning into the next one's. In 专辑块 it returns to that layout.
 struct LayoutButton: View {
     @Environment(MacShellState.self) private var shell
     @Environment(Player.self) private var player
@@ -161,6 +210,28 @@ struct LayoutButton: View {
         .buttonStyle(.plain)
         .help("\(shown.label) · 点击切换版式（Tab）")
         .accessibilityLabel("版式：\(shown.label)")
+    }
+}
+
+/// Button two: into 专辑块 and out of it. Only for a queue of more than ten songs or 私人漫游.
+struct WallButton: View {
+    @Environment(MacShellState.self) private var shell
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        let allowed = player.wallAllowed
+        Button { Haptics.toggle(); withAnimation(.appleSnappy) { shell.wall.toggle() } } label: {
+            Image(systemName: shell.wall ? "square.grid.3x3.fill" : "square.grid.3x3")
+                .contentTransition(.symbolEffect(.replace))
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 40, height: 34)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!allowed && !shell.wall)
+        .opacity(allowed || shell.wall ? 1 : 0.35)
+        .help(shell.wall ? "退出专辑块" : allowed ? "专辑块（在封面上捏合或滚轮也可进入）" : "专辑块需要超过 10 首的播放列表，或私人漫游")
+        .accessibilityLabel(shell.wall ? "退出专辑块" : "专辑块")
     }
 }
 

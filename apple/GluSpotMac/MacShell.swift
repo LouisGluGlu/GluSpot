@@ -206,14 +206,12 @@ private struct MacHairline: View {
 }
 
 /// The tab's page, and — only once something is opened — a second pane on the right. Opening from the
-/// left replaces the right pane; opening from the right moves it left (Android). 专辑块 covers both.
+/// left replaces the right pane; opening from the right moves it left (Android).
 struct MacPanes: View {
     @Environment(MacShellState.self) private var shell
 
     var body: some View {
-        let path = shell.path
-        let full = path.last == .wall
-        let shown = full ? Array(path.dropLast()) : path
+        let shown = shell.path
         let n = shown.count
         GeometryReader { g in
             HStack(spacing: 0) {
@@ -228,13 +226,6 @@ struct MacPanes: View {
                         .id(AnyHashable(r))
                         .frame(maxWidth: .infinity)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-            }
-            .overlay {
-                if full {
-                    MacRoutePage(route: .wall, pane: .right)
-                        .background(.background)
-                        .transition(.opacity.combined(with: .scale(scale: 1.03)))
                 }
             }
         }

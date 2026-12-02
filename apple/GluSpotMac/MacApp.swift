@@ -52,7 +52,12 @@ final class MacShellState {
 
     func back() { if !path.isEmpty { paths[tab]?.removeLast() } }
 
+    /// 专辑块: a mode over the layouts, not one of them.
+    var wall = false
+
+    /// Button one, Tab and a click on the cover. In 专辑块 it first returns to the layout under it.
     func cycleLayout(hasLyrics: Bool) {
+        if wall { withAnimation(.appleSnappy) { wall = false }; return }
         let all = PlayerLayout.allCases.filter { hasLyrics || $0 != .lyrics }
         // Without lyrics 专辑外歌词 shows as the cover, so the step starts from there.
         let shown = !hasLyrics && layout == .lyrics ? PlayerLayout.cover : layout
@@ -61,16 +66,20 @@ final class MacShellState {
     }
 }
 
-/// The player page's four layouts, in the order Tab steps through them.
+extension Player {
+    /// 专辑块 needs more than ten songs to tile, or 私人漫游 (desktop spec § Layouts).
+    var wallAllowed: Bool { roaming || queue.count > 10 }
+}
+
+/// The player page's three layouts, in the order button one, Tab and the cover step through them.
 enum PlayerLayout: String, CaseIterable, Identifiable {
-    case lyrics, cover, queue, wall
+    case cover, lyrics, queue
     var id: String { rawValue }
     var label: String {
         switch self {
         case .lyrics: "专辑外歌词"
         case .cover: "仅专辑封面"
         case .queue: "播放列表"
-        case .wall: "专辑块"
         }
     }
     var symbol: String {
@@ -78,7 +87,6 @@ enum PlayerLayout: String, CaseIterable, Identifiable {
         case .lyrics: "quote.bubble"
         case .cover: "photo"
         case .queue: "list.bullet"
-        case .wall: "square.grid.3x3"
         }
     }
     static func stored() -> PlayerLayout { PlayerLayout(rawValue: UserDefaults.standard.string(forKey: "mac.playerLayout") ?? "") ?? .lyrics }
