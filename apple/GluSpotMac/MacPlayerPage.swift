@@ -11,9 +11,7 @@ struct MacPlayerPage: View {
     @Environment(\.colorScheme) private var scheme
     @State private var chromeShown = true
     @State private var idle: Task<Void, Never>?
-    /// How far a drag on an empty part of the page has carried it.
-    @State private var pull = CGSize.zero
-    @State private var axis = 0
+    @Namespace private var coverSpace
     /// The cover's size under a pinch or wheel on its way into 专辑块, and how far the covers around it show.
     @State private var zoom: CGFloat = 1
     @State private var hint: CGFloat = 0
@@ -35,12 +33,9 @@ struct MacPlayerPage: View {
         GeometryReader { g in
             let narrow = g.size.width < Self.narrowBelow
             let layout = effectiveLayout
-            let leaving = min(1, abs(pull.width) / max(1, g.size.width) + abs(pull.height) / max(1, g.size.height))
             ZStack {
                 // Empty parts of the page are the backdrop: a drag there carries the whole page away.
                 PlayerBackdrop(dark: scheme == .dark).ignoresSafeArea()
-                    .contentShape(.rect)
-                    .gesture(pageDrag(g.size))
                 if hint > 0.01, !shell.wall {
                     let origin = g.frame(in: .global).origin
                     WallHint(covers: player.queue.map(\.artworkUrl), center: CGPoint(x: coverRect.midX - origin.x, y: coverRect.midY - origin.y),
@@ -59,17 +54,18 @@ struct MacPlayerPage: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .id(shell.wall ? "wall" : layout.rawValue)
-                    .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
-                    if shell.wall || layout != .cover || narrow == false { bottomBar(narrow: narrow, layout: layout, width: g.size.width) }
+                    // The cover itself travels between layouts (matched geometry); the rest only fades.
+                    .transition(.opacity)
+                    // Beside the cover (歌词 / 播放列表) the card sits in the right column, inside the content.
+                    // (Narrow 仅专辑封面 carries it in its own column too.)
+                    if shell.wall || (narrow ? layout != .cover : layout == .cover) { bottomBar(narrow: narrow, layout: layout) }
                 }
             }
             .overlay { if !chromeShown, player.playing { MacGlowProgress().transition(.opacity) } }
             .environment(\.macCoverZoom, zoom)
             .onPreferenceChange(CoverFrameKey.self) { coverRect = $0 }
             .simultaneousGesture(MagnifyGesture().onChanged { pinched($0.magnification) }.onEnded { _ in pinchEnded() })
-            .clipShape(.rect(cornerRadius: min(28, 56 * leaving), style: .continuous))
-            .scaleEffect(1 - 0.06 * leaving)
-            .offset(pull)
+            .environment(\.macCoverSpace, coverSpace)
             .animation(.appleSnappy, value: layout)
             .animation(.appleSnappy, value: shell.wall)
             .animation(.appleSmooth, value: narrow)
@@ -179,33 +175,6 @@ struct MacPlayerPage: View {
         shell.layout == .lyrics && player.lyrics.lines.isEmpty ? .cover : shell.layout
     }
 
-    // MARK: drag to close
-
-    /// Up or sideways, as the phone's page drag (it comes down from the top here, so up sends it back).
-    private func pageDrag(_ size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .global)
-            .onChanged { d in
-                if axis == 0 { axis = abs(d.translation.width) > abs(d.translation.height) ? 1 : 2 }
-                pull = axis == 1 ? CGSize(width: d.translation.width, height: 0) : CGSize(width: 0, height: min(0, d.translation.height))
-            }
-            .onEnded { d in
-                let x = pull.width, y = pull.height, v = d.velocity
-                axis = 0
-                // A quarter of the way, or a flick after a real start; else it springs back.
-                let out = abs(x) > size.width * 0.25 || -y > size.height * 0.2
-                    || (abs(v.width) > 350 && abs(x) > 20 && v.width * x > 0) || (v.height < -450 && y < -20)
-                guard out else { withAnimation(.appleBouncy) { pull = .zero }; return }
-                Haptics.lift()
-                withAnimation(.easeOut(duration: 0.2)) {
-                    pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: -size.height * 1.1)
-                } completion: {
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) { shell.playerUp = false }
-                }
-            }
-    }
-
     // MARK: chrome
 
     private func topBar(narrow: Bool) -> some View {
@@ -217,7 +186,9 @@ struct MacPlayerPage: View {
             if player.roaming { MacRoamPicker() }
             Spacer()
             HStack(spacing: 0) {
-                MacTranslateButton()
+                if effectiveLayout == .lyrics, !shell.wall, !player.lyrics.lines.isEmpty {
+                    MacTranslateButton().transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
                 LayoutButton()
                 WallButton()
                 MacRoutePicker().frame(width: 40, height: 34).help("投放与输出")
@@ -236,8 +207,7 @@ struct MacPlayerPage: View {
     }
 
     /// The phone's control card: the seek bar (sea marker, times, quality) over previous / play / next.
-    private func bottomBar(narrow: Bool, layout: PlayerLayout, width: CGFloat = 0) -> some View {
-        let right = !narrow && !shell.wall && layout != .cover && width > 0
+    private func bottomBar(narrow: Bool, layout: PlayerLayout) -> some View {
         var plan = player.plan
         if model.background != .sea { plan.changeEndMs = nil }
         return VStack(spacing: 2) {
@@ -249,9 +219,6 @@ struct MacPlayerPage: View {
         .glassEffect(glass, in: .rect(cornerRadius: 26, style: .continuous))
         .frame(maxWidth: 560)
         .padding(.horizontal, 20).padding(.bottom, 18)
-        // Beside the cover (歌词 / 播放列表) the card sits under the right-hand column, not mid-page.
-        .frame(maxWidth: .infinity)
-        .padding(.leading, right ? width * 0.42 : 0)
         .opacity(chromeShown ? 1 : 0)
         .allowsHitTesting(chromeShown)
     }
@@ -270,6 +237,11 @@ struct MacPlayerPage: View {
 
     // MARK: layouts
 
+    /// The left column's cover: as large as the column allows, with the title under it and the top bar above.
+    private static func coverSide(_ size: CGSize) -> CGFloat {
+        max(160, min(size.width * 0.42 - 72, size.height - 62 - 150))
+    }
+
     @ViewBuilder
     private func content(_ layout: PlayerLayout, narrow: Bool, size: CGSize) -> some View {
         switch layout {
@@ -282,9 +254,12 @@ struct MacPlayerPage: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    CoverColumn(side: min(size.width * 0.32, size.height * 0.5), tap: next)
+                    CoverColumn(side: Self.coverSide(size), tap: next)
                         .frame(width: size.width * 0.42)
-                    MacLyricsView(align: .leading).padding(.trailing, 40)
+                    VStack(spacing: 0) {
+                        MacLyricsView(align: .leading).padding(.trailing, 40)
+                        bottomBar(narrow: false, layout: layout)
+                    }
                 }
             }
         case .cover:
@@ -306,8 +281,11 @@ struct MacPlayerPage: View {
                 }
             } else {
                 HStack(spacing: 0) {
-                    CoverColumn(side: min(size.width * 0.3, size.height * 0.5), tap: next).frame(width: size.width * 0.42)
-                    MacQueueList().padding(.trailing, 32)
+                    CoverColumn(side: Self.coverSide(size), tap: next).frame(width: size.width * 0.42)
+                    VStack(spacing: 0) {
+                        MacQueueList().padding(.trailing, 32)
+                        bottomBar(narrow: false, layout: layout)
+                    }
                 }
             }
         }
@@ -378,11 +356,16 @@ struct BigCover: View {
     let side: CGFloat
 
     var body: some View {
-        CoverImage(url: player.current?.artworkUrl ?? "", px: 800, radius: side * 0.06)
+        let speaking = Dj.isVoice(player.current?.id ?? "")
+        Group {
+            // 私人 DJ talking: its face in the cover's place (phone `PlayerPage.artwork`).
+            if speaking { MacDjFace() } else { CoverImage(url: player.current?.artworkUrl ?? "", px: 800, radius: side * 0.06) }
+        }
             .frame(width: side, height: side)
             .background { GeometryReader { Color.clear.preference(key: CoverFrameKey.self, value: $0.frame(in: .global)) } }
+            .modifier(CoverMatch())
             .scaleEffect(zoom)
-            .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
+            .shadow(color: .black.opacity(speaking ? 0 : 0.3), radius: 24, y: 12)
             .scaleEffect(player.playing ? 1 : 0.92)
             .animation(.appleBouncy, value: player.playing)
             .id(player.current?.id)
@@ -411,8 +394,12 @@ private struct SongHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverImage(url: player.current?.artworkUrl ?? "", px: 200, radius: 10).frame(width: cover, height: cover)
+            Group {
+                if Dj.isVoice(player.current?.id ?? "") { MacDjFace() } else { CoverImage(url: player.current?.artworkUrl ?? "", px: 200, radius: 10) }
+            }
+                .frame(width: cover, height: cover)
                 .background { GeometryReader { Color.clear.preference(key: CoverFrameKey.self, value: $0.frame(in: .global)) } }
+                .modifier(CoverMatch())
                 .scaleEffect(zoom)
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.current?.title ?? "").font(.headline).lineLimit(1)
@@ -463,6 +450,27 @@ struct MacQueueList: View {
 extension EnvironmentValues {
     /// The cover's scale while a pinch or the wheel carries it toward 专辑块.
     @Entry var macCoverZoom: CGFloat = 1
+    /// The player page's space in which the cover travels from one layout to the next.
+    @Entry var macCoverSpace: Namespace.ID?
+}
+
+/// One cover across the layouts: when the layout changes it flies from its old place and size to the new.
+private struct CoverMatch: ViewModifier {
+    @Environment(\.macCoverSpace) private var space
+
+    func body(content: Content) -> some View {
+        if let space { content.matchedGeometryEffect(id: "cover", in: space) } else { content }
+    }
+}
+
+/// The DJ's face, coloured by the playing cover, in the cover's place.
+private struct MacDjFace: View {
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle,
+               accent: player.tint ?? Rgb(r: 1.0 / 3, g: 1.0 / 3, b: 1.0 / 3), seed: player.current?.id ?? "")
+    }
 }
 
 /// Where the cover is, in window coordinates: the wheel zooms only over it.

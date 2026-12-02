@@ -10,7 +10,7 @@ import SwiftUI
 //   island hangs) is 吸顶 and its sides 状态栏; below the menu bar 自由. Shown live while dragging (with some
 //   slack before it changes) and kept on release.
 // - Another app in full screen: only a real notch keeps the island (with its lyric block beside it); any
-//   other screen, 模拟刘海 included, goes into the menu bar, and only when the menu bar stays shown.
+//   other screen, 模拟刘海 included, is forced into 状态栏 mode.
 // - A notch screen can show a lyric block left of, under or right of the island (menu or drag). Beside it
 //   the block is menu-bar tall with glass only under the pointer; 岛下 makes the island itself taller and
 //   sings in that row (no translation).
@@ -147,9 +147,8 @@ final class MacIsland {
     private var place: MacIslandMode {
         let kept = model?.macIsland ?? .off
         guard kept != .off, state.bar.fullscreen else { return kept }
-        // Only a real notch keeps the island; every other screen (模拟刘海 too) turns to the menu bar.
-        if state.bar.realNotch { return .top }
-        return state.bar.menuInFullscreen ? .bar : .off
+        // Only a real notch keeps the island; every other screen (模拟刘海 too) is forced into the menu bar.
+        return state.bar.realNotch ? .top : .bar
     }
 
     /// The lyric block's side: the kept one; in full screen around a notch it is always shown.
