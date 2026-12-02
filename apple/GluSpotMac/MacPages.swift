@@ -27,6 +27,8 @@ struct MacRoutePage: View {
         case .daily: MacSongsPage(title: "每日推荐", songs: model.daily, pane: pane)
         case .history: MacHistoryPage(pane: pane)
         case .charts: MacChartsPage(pane: pane)
+        case .artist(let name, let id): MacArtistPage(name: name, id: id, pane: pane)
+        case .album(let a): MacAlbumPage(album: a, pane: pane)
         default:
             VStack(alignment: .leading) {
                 MacPaneHeader(title: "", pane: pane)
@@ -318,6 +320,7 @@ struct MacPlaylistPage: View {
 struct MacSongTable: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(MacShellState.self) private var shell
     let songs: [Song]
     var compact = false
     @State private var hovered: String?
@@ -360,6 +363,8 @@ struct MacSongTable: View {
                 .contextMenu {
                     Button("播放") { player.play(songs, at: i) }
                     Button("下一首播放") { player.playNext(s) }
+                    let who = ArtistData.main(s.artist)
+                    if !who.isEmpty { Button("歌手：\(who)") { shell.open(.artist(who, nil)) } }
                     Divider()
                     Button(model.liked.contains(s.id) ? "取消喜欢" : "喜欢") { Task { await model.toggleLike(s) } }
                 }

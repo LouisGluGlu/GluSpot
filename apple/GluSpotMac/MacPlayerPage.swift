@@ -383,7 +383,7 @@ struct SongTitle: View {
     var body: some View {
         VStack(alignment: center ? .center : .leading, spacing: 4) {
             Text(player.current?.title ?? "").font(.title2.weight(.bold)).lineLimit(2)
-            Text(player.current?.artist ?? "").font(.title3).foregroundStyle(.secondary).lineLimit(1)
+            Text(player.current?.artist ?? "").font(.title3).foregroundStyle(.secondary).lineLimit(1).modifier(ArtistLink())
         }
         .multilineTextAlignment(center ? .center : .leading)
     }
@@ -402,7 +402,7 @@ private struct SongHeader: View {
                 .scaleEffect(zoom)
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.current?.title ?? "").font(.headline).lineLimit(1)
-                Text(player.current?.artist ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(player.current?.artist ?? "").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).modifier(ArtistLink())
             }
             Spacer()
         }
@@ -490,4 +490,21 @@ private struct WallHint: View {
         } }
         return out.sorted { hypot($0.x, $0.y) < hypot($1.x, $1.y) }
     }()
+}
+
+/// The artist name opens the artist page (the first of several), closing the player page.
+private struct ArtistLink: ViewModifier {
+    @Environment(Player.self) private var player
+    @Environment(MacShellState.self) private var shell
+    @State private var hover = false
+
+    func body(content: Content) -> some View {
+        let a = ArtistData.main(player.current?.artist ?? "")
+        content
+            .underline(hover && !a.isEmpty)
+            .contentShape(.rect)
+            .onHover { hover = $0 }
+            .onTapGesture { if !a.isEmpty { Haptics.tick(); shell.open(.artist(a, nil)) } }
+            .help(a.isEmpty ? "" : "歌手：\(a)")
+    }
 }
