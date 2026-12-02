@@ -1,11 +1,5 @@
 import SwiftUI
 
-enum Brand {
-    static let netease = Color(red: 0.925, green: 0.255, blue: 0.255)
-    static let qq = Color(red: 0.19, green: 0.76, blue: 0.49)
-    static let gluspot = Color(red: 1, green: 0.584, blue: 0)
-}
-
 /// Which platform a block comes from.
 struct PlatformTag: View {
     let account: String
@@ -252,12 +246,6 @@ struct HomePage: View {
     }
 }
 
-/// A quick spring down to 96 %.
-struct CardPress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.scaleEffect(configuration.isPressed ? 0.96 : 1).animation(.appleBouncy, value: configuration.isPressed)
-    }
-}
 
 /// A sideways pan that leaves up and down to the page.
 private struct SidePan: UIGestureRecognizerRepresentable {
@@ -402,21 +390,6 @@ extension CoverStack {
     }
 }
 
-/// The covers of a card, one behind another and a little higher.
-struct StackedCovers: View {
-    let arts: [String]
-    var body: some View {
-        GeometryReader { g in
-            ForEach(Array(arts.prefix(3).enumerated()).reversed(), id: \.offset) { i, art in
-                let d = Double(i)
-                Cover(url: art, radius: 14).frame(width: g.size.width, height: g.size.width)
-                    .scaleEffect(0.86 - d * 0.07).offset(y: g.size.width * (0.07 - d * 0.075)).opacity(1 - d * 0.22)
-                    .shadow(color: .black.opacity(0.25), radius: 6 - d)
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-    }
-}
 
 /// A feature card at any size of the grid, laid out for the room it really has (Android GridFeature).
 private struct FeatureCard: View {

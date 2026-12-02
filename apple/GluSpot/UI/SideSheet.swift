@@ -23,6 +23,10 @@ private struct SideSheet<Item: Identifiable, Panel: View>: ViewModifier {
     @State private var shown: Item?
 
     func body(content: Content) -> some View {
+        #if os(macOS)
+        // The Mac has room for a sheet everywhere.
+        content.sheet(item: $item) { panel($0) }
+        #else
         let side = vClass == .compact
         content
             .sheet(item: Binding(get: { side ? nil : item }, set: { item = $0 })) { panel($0) }
@@ -34,6 +38,7 @@ private struct SideSheet<Item: Identifiable, Panel: View>: ViewModifier {
                 guard side || item == nil else { return }
                 if (shown == nil) != (item == nil) { quietly { shown = item } }
             }
+        #endif
     }
 
     private func quietly(_ change: () -> Void) {

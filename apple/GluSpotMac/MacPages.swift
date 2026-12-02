@@ -29,6 +29,12 @@ struct MacRoutePage: View {
         case .charts: MacChartsPage(pane: pane)
         case .artist(let name, let id): MacArtistPage(name: name, id: id, pane: pane)
         case .album(let a): MacAlbumPage(album: a, pane: pane)
+        case .gs(let id): MacGsListPage(id: id, pane: pane)
+        case .imports: MacPhonePage(title: "歌单管理", pane: pane) { ImportPage() }
+        case .session(let id):
+            if let s = model.importer.sessions.first(where: { $0.id == id }) { MacPhonePage(title: s.list.name, pane: pane) { SessionPage(session: s) } }
+            else { MacPhonePage(title: "", pane: pane) { MacEmpty(text: "这次导入已经结束") } }
+        case .record(let id): MacPhonePage(title: "导入记录", pane: pane) { RecordPage(gsId: id) }
         default:
             VStack(alignment: .leading) {
                 MacPaneHeader(title: "", pane: pane)
@@ -123,25 +129,6 @@ struct MacBlock: View {
     }
 }
 
-/// 歌单: the account's playlists on each platform.
-struct MacListsPage: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                Text("歌单").font(.system(size: 30, weight: .bold))
-                if model.playlists.isEmpty, model.qqPlaylists.isEmpty {
-                    MacEmpty(text: "登录后，你的歌单会在这里", action: model.account == nil ? ("登录网易云音乐", { model.login = .netease }) : nil)
-                }
-                if !model.playlists.isEmpty { MacShelf(title: "网易云音乐") { MacPlaylistGrid(lists: model.playlists) } }
-                if !model.qqPlaylists.isEmpty { MacShelf(title: "QQ 音乐") { MacPlaylistGrid(lists: model.qqPlaylists) } }
-            }
-            .padding(.horizontal, 24).padding(.vertical, 12)
-        }
-        .scrollIndicators(.never)
-    }
-}
 
 /// 我的, laid out as the phone's (`MePage`): who is signed in and how long was heard, history, then the
 /// settings in the phone's sections, with 灵动岛 for the Mac.
@@ -353,6 +340,8 @@ struct MacSongTable: View {
     @Environment(MacShellState.self) private var shell
     let songs: [Song]
     var compact = false
+    /// A GluSpot list's songs can be taken out of it.
+    var remove: ((Song) -> Void)? = nil
     @State private var hovered: String?
     @State private var chosen: Int?
 
@@ -397,6 +386,8 @@ struct MacSongTable: View {
                     if !who.isEmpty { Button("歌手：\(who)") { shell.open(.artist(who, nil)) } }
                     Divider()
                     Button(model.liked.contains(s.id) ? "取消喜欢" : "喜欢") { Task { await model.toggleLike(s) } }
+                    Button("加入歌单…") { model.adding = [s] }
+                    if let remove { Button("从歌单中删除", role: .destructive) { remove(s) } }
                 }
             }
         }

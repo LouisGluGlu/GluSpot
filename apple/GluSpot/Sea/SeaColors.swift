@@ -124,3 +124,8 @@ enum SeaColors {
         return (x * x + y * y + z * z).squareRoot()
     }
 }
+
+extension Rgb {
+    init(hex: Int) { self.init(r: Double(hex >> 16 & 255) / 255, g: Double(hex >> 8 & 255) / 255, b: Double(hex & 255) / 255) }
+    var hex: Int { Int((r * 255).rounded()) << 16 | Int((g * 255).rounded()) << 8 | Int((b * 255).rounded()) }
+}

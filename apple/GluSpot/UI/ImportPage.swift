@@ -11,7 +11,8 @@ private func stateColor(_ s: MatchState) -> Color {
     }
 }
 
-private func clock(_ ms: Int) -> String { ms <= 0 ? "" : PlayerPage.time(ms) }
+/// m:ss, empty without a length.
+private func length(_ ms: Int) -> String { ms <= 0 ? "" : String(format: "%d:%02d", ms / 60_000, ms / 1000 % 60) }
 
 private func shortDate(_ ms: Int) -> String { Date(timeIntervalSince1970: Double(ms) / 1000).formatted(.dateTime.month(.twoDigits).day(.twoDigits).hour().minute()) }
 
@@ -78,8 +79,10 @@ struct ImportPage: View {
         .animation(.appleSmooth, value: im.reading)
         .barsPage()
         .navigationTitle("歌单管理")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        #endif
+        .pageActions {
             Button("新增歌单", systemImage: "plus") { Haptics.confirm(); adding = true }
         }
         .sideSheet(isPresented: $adding) { addSheet(im) }
@@ -126,7 +129,9 @@ struct ImportPage: View {
             }
             .padding(20)
             .navigationTitle("新增歌单")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
         .presentationDetents([.medium])
     }
@@ -284,10 +289,14 @@ struct SessionPage: View {
                 .transition(.opacity)
             }
         }
+        #if os(iOS)
         .toolbar(flying ? .hidden : .visible, for: .navigationBar)
+        #endif
         .navigationTitle(s.list.name)
         .navigationSubtitle("\(s.list.platform) · \(s.rows.count) 首")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .barsPage()
         .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: 70) }
         .overlay(alignment: .bottom) {
@@ -356,7 +365,7 @@ private struct RowCard: View {
                             Cover(url: o.song.artworkUrl, px: 100, radius: 8).frame(width: 38, height: 38)
                             VStack(alignment: .leading) {
                                 Text(o.song.title).font(.system(size: 13)).lineLimit(1)
-                                Text([o.song.artist, o.song.album, clock(o.song.durationMs)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                                Text([o.song.artist, o.song.album, length(o.song.durationMs)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer()
                             tag(ImportCenter.platformName(o.platform) + " \(o.score)%", .secondary)
@@ -387,7 +396,7 @@ private struct RowCard: View {
             Cover(url: art, px: 250, radius: 14).frame(width: 92, height: 92)
             Text(from).font(.system(size: 11)).foregroundStyle(.secondary)
             Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center)
-            Text([artist, clock(ms)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Text([artist, length(ms)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity)
     }
@@ -450,7 +459,9 @@ struct RecordPage: View {
             }
             .navigationTitle(r.name)
             .navigationSubtitle("\(r.platform) · \(r.rows.count) 首 · " + shortDate(r.at))
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .onAppear { im.look(r) }
         }
     }

@@ -241,11 +241,6 @@ struct AccountsPage: View {
     }
 }
 
-extension Rgb {
-    init(hex: Int) { self.init(r: Double(hex >> 16 & 255) / 255, g: Double(hex >> 8 & 255) / 255, b: Double(hex & 255) / 255) }
-    var hex: Int { Int((r * 255).rounded()) << 16 | Int((g * 255).rounded()) << 8 | Int((b * 255).rounded()) }
-}
-
 /// 播放历史, newest or most played first, or as 专辑块.
 struct HistoryPage: View {
     @Environment(AppModel.self) private var model

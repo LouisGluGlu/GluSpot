@@ -474,19 +474,3 @@ struct SearchPage: View {
 }
 
 /// The platforms a song is on: small squares, each half over the next.
-struct Marks: View {
-    let platforms: [String]
-    private static let look: [String: (String, Color)] = ["netease": ("网", Brand.netease), "qq": ("Q", Color(red: 0.19, green: 0.76, blue: 0.49)),
-                                                          "apple": ("A", Color(red: 0.98, green: 0.18, blue: 0.28)), "kugou": ("酷", Color(red: 0.17, green: 0.64, blue: 0.98)),
-                                                          "soda": ("汽", Color(Rgb(hex: 0x2A2A2E))), "kuwo": ("我", Color(Rgb(hex: 0xFF8A00))), "spotify": ("S", Color(Rgb(hex: 0x1DB954))),
-                                                          "file": ("文", Color(Rgb(hex: 0x8E8E93)))]
-    var body: some View {
-        HStack(spacing: -6) {
-            ForEach(Array(platforms.prefix(4).enumerated()), id: \.element) { i, p in
-                let l = Self.look[p] ?? ("G", Brand.gluspot)
-                Text(l.0).font(.system(size: 10, weight: .black)).foregroundStyle(.white).frame(width: 18, height: 18)
-                    .background(l.1, in: .rect(cornerRadius: 5.5)).shadow(radius: 1).zIndex(Double(-i))
-            }
-        }
-    }
-}

@@ -38,7 +38,9 @@ struct AddToListSheet: View {
                 }
             }
             .navigationTitle(songs.count == 1 ? "加入歌单" : "\(songs.count) 首加入歌单")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar { Button("取消") { dismiss() } }
             .alert("新建歌单", isPresented: $making) {
                 TextField("歌单名", text: $name)
@@ -54,6 +56,7 @@ struct AddToListSheet: View {
     }
 }
 
+#if os(iOS)
 /// A GluSpot list: at once with what is here, then with what its platforms have now.
 struct GsListPage: View {
     @Environment(AppModel.self) private var model
@@ -95,6 +98,8 @@ struct GsListPage: View {
         .modifier(DeleteList(id: id, asking: $deleting) { dismiss() })
     }
 }
+
+#endif
 
 /// Deleting a list, then (where 允许删除平台歌单 is on) asking about the platform's.
 struct DeleteList: ViewModifier {
@@ -166,7 +171,9 @@ struct RestoreSheet: View {
                 }
             }
             .navigationTitle("恢复平台歌单")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
@@ -217,7 +224,9 @@ struct UndoSheet: View {
                 Section { Picker("保留步数", selection: $undo.limit) { ForEach(1...UndoLog.most, id: \.self) { Text("\($0)").tag($0) } }.pickerStyle(.segmented) } header: { Text("保留步数") }
             }
             .navigationTitle("撤回")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
         }
         .presentationDetents([.medium, .large])
     }
@@ -270,7 +279,9 @@ struct ManageSheet: View {
                 }
             }
             .navigationTitle("歌单管理")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar { Button("完成") { save(); dismiss() } }
         }
     }
@@ -282,6 +293,7 @@ struct ManageSheet: View {
     }
 }
 
+#if os(iOS)
 /// A platform's playlist: the one here that comes from it, when there is one.
 struct PlatformList: View {
     @Environment(AppModel.self) private var model
@@ -291,3 +303,4 @@ struct PlatformList: View {
         if let l = model.gs.live.first(where: { $0.sources.contains { $0.key == key } }) { GsListPage(id: l.id) } else { PlaylistPage(playlist: playlist) }
     }
 }
+#endif

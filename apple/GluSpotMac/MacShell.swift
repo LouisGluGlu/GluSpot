@@ -53,9 +53,11 @@ struct MacRootView: View {
         }
         .tint(accent)
         .sheet(isPresented: $model.loginOpen) { MacLoginSheet(platform: model.login ?? .netease) }
-        .alert("出错了", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("好") { model.error = nil }
-        } message: { Text(model.error ?? "") }
+        // Errors and notices (`model.toast`) both pass through `model.error`: a toast, as on the phone.
+        .overlay(alignment: .bottom) { MacToast() }
+        .sheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { if $0 == nil { model.adding = nil } })) { b in
+            MacAddToList(songs: b.songs).environment(model).environment(player)
+        }
         .onChange(of: player.current == nil) { _, none in if none { shell.playerUp = false } }
         .onChange(of: model.route) { _, r in
             guard let r else { return }
