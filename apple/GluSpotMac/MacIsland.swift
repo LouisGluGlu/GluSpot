@@ -65,7 +65,8 @@ final class MacIslandState {
     var notch = CGRect.zero
     var size = CGSize.zero
     /// The song's one lyric width.
-    var lyricWidth: CGFloat = 200
+    var lyricWidth: CGFloat = 258
+    var titleWidth: CGFloat = 120
 }
 
 // MARK: - controller
@@ -136,10 +137,6 @@ final class MacIsland {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scan(force: true) }
         }
-        // A click anywhere else folds the expanded island.
-        outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.fold() }
-        }
         let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
@@ -196,7 +193,7 @@ final class MacIsland {
 
     // MARK: one width per song
 
-    private static let lyricFont = NSFont.systemFont(ofSize: 15, weight: .bold)
+    private static let lyricFont = NSFont.systemFont(ofSize: 14, weight: .bold)
 
     private func measure() {
         guard let p = model?.player, let s = p.current else { return }
@@ -208,7 +205,11 @@ final class MacIsland {
         // The 60th percentile fits a typical line; longer ones scroll.
         let song = widths.isEmpty ? 0 : widths[Int((Double(widths.count - 1) * 0.6).rounded())]
         let content = max(song, w(s.title) * 0.64)
-        state.lyricWidth = min(457 - 64, max(322 - 64, content))
+        let lw = min(457.5 - 64.5, max(322.5 - 64.5, content))
+        if state.lyricWidth != lw { state.lyricWidth = lw }
+        let title = (s.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 13, weight: .bold)]).width
+        let artist = (s.artist as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 10)]).width
+        state.titleWidth = max(title, artist * 0.88)
     }
 
     // MARK: layout
@@ -216,14 +217,16 @@ final class MacIsland {
     /// The compact island's screen rectangle (Cocoa coordinates) for a place.
     private func compactRect(_ place: MacIslandMode) -> CGRect {
         let b = state.bar, s = b.screen
-        let wide = 8 + 20 + 12 + state.lyricWidth + 12 + 22 + 8
+        // Old compact width: lead (9 + 45 + 32) × 0.75 plus the song's lyric width, 322.5…457.5.
+        let wide = 64.5 + state.lyricWidth
         switch place {
         case .top:
             if let n = b.notch {
                 let ear = n.height
                 return CGRect(x: n.minX - ear, y: s.maxY - n.height, width: n.width + ear * 2, height: n.height)
             }
-            let h: CGFloat = 36
+            // No notch: the whole island hangs from the top edge, as tall as the menu bar.
+            let h = b.menuHeight
             return CGRect(x: s.midX - wide / 2, y: s.maxY - h, width: wide, height: h)
         case .free:
             let h: CGFloat = 36
@@ -253,7 +256,7 @@ final class MacIsland {
     /// The expanded island: grows down from the top (top / menu bar) or around the compact island (free).
     private func openRect(_ c: CGRect, _ place: MacIslandMode) -> CGRect {
         let s = state.bar.screen
-        let w = min(705, max(352, (58 + 16 + 15 + 132 + 48) * u + max(state.lyricWidth * 0.82, 220))), h: CGFloat = 148
+        let w = min(705, max(352.5, (58 + 16 + 15 + 132 + 48) * u + max(state.titleWidth, state.lyricWidth * 0.82))), h: CGFloat = 132
         var x = c.midX - w / 2
         x = min(max(x, s.minX + 6), s.maxX - w - 6)
         switch place {
@@ -284,12 +287,14 @@ final class MacIsland {
         func local(_ r: CGRect) -> CGRect { CGRect(x: r.minX - canvas.minX, y: canvas.maxY - r.maxY, width: r.width, height: r.height) }
         var t = Transaction()
         t.disablesAnimations = true
+        // Only real changes: a rewrite every tick would cut a running spring short.
+        let n = shown == .top ? state.bar.notch.map(local) ?? .zero : .zero
         withTransaction(t) {
             if state.place != shown { state.place = shown }
-            state.compact = local(c)
-            state.open = local(o)
-            state.notch = shown == .top ? state.bar.notch.map(local) ?? .zero : .zero
-            state.size = canvas.size
+            if state.compact != local(c) { state.compact = local(c) }
+            if state.open != local(o) { state.open = local(o) }
+            if state.notch != n { state.notch = n }
+            if state.size != canvas.size { state.size = canvas.size }
         }
         if panel.frame != canvas { panel.setFrame(canvas, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -298,7 +303,7 @@ final class MacIsland {
     // MARK: pointer
 
     private func tap() {
-        withAnimation(.spring(duration: 0.45, bounce: 0.18)) { state.expanded.toggle() }
+        withAnimation(.spring(duration: 0.5, bounce: 0.16)) { state.expanded.toggle() }
     }
 
     private func fold() {
@@ -443,33 +448,63 @@ struct MacIslandActions {
 struct MacIslandView: View {
     @Environment(Player.self) private var player
     @Environment(MacIslandState.self) private var state
+    @Environment(\.colorScheme) private var scheme
     let actions: MacIslandActions
+    @State private var leaving: Task<Void, Never>?
+
+    /// Old "solid album" face: the cover's most occupied colour, chroma-restrained; black around a notch,
+    /// the system surface without a cover.
+    private var album: Rgb? {
+        guard state.notch == .zero, let top = player.pool.max(by: { $0.share < $1.share }) else { return nil }
+        return SolidAlbum.field(top.color)
+    }
+    private var face: Color {
+        if let a = album { return Color(red: a.r, green: a.g, blue: a.b) }
+        return scheme == .dark || state.notch != .zero ? .black : Color(white: 0.957)
+    }
+    private var dark: Bool {
+        if let a = album { return SeaColors.contrast(Rgb(r: 1, g: 1, b: 1), a) > SeaColors.contrast(Rgb(r: 0, g: 0, b: 0), a) }
+        return scheme == .dark || state.notch != .zero
+    }
+    private var ink: NSColor { dark ? .white : NSColor(white: 0, alpha: 0.96) }
 
     var body: some View {
         let open = state.expanded
         let r = open ? state.open : squashed(state.compact)
-        let flat = state.place != .free
-        let radius = open ? 30 * u : r.height / 2
         ZStack(alignment: .topLeading) {
             Color.clear
             if state.place == .bar, !open {
                 barStrip(r)
             } else {
-                // The black body: one shape that grows between compact and expanded.
-                Group {
-                    if flat { NotchShape(bottom: radius, flare: state.notch == .zero ? 0 : 6).fill(.black) }
-                    else { RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.black) }
-                }
-                .frame(width: r.width, height: r.height)
-                .contentShape(.rect)
-                .gesture(press)
-                .offset(x: r.minX, y: r.minY)
-                if open { expanded(r).transition(.opacity) }
-                else { compact(r).transition(.opacity) }
+                body(r, open: open)
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                if open { expanded(r).transition(.opacity) } else { compact(r).transition(.opacity) }
             }
         }
         .frame(width: state.size.width, height: state.size.height, alignment: .topLeading)
-        .environment(\.colorScheme, .dark)
+        .animation(.easeInOut(duration: 0.6), value: album)
+    }
+
+    /// One shape for every size, so compact ↔ expanded is a single spring; a Liquid Glass rim around it.
+    @ViewBuilder private func body(_ r: CGRect, open: Bool) -> some View {
+        let rim: CGFloat = 1.5
+        if state.place == .free {
+            let radius = open ? 30 * u : r.height / 2
+            RoundedRectangle(cornerRadius: max(0, radius - rim), style: .continuous).fill(face).padding(rim)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .gesture(press)
+                .onHover(perform: hover)
+        } else {
+            let radius = open ? 30 * u : state.notch != .zero ? 10 : 12
+            NotchShape(bottom: max(0, radius - rim), flare: state.notch == .zero ? 0 : 6).fill(face)
+                .padding([.horizontal, .bottom], rim)
+                .glassEffect(.regular, in: NotchShape(bottom: radius, flare: state.notch == .zero ? 0 : 6))
+                .contentShape(NotchShape(bottom: radius))
+                .gesture(press)
+                .onHover(perform: hover)
+        }
     }
 
     private func squashed(_ r: CGRect) -> CGRect {
@@ -477,7 +512,8 @@ struct MacIslandView: View {
         return CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * (1 - 0.5 * state.squash))
     }
 
-    /// A click toggles the expanded island; a drag moves it between the places.
+    /// Old click rules: a click opens the expanded island or folds it; a double click folds it; a drag moves
+    /// it between the places.
     private var press: some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { v in if hypot(v.translation.width, v.translation.height) > 3 || state.dragging { actions.drag() } }
@@ -486,12 +522,29 @@ struct MacIslandView: View {
             }
     }
 
+    /// Leaving the expanded island folds it after half a second (old `left_stack_at`, 0.5 s).
+    private func hover(_ inside: Bool) {
+        leaving?.cancel()
+        guard !inside, state.expanded else { return }
+        leaving = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, state.expanded else { return }
+            actions.tap()
+        }
+    }
+
     private var pigment: Color {
-        // The cover's colour, lifted to read as a small stroke on black (old `_sea_level_bar_color`).
         let c = NSColor(Color(player.tint ?? Rgb(r: 0.56, g: 0.56, b: 0.58))).usingColorSpace(.deviceRGB) ?? .gray
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         return Color(hue: h, saturation: min(s, 0.75), brightness: max(0.82, b))
+    }
+
+    /// The cover opens the player window (old `music:open_surface`).
+    private func coverButton(_ side: CGFloat, radius: CGFloat) -> some View {
+        Button(action: actions.cover) { cover(side, radius: radius) }
+            .buttonStyle(.plain)
+            .help("打开播放页")
     }
 
     // MARK: compact
@@ -500,32 +553,34 @@ struct MacIslandView: View {
         if state.notch != .zero {
             // Around a notch: the cover in the left ear, the bars in the right; nothing under the notch.
             let ear = state.notch.minX - r.minX, side = max(8, r.height - 12)
-            cover(side, radius: 4).position(x: r.minX + ear / 2, y: r.midY).allowsHitTesting(false)
+            coverButton(side, radius: 4).position(x: r.minX + ear / 2, y: r.midY)
             MacIslandBars(color: pigment).frame(width: 16, height: 12)
                 .position(x: state.notch.maxX + (r.maxX - state.notch.maxX) / 2, y: r.midY).allowsHitTesting(false)
         } else {
-            let side = r.height - 16
-            HStack(spacing: 12) {
-                cover(side, radius: min(side / 4, r.height / 2 - 8))
-                MacIslandLyric(width: max(0, r.width - side - 22 - 16 - 24), size: 15, centered: true, ink: .white)
-                MacIslandBars(color: pigment).frame(width: 22, height: 18)
+            // Old compact: cover inset 5 (8 when free), the line centred in the rest.
+            let inset: CGFloat = state.place == .free ? 8 : 5, side = r.height - inset * 2
+            HStack(spacing: 10) {
+                coverButton(side, radius: min(5, side / 4))
+                MacIslandLyric(width: max(0, r.width - side - inset * 2 - 20), size: 14, centered: true, ink: ink)
+                    .allowsHitTesting(false)
             }
-            .padding(.horizontal, 8)
-            .frame(width: r.width, height: r.height)
+            .padding(.leading, inset)
+            .padding(.trailing, 10)
+            .frame(width: r.width, height: r.height, alignment: .leading)
             .offset(x: r.minX, y: r.minY)
-            .allowsHitTesting(false)
         }
     }
 
-    /// In the menu bar: cover and the line, no background, ink following the system appearance.
+    /// In the menu bar: cover and the line, no background, ink following the menu bar.
     private func barStrip(_ r: CGRect) -> some View {
         let side = r.height - 8
         // The menu bar's text colour follows the wallpaper, not the app: read it off our status-bar window.
         let bar = NSApp.windows.first { String(describing: type(of: $0)).contains("StatusBar") }?.effectiveAppearance ?? NSApp.effectiveAppearance
-        let dark = bar.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let darkBar = bar.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         return HStack(spacing: 8) {
-            cover(side, radius: 4)
-            MacIslandLyric(width: max(0, r.width - side - 20), size: 13, centered: false, ink: dark ? .white : .black)
+            coverButton(side, radius: 4)
+            MacIslandLyric(width: max(0, r.width - side - 20), size: 13, centered: false, ink: darkBar ? .white : .black)
+                .allowsHitTesting(false)
         }
         .padding(.horizontal, 6)
         .frame(width: r.width, height: r.height)
@@ -538,48 +593,71 @@ struct MacIslandView: View {
     }
 
     private func cover(_ side: CGFloat, radius: CGFloat) -> some View {
-        CoverImage(url: player.current?.artworkUrl ?? "", px: 120, radius: radius).frame(width: side, height: side)
+        CoverImage(url: player.current?.artworkUrl ?? "", px: 160, radius: radius).frame(width: side, height: side)
     }
 
-    // MARK: expanded (old `_paint_music_expanded`, standard layout)
+    // MARK: expanded (old standard layout: cover, title and artist, pause and next, three lyric rows)
 
     private func expanded(_ r: CGRect) -> some View {
         let top = state.notch == .zero ? 0 : state.notch.height
-        let s = player.current, side = 58 * u
-        return VStack(alignment: .leading, spacing: 10 * u) {
-            HStack(alignment: .top, spacing: 15 * u) {
-                Button(action: actions.cover) {
-                    cover(side, radius: 17 * u)
+        let s = player.current, ink = Color(nsColor: ink)
+        return VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                coverButton(41, radius: 10)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(s?.title ?? "").font(.system(size: 13, weight: .bold)).foregroundStyle(ink).lineLimit(1)
+                    Text(s?.artist ?? "").font(.system(size: 10, weight: .medium)).foregroundStyle(ink.opacity(0.5)).lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                .help("打开播放页")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s?.title ?? "").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.94)).lineLimit(1)
-                    Text(s?.artist ?? "").font(.system(size: 10)).foregroundStyle(.white.opacity(0.53)).lineLimit(1)
+                .padding(.top, 3)
+                Spacer(minLength: 8)
+                HStack(spacing: 7) {
+                    round(player.playing ? "pause.fill" : "play.fill") { player.toggle() }
+                    round("forward.end.fill") { player.next() }
                 }
-                .padding(.top, 2 * u)
-                Spacer(minLength: 0)
-                HStack(spacing: 18) {
-                    Button { player.previous() } label: { Image(systemName: "backward.fill") }
-                    Button { player.toggle() } label: { Image(systemName: player.playing ? "pause.fill" : "play.fill").font(.system(size: 20)) }
-                    Button { player.next() } label: { Image(systemName: "forward.fill") }
-                }
-                .font(.system(size: 15))
-                .foregroundStyle(.white)
-                .buttonStyle(.plain)
-                .frame(width: 132 * u)
-                .padding(.top, 12 * u)
+                .padding(.top, 6)
             }
-            MacIslandLyric(width: r.width - 16 * u - 22 * u, size: 17, centered: true, ink: .white)
-                .frame(maxHeight: .infinity)
+            MacIslandRows(width: r.width - 28, ink: self.ink)
+                .padding(.top, 6)
                 .allowsHitTesting(false)
+            Spacer(minLength: 0)
         }
-        .padding(.leading, 16 * u)
-        .padding(.trailing, 22 * u)
-        .padding(.top, top + 14 * u)
-        .padding(.bottom, 14 * u)
-        .frame(width: r.width, height: r.height, alignment: .topLeading)
+        .padding(.horizontal, 14)
+        .padding(.top, top + 11)
+        .frame(width: r.width, height: r.height, alignment: .top)
         .offset(x: r.minX, y: r.minY)
+    }
+
+    private func round(_ symbol: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(Color(nsColor: ink))
+                .frame(width: 26, height: 26)
+                .background(Color(nsColor: ink).opacity(0.07), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Previous line, the sung line with reading, next line (old expanded lyric viewport).
+private struct MacIslandRows: View {
+    @Environment(Player.self) private var player
+    let width: CGFloat
+    let ink: NSColor
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let lines = player.lyrics.lines, i = player.lyrics.index(at: player.livePositionMs + Reading.leadMs)
+            let ink = Color(nsColor: self.ink)
+            VStack(spacing: 6) {
+                Text(i > 0 && lines.indices.contains(i - 1) ? lines[i - 1].text : " ")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(ink.opacity(0.2)).lineLimit(1)
+                MacIslandLyric(width: width, size: 16, centered: true, ink: self.ink).frame(height: 22)
+                Text(lines.indices.contains(i + 1) ? lines[i + 1].text : " ")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(ink.opacity(0.2)).lineLimit(1)
+            }
+            .frame(width: width)
+            .animation(.spring(duration: 0.4), value: i)
+        }
     }
 }
 
@@ -710,5 +788,48 @@ struct MacMenuBarMenu: View {
             if let w = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) { w.makeKeyAndOrderFront(nil) } else { openWindow(id: "main") }
         }
         Button("退出 GluSpot") { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+}
+
+/// Old `restrained_field_color`: keep the cover tone's hue and lightness, cap OKLab chroma with a soft shoulder
+/// (reds lower), since a whole field reads far louder than the same pigment on a cover.
+enum SolidAlbum {
+    static func field(_ c: Rgb) -> Rgb {
+        var (l, a, b) = oklab(c)
+        let chroma = hypot(a, b)
+        guard chroma > 1e-6, c.saturation >= 0.08 else { return c }
+        let hue = atan2(b, a) * 180 / .pi
+        let redness = pow(max(0, cos((hue - 25) * .pi / 180)), 4)
+        let limit = 0.19 - (0.19 - 0.14) * redness, knee = limit * 0.7
+        guard chroma > knee else { return c }
+        let shoulder = limit - knee
+        let fraction = (knee + shoulder * (1 - exp(-(chroma - knee) / shoulder))) / chroma
+        l *= 1 - 0.25 * (1 - fraction)
+        a *= fraction; b *= fraction
+        return rgb(l, a, b)
+    }
+
+    private static func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+    private static func gam(_ v: Double) -> Double {
+        let x = min(1, max(0, v)); return x <= 0.0031308 ? 12.92 * x : 1.055 * pow(x, 1 / 2.4) - 0.055
+    }
+
+    private static func oklab(_ c: Rgb) -> (Double, Double, Double) {
+        let r = lin(c.r), g = lin(c.g), b = lin(c.b)
+        let l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        let m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        let s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+    }
+
+    private static func rgb(_ L: Double, _ a: Double, _ b: Double) -> Rgb {
+        let l = pow(L + 0.3963377774 * a + 0.2158037573 * b, 3)
+        let m = pow(L - 0.1055613458 * a - 0.0638541728 * b, 3)
+        let s = pow(L - 0.0894841775 * a - 1.2914855480 * b, 3)
+        return Rgb(r: gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+                   g: gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                   b: gam(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
     }
 }
