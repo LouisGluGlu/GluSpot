@@ -6,13 +6,34 @@ import SwiftUI
 //
 // - Three places: 自由 (free, dragged anywhere), 吸顶 (top: around the notch, or without one the whole
 //   island hanging from the top edge, centred), 状态栏 (in the menu bar, no background).
-// - Dragging: the place is where the pointer is — in the menu bar band 状态栏, just under it 吸顶, lower
-//   自由 — shown live while dragging and kept on release. From top, pushing up squashes it, and past half
-//   it goes into the menu bar; along the menu bar a 状态栏 island slides.
+// - Dragging: the place is where the pointer is — in the menu bar, its middle (the notch, or where a top
+//   island hangs) is 吸顶 and its sides 状态栏; below the menu bar 自由. Shown live while dragging (with some
+//   slack before it changes) and kept on release.
+// - Another app in full screen: around a notch the island stays at the top with its lyric block beside it;
+//   without one it goes into the menu bar, and only when the menu bar stays shown in full screen.
+// - A notch screen can show a lyric block left of, under or right of the island (menu or drag).
 // - A click opens the expanded island or folds it; a click on its cover turns it into the window.
 //   Island and window are one player: never both on screen.
 // - One width for the whole song: the 60th percentile of its line widths, so lines never resize it.
 // - Every drawn part has a non-zero alpha floor, so clicks land on it instead of passing through.
+
+/// Where the lyric block sits around a notch.
+enum MacLyricSide: String, CaseIterable, Identifiable {
+    case left, below, right, hidden
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .left: "岛左"
+        case .below: "岛下"
+        case .right: "岛右"
+        case .hidden: "隐藏"
+        }
+    }
+    static var stored: MacLyricSide {
+        get { MacLyricSide(rawValue: UserDefaults.standard.string(forKey: "mac.island.lyricSide") ?? "") ?? .hidden }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "mac.island.lyricSide") }
+    }
+}
 
 enum MacIslandMode: String, CaseIterable, Identifiable {
     case free, top, bar, off
@@ -45,6 +66,10 @@ struct MacMenuBarGeometry: Equatable {
     var notch: CGRect?
     var menuHeight: CGFloat = 24
     var iconsStart: CGFloat = .infinity
+    /// Another app fills this screen in full screen.
+    var fullscreen = false
+    /// The user keeps the menu bar shown in full screen (System Settings › Menu Bar).
+    var menuInFullscreen = false
 }
 
 /// Old `VISUAL_SCALE`: the free island's measures are the Windows ones × 0.75.
@@ -55,8 +80,6 @@ final class MacIslandState {
     static let shared = MacIslandState()
     var bar = MacMenuBarGeometry()
     var expanded = false
-    /// 0…1 while pushing a top island up into the menu bar.
-    var squash: CGFloat = 0
     var dragging = false
     /// The place being drawn (follows a drag before it is kept).
     var place = MacIslandMode.top
@@ -65,6 +88,11 @@ final class MacIslandState {
     var open = CGRect.zero
     var notch = CGRect.zero
     var size = CGSize.zero
+    /// The lyric block around a notch (panel coordinates), and the side it is drawn for.
+    var block = CGRect.zero
+    var blockSide = MacLyricSide.hidden
+    /// The song has translations and 翻译 is on: a top island shows them under the line.
+    var translated = false
     /// The song's one lyric width.
     var lyricWidth: CGFloat = 258
     var titleWidth: CGFloat = 120
@@ -87,21 +115,36 @@ final class MacIsland {
     /// The island's screen rectangle while dragged (Cocoa coordinates).
     private var dragRect: CGRect?
     private var grab = CGPoint.zero
-    private var dragStart = CGPoint.zero
     private var widthKey = ""
     /// Screen rects last drawn, so a change of place can spring from them.
-    private var drawn: (c: CGRect, o: CGRect, canvas: CGRect)?
+    private var drawn: (c: CGRect, o: CGRect, block: CGRect, canvas: CGRect)?
     private var morphUntil = Date.distantPast
     private var morphCanvas = CGRect.null
-    /// The drag has left the island's place; from then on `preview` is the place under the pointer.
-    private var left = false
+    /// The place drawn under the pointer while dragging.
     private var preview = MacIslandMode.free
+    /// The lyric block is being dragged, not the island.
+    private var blockDrag: CGRect?
+    private var blockPreview = MacLyricSide.right
+    private var translationKey = ""
+    private var songTranslated = false
     private var outsideSince: Date?
 
     /// Old island motion: response 0.34, damping 0.76 for every size and place change.
     static let spring = Animation.spring(response: 0.34, dampingFraction: 0.76)
 
-    private var place: MacIslandMode { model?.macIsland ?? .off }
+    /// The kept place, or what full screen turns it into.
+    private var place: MacIslandMode {
+        let kept = model?.macIsland ?? .off
+        guard kept != .off, state.bar.fullscreen else { return kept }
+        if state.bar.notch != nil { return .top }
+        return state.bar.menuInFullscreen ? .bar : .off
+    }
+
+    /// The lyric block's side: the kept one; in full screen around a notch it is always shown.
+    private var lyricSide: MacLyricSide {
+        let kept = MacLyricSide.stored
+        return state.bar.fullscreen && kept == .hidden ? .right : kept
+    }
 
     /// Island, window and full screen are one player at three sizes: while the window is open (any page,
     /// covered or not), there is no island.
@@ -141,7 +184,8 @@ final class MacIsland {
         p.onDrag = { [weak self] ended in if ended { self?.dropped() } else { self?.drag() } }
         let host = MacIslandHost(rootView: AnyView(MacIslandView(actions: .init(
             tap: { [weak self] in self?.tap() },
-            cover: { [weak self] in self?.openPlayer() }))
+            cover: { [weak self] in self?.openPlayer() },
+            block: { [weak self] in self?.blockMenu() }))
             .environment(model).environment(model.player).environment(state)))
         host.sizingOptions = []
         p.contentView = host
@@ -157,9 +201,17 @@ final class MacIsland {
 
     func placeChanged() { state.expanded = false; layout(morph: true) }
 
+    func screenChanged() { scan(force: true); layout(morph: true) }
+
     private func tick() {
         scan(force: false)
         measure()
+        if let p = model?.player, let s = p.current {
+            let key = "\(s.id)#\(p.lyrics.lines.count)"
+            if key != translationKey { translationKey = key; songTranslated = p.lyrics.lines.contains { !$0.translation.isEmpty } }
+            let t = songTranslated && model?.showTranslation == true
+            if state.translated != t { state.translated = t; layout(morph: true) }
+        }
         if !state.dragging { layout() }
         watchPointer()
     }
@@ -183,7 +235,9 @@ final class MacIsland {
         guard force || Date().timeIntervalSince(lastScan) > 1 else { return }
         lastScan = Date()
         let screens = NSScreen.screens
-        guard let screen = screens.first(where: { $0.auxiliaryTopLeftArea != nil }) ?? screens.first else { return }
+        let chosen = UserDefaults.standard.integer(forKey: "mac.island.screen")
+        guard let screen = screens.first(where: { Self.displayID($0) == chosen && chosen != 0 })
+                ?? screens.first(where: { $0.auxiliaryTopLeftArea != nil }) ?? screens.first else { return }
         var b = MacMenuBarGeometry()
         b.screen = screen.frame
         let bar = screen.frame.maxY - screen.visibleFrame.maxY
@@ -201,7 +255,32 @@ final class MacIsland {
         }
         let cgTop = (screens.first?.frame.maxY ?? screen.frame.maxY) - screen.frame.maxY
         b.iconsStart = Self.iconsStart(screen.frame, cgTop: cgTop, height: b.menuHeight)
-        if b != state.bar { state.bar = b; layout() }
+        b.fullscreen = Self.fullscreen(screen.frame, cgTop: cgTop)
+        b.menuInFullscreen = Self.menuInFullscreen
+        if b != state.bar { state.bar = b; layout(morph: true) }
+    }
+
+    static func displayID(_ s: NSScreen) -> Int {
+        (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.intValue ?? 0
+    }
+
+    /// Another app's window covers the whole screen, menu bar included (no permission needed).
+    private static func fullscreen(_ frame: CGRect, cgTop: CGFloat) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return false }
+        let me = Int(ProcessInfo.processInfo.processIdentifier)
+        return list.contains { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 0, (w[kCGWindowOwnerPID as String] as? Int) != me,
+                  let d = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: d) else { return false }
+            return abs(r.minY - cgTop) < 1 && abs(r.minX - frame.minX) < 1 && abs(r.width - frame.width) < 1 && abs(r.height - frame.height) < 1
+        }
+    }
+
+    /// System Settings › Menu Bar › 自动隐藏和显示菜单栏: shown in full screen only when set to 永不.
+    private static var menuInFullscreen: Bool {
+        let any = kCFPreferencesAnyApplication
+        let always = CFPreferencesCopyAppValue("_HIHideMenuBar" as CFString, any) as? Bool ?? false
+        let full = CFPreferencesCopyAppValue("AppleMenuBarVisibleInFullscreen" as CFString, any) as? Bool ?? false
+        return full && !always
     }
 
     /// Left end of the status icons on this screen (status-level windows along the top; no permission).
@@ -247,13 +326,16 @@ final class MacIsland {
         let wide = 64.5 + state.lyricWidth
         switch place {
         case .top:
+            // 纯色: room for the outline's curve into the screen edge on both sides.
+            let f = topFlare
             if let n = b.notch {
-                let ear = n.height
+                let ear = n.height + f
                 return CGRect(x: n.minX - ear, y: s.maxY - n.height, width: n.width + ear * 2, height: n.height)
             }
-            // No notch: the whole island hangs from the top edge, as tall as the menu bar.
-            let h = b.menuHeight
-            return CGRect(x: s.midX - wide / 2, y: s.maxY - h, width: wide, height: h)
+            // No notch: the whole island hangs from the top edge, as tall as the menu bar (a line taller
+            // with translations).
+            let h = b.menuHeight + (state.translated ? 15 : 0)
+            return CGRect(x: s.midX - wide / 2 - f, y: s.maxY - h, width: wide + f * 2, height: h)
         case .free:
             let h: CGFloat = 36
             let at = UserDefaults.standard.object(forKey: "mac.island.free") as? [Double]
@@ -271,6 +353,9 @@ final class MacIsland {
         }
     }
 
+    /// The 纯色 top outline's curve into the screen edge (the view draws it as `flare`, 12 pt).
+    private var topFlare: CGFloat { model?.background.solidFamily == true ? 12 : 0 }
+
     private var barWidth: CGFloat { let h = state.bar.menuHeight; return 6 + (h - 8) + 8 + min(state.lyricWidth, 300) + 6 }
 
     /// The menu-bar island starting at x, kept left of the status icons and off the notch.
@@ -283,6 +368,25 @@ final class MacIsland {
             x = x + w / 2 < n.midX ? n.minX - 6 - w : min(n.maxX + 6, hi)
         }
         return CGRect(x: x, y: s.maxY - h, width: w, height: h)
+    }
+
+    /// The lyric block around a notch: in the menu bar beside the island, or hanging under it.
+    private func blockRect(_ side: MacLyricSide) -> CGRect? {
+        let b = state.bar, s = b.screen
+        guard b.notch != nil else { return nil }
+        let t = compactRect(.top), h = b.menuHeight, w = min(state.lyricWidth, 300) + 24
+        switch side {
+        case .left:
+            let x = max(s.minX + 8, t.minX - 8 - w)
+            return CGRect(x: x, y: s.maxY - h, width: t.minX - 8 - x, height: h)
+        case .right:
+            let x = t.maxX + 8, room = b.iconsStart - 8 - x
+            return room > 60 ? CGRect(x: x, y: s.maxY - h, width: min(w, room), height: h) : nil
+        case .below:
+            return CGRect(x: t.midX - w / 2, y: t.minY - 6 - 28, width: w, height: 28)
+        case .hidden:
+            return nil
+        }
     }
 
     /// Keeps a menu-bar island where it is drawn, by the thirds rule its width grows from.
@@ -301,8 +405,8 @@ final class MacIsland {
         switch place {
         case .top:
             // With a notch the content sits under it.
-            let extra = state.bar.notch?.height ?? 0
-            return CGRect(x: x, y: s.maxY - h - extra, width: w, height: h + extra)
+            let extra = state.bar.notch?.height ?? 0, f = topFlare
+            return CGRect(x: x - f, y: s.maxY - h - extra, width: w + f * 2, height: h + extra)
         case .bar: return CGRect(x: x, y: s.maxY - state.bar.menuHeight - 3 - h, width: w, height: h)
         default:
             let y = min(c.maxY, s.maxY - state.bar.menuHeight - 4) - h
@@ -322,9 +426,11 @@ final class MacIsland {
         let shown: MacIslandMode = dragRect != nil ? preview : place
         let c = dragRect ?? compactRect(place)
         let o = openRect(c, shown)
+        let side = blockDrag != nil ? blockPreview : lyricSide
+        let k = shown == .top && !state.expanded ? (blockDrag ?? blockRect(side)) : nil
         // The panel holds both, so the change between them animates inside it; its empty parts pass clicks.
         // While dragged it covers the screen, so the island can spring after the pointer in one space.
-        var canvas = state.dragging ? state.bar.screen : c.union(o).insetBy(dx: -14, dy: -14)
+        var canvas = state.dragging ? state.bar.screen : c.union(o).union(k ?? c).insetBy(dx: -14, dy: -14)
         let anim: Animation? = morph ? Self.spring : state.dragging ? .interactiveSpring(response: 0.16, dampingFraction: 0.86) : nil
         let from = anim != nil && panel.isVisible ? drawn : nil
         if morph, let from {
@@ -341,6 +447,7 @@ final class MacIsland {
                 state.size = canvas.size
                 state.compact = local(from.c)
                 state.open = local(from.o)
+                if from.block != .zero { state.block = local(from.block) }
                 if state.notch != .zero, let n = state.bar.notch { state.notch = local(n) }
             }
         }
@@ -352,10 +459,13 @@ final class MacIsland {
             if self.state.compact != local(c) { self.state.compact = local(c) }
             if self.state.open != local(o) { self.state.open = local(o) }
             if self.state.notch != n { self.state.notch = n }
+            let kb = k.map(local) ?? .zero
+            if self.state.block != kb { self.state.block = kb }
+            if self.state.blockSide != side { self.state.blockSide = side }
             if self.state.size != canvas.size { self.state.size = canvas.size }
         }
         if let anim, from != nil { withAnimation(anim, apply) } else { withTransaction(t, apply) }
-        drawn = (c, o, canvas)
+        drawn = (c, o, k ?? .zero, canvas)
         if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
@@ -391,63 +501,51 @@ final class MacIsland {
     }
 
     private func drag() {
-        let p = NSEvent.mouseLocation, b = state.bar
+        let p = NSEvent.mouseLocation
         if !state.dragging {
             state.dragging = true
             outsideSince = nil
             withAnimation(Self.spring) { state.expanded = false }
-            let c = compactRect(place)
-            grab = CGPoint(x: p.x - c.minX, y: c.maxY - p.y)
-            dragStart = p
-            left = false
-            preview = place
-        }
-        let band = b.screen.maxY - b.menuHeight
-        if !left {
-            switch place {
-            case .top:
-                let dy = p.y - dragStart.y
-                if dy > 0 {
-                    // Pushed up: squashed against the top edge; past half it goes into the menu bar.
-                    state.squash = min(1, dy / max(16, compactRect(.top).height))
-                    return
-                }
-                state.squash = 0
-                guard p.y < band - 6 else { return }
-            case .bar:
-                if p.y >= band - 6 {
-                    // Along the menu bar.
-                    storeBar(barRect(x: p.x - grab.x))
-                    layout()
-                    return
-                }
-            default: break
+            if let k = drawn?.block, k != .zero, k.insetBy(dx: -4, dy: -4).contains(p) {
+                blockDrag = k
+                blockPreview = lyricSide
+                grab = CGPoint(x: p.x - k.minX, y: k.maxY - p.y)
+            } else {
+                let c = compactRect(place)
+                grab = CGPoint(x: p.x - c.minX, y: c.maxY - p.y)
+                preview = place
             }
-            left = true
         }
-        follow(p)
+        if blockDrag != nil { followBlock(p) } else { follow(p) }
     }
 
-    /// Where a dragged island lands: the menu bar band, just under it, or anywhere lower.
+    /// The menu bar's middle, where a top island hangs (around the notch, or the centred island).
+    private func middle(slack: CGFloat) -> ClosedRange<CGFloat> {
+        let t = compactRect(.top)
+        return (t.minX - slack)...(t.maxX + slack)
+    }
+
+    /// Where a dragged island lands. In the menu bar its middle is 吸顶 and its sides 状态栏; below it 自由.
+    /// The current place keeps some slack, so the island does not flick between places at a boundary.
     private func zone(_ p: CGPoint) -> MacIslandMode {
         let b = state.bar, band = b.screen.maxY - b.menuHeight
-        if p.y >= band { return .bar }
-        if p.y >= band - 70 { return .top }
-        return .free
+        let inBar = preview == .free ? p.y >= band - 4 : p.y >= band - 22
+        guard inBar else { return .free }
+        let slack: CGFloat = preview == .top ? 36 : 8
+        return middle(slack: slack).contains(p.x) ? .top : .bar
     }
 
     /// Draws the island as it would land under the pointer; springs when that place changes.
     private func follow(_ p: CGPoint) {
-        let z = zone(p), s = state.bar.screen
+        let z = zone(p)
         let changed = dragRect == nil || z != preview
         preview = z
         switch z {
         case .bar:
             dragRect = barRect(x: p.x - min(grab.x, barWidth - 10))
         case .top:
-            // Attached at the top; without a notch it still follows the pointer sideways.
-            let t = compactRect(.top)
-            dragRect = state.bar.notch != nil ? t : t.offsetBy(dx: min(max(p.x - min(grab.x, t.width - 10), s.minX + 4), s.maxX - t.width - 4) - t.minX, dy: 0)
+            // Held at its place: the middle of the menu bar.
+            dragRect = compactRect(.top)
         default:
             let w = compactRect(.free).width, h: CGFloat = 36
             dragRect = CGRect(x: p.x - min(grab.x, w - 10), y: p.y + min(grab.y, h - 6) - h, width: w, height: h)
@@ -455,22 +553,62 @@ final class MacIsland {
         layout(morph: changed)
     }
 
+    /// The lyric block follows the pointer and lands left of, under or right of the island.
+    private func followBlock(_ p: CGPoint) {
+        let t = compactRect(.top)
+        let z: MacLyricSide = p.y < t.minY - 4 ? .below : p.x < t.midX ? .left : .right
+        let changed = z != blockPreview
+        blockPreview = z
+        let size = (blockRect(z) ?? blockDrag ?? .zero).size
+        blockDrag = CGRect(x: p.x - min(grab.x, size.width - 10), y: p.y + min(grab.y, size.height - 4) - size.height,
+                           width: size.width, height: size.height)
+        layout(morph: changed)
+    }
+
     private func dropped() {
         guard state.dragging else { return }
         state.dragging = false
+        if blockDrag != nil {
+            MacLyricSide.stored = blockPreview
+            blockDrag = nil
+            layout(morph: true)
+            return
+        }
         var next = place
-        if !left {
-            if place == .top, state.squash > 0.5 { next = .bar; storeBar(barRect(x: dragStart.x - barWidth / 2)) }
-        } else if let r = dragRect {
+        if let r = dragRect {
             next = preview
             if next == .bar { storeBar(r) }
             if next == .free { UserDefaults.standard.set([Double(r.minX), Double(r.maxY)], forKey: "mac.island.free") }
         }
         dragRect = nil
-        left = false
-        withAnimation(Self.spring) { state.squash = 0 }
         if next != place, let model { model.macIsland = next } else { layout(morph: true) }
     }
+
+    /// A click on the lyric block: where it goes.
+    private func blockMenu() {
+        let menu = NSMenu()
+        for side in MacLyricSide.allCases {
+            let item = MacClosureItem(title: side.label) { [weak self] in
+                MacLyricSide.stored = side
+                self?.layout(morph: true)
+            }
+            item.state = side == MacLyricSide.stored ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+}
+
+/// A menu item that runs a closure.
+final class MacClosureItem: NSMenuItem {
+    private let run: () -> Void
+    init(title: String, run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(fire), keyEquivalent: "")
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError() }
+    @objc private func fire() { run() }
 }
 
 /// A borderless panel above the menu bar that never takes focus.
@@ -568,28 +706,38 @@ struct IslandShape: Shape {
 struct MacIslandActions {
     let tap: () -> Void
     let cover: () -> Void
+    let block: () -> Void
 }
 
 struct MacIslandView: View {
+    @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(MacIslandState.self) private var state
     @Environment(\.colorScheme) private var scheme
     let actions: MacIslandActions
 
-    /// Old "solid album" face: the cover's most occupied colour, chroma-restrained; black around a notch,
-    /// the system surface without a cover.
+    /// 灵动 theme: a top island keeps the notch's black inside.
+    private var blackTop: Bool { state.place == .top && !model.background.solidFamily }
+    /// 纯色 theme on top: the outline curves out into the screen edge, black at the top, then the theme colour.
+    private var flaredTop: Bool { state.place == .top && model.background.solidFamily }
+    /// Old "solid album" face: the cover's most occupied colour, chroma-restrained; the system surface
+    /// without a cover.
     private var album: Rgb? {
-        guard state.notch == .zero, let top = player.pool.max(by: { $0.share < $1.share }) else { return nil }
+        guard !blackTop, let top = player.pool.max(by: { $0.share < $1.share }) else { return nil }
         return SolidAlbum.field(top.color)
     }
     private var face: Color {
+        if blackTop { return .black }
         if let a = album { return Color(red: a.r, green: a.g, blue: a.b) }
-        return scheme == .dark || state.notch != .zero ? .black : Color(white: 0.957)
+        return scheme == .dark ? .black : Color(white: 0.957)
     }
     private var dark: Bool {
+        if blackTop { return true }
         if let a = album { return SeaColors.contrast(Rgb(r: 1, g: 1, b: 1), a) > SeaColors.contrast(Rgb(r: 0, g: 0, b: 0), a) }
-        return scheme == .dark || state.notch != .zero
+        return scheme == .dark
     }
+    /// The outward curve where a 纯色 top island meets the screen edge.
+    private var flare: CGFloat { flaredTop ? 12 : state.place == .top && state.notch != .zero ? 6 : 0 }
     private var ink: NSColor { dark ? .white : NSColor(white: 0, alpha: 0.96) }
     /// The menu bar's text colour follows the wallpaper, not the app: read it off our status-bar window.
     private var barInk: NSColor {
@@ -599,14 +747,23 @@ struct MacIslandView: View {
 
     var body: some View {
         let open = state.expanded
-        let r = open ? state.open : squashed(state.compact)
+        let r = open ? state.open : state.compact
         ZStack(alignment: .topLeading) {
             Color.clear
             island(r, open: open)
                 .frame(width: r.width, height: r.height)
                 .offset(x: r.minX, y: r.minY)
             Group {
-                if open { expanded(r).transition(.opacity) } else { compact(r).transition(.opacity) }
+                if open {
+                    expanded(r).transition(.opacity)
+                } else {
+                    // Each place lays the island out its own way: cross-fade while the outline springs.
+                    compact(r).id(state.place).transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
+            }
+            if state.block != .zero {
+                lyricBlock(state.block)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
             if open, state.place == .bar {
                 // The menu-bar spot still answers while the card is open: a click there folds it.
@@ -624,7 +781,7 @@ struct MacIslandView: View {
     private func shape(open: Bool, height: CGFloat) -> IslandShape {
         switch state.place {
         case .top:
-            IslandShape(top: 0, bottom: open ? 30 * u : state.notch != .zero ? 10 : 12, flare: state.notch == .zero ? 0 : 6)
+            IslandShape(top: 0, bottom: open ? 30 * u : state.notch != .zero ? 10 : 12, flare: flare)
         case .bar:
             IslandShape(top: open ? 30 * u : 6, bottom: open ? 30 * u : 6)
         default:
@@ -639,9 +796,18 @@ struct MacIslandView: View {
         let bare = state.place == .bar && !open
         let fade: CGFloat = open ? 14 : 7
         let atTop = state.place == .top
+        // 纯色 on top: black where it meets the screen edge (and the notch), then the theme colour.
+        let notchEnd = state.notch == .zero ? 0 : state.notch.height / max(1, r.height)
+        let black = max(notchEnd, open ? 0.05 : 0.1)
+        let fill: AnyShapeStyle = flaredTop
+            ? AnyShapeStyle(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: black),
+                                                   .init(color: face, location: min(1, black + (open ? 0.2 : 0.4))), .init(color: face, location: 1)],
+                                           startPoint: .top, endPoint: .bottom))
+            : AnyShapeStyle(face)
         return ZStack {
-            s.fill(.clear).glassEffect(.regular, in: s)
-            s.fill(face)
+            // High-clarity Liquid Glass, seen where the face fades out toward the rim.
+            s.fill(.clear).glassEffect(.clear, in: s)
+            s.fill(fill)
                 .mask {
                     s.fill(.black)
                         .padding(EdgeInsets(top: atTop ? -fade * 2 : fade * 0.6, leading: fade * 0.6, bottom: fade * 0.6, trailing: fade * 0.6))
@@ -658,11 +824,6 @@ struct MacIslandView: View {
         .onTapGesture(perform: actions.tap)
     }
 
-    private func squashed(_ r: CGRect) -> CGRect {
-        guard state.squash > 0 else { return r }
-        return CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * (1 - 0.5 * state.squash))
-    }
-
     private var pigment: Color {
         let c = NSColor(Color(player.tint ?? Rgb(r: 0.56, g: 0.56, b: 0.58))).usingColorSpace(.deviceRGB) ?? .gray
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -672,10 +833,10 @@ struct MacIslandView: View {
 
     /// Where the cover sits inside the island, for the song-change light.
     private func coverCentre(_ r: CGRect, open: Bool) -> CGPoint {
-        if open { return CGPoint(x: 12 + 15, y: (state.notch == .zero ? 0 : state.notch.height) + 11 + 15) }
-        if state.notch != .zero { return CGPoint(x: (state.notch.minX - r.minX) / 2, y: r.height / 2) }
-        let inset: CGFloat = state.place == .free ? 6 : 4
-        return CGPoint(x: inset + (r.height - inset * 2) / 2, y: r.height / 2)
+        if open { return CGPoint(x: flare + 12 + 15, y: (state.notch == .zero ? 0 : state.notch.height) + 11 + 15) }
+        if state.notch != .zero { return CGPoint(x: flare + (state.notch.minX - r.minX - flare) / 2, y: r.height / 2) }
+        let inset: CGFloat = state.place == .free ? 6 : 4, side = min(r.height, 36) - inset * 2
+        return CGPoint(x: flare + inset + side / 2, y: r.height / 2)
     }
 
     /// The cover turns the island into the window (old `music:open_surface`); it flips on a song change.
@@ -684,7 +845,7 @@ struct MacIslandView: View {
             MacIslandFlipCover(url: player.current?.artworkUrl ?? "", side: side, radius: radius)
         }
         .buttonStyle(MacIslandPress())
-        .help("变为窗口")
+        .help("点按变为窗口")
     }
 
     // MARK: compact
@@ -703,23 +864,44 @@ struct MacIslandView: View {
             .offset(x: r.minX, y: r.minY)
         } else if state.notch != .zero {
             // Around a notch: the cover in the left ear, the bars in the right; nothing under the notch.
-            let ear = state.notch.minX - r.minX, side = max(8, r.height - 12)
-            coverButton(side, radius: 4).position(x: r.minX + ear / 2, y: r.midY)
+            let ear = state.notch.minX - r.minX - flare, side = max(8, r.height - 12)
+            coverButton(side, radius: 4).position(x: r.minX + flare + ear / 2, y: r.midY)
             MacIslandBars(color: pigment).frame(width: 16, height: 12)
-                .position(x: state.notch.maxX + (r.maxX - state.notch.maxX) / 2, y: r.midY).allowsHitTesting(false)
+                .position(x: state.notch.maxX + (r.maxX - flare - state.notch.maxX) / 2, y: r.midY).allowsHitTesting(false)
         } else {
-            // Old compact: cover inset 4 (6 when free), the line centred in the rest.
-            let inset: CGFloat = state.place == .free ? 6 : 4, side = r.height - inset * 2
+            // Old compact: cover inset 4 (6 when free), the line centred in the rest; on top with 翻译 the
+            // translation under it, smaller.
+            let inset: CGFloat = state.place == .free ? 6 : 4
+            let both = state.place == .top && state.translated
+            let side = (both ? r.height - 15 : r.height) - inset * 2, room = max(0, r.width - side - inset * 2 - 20 - flare * 2)
             HStack(spacing: 10) {
                 coverButton(side, radius: min(5, side / 5))
-                MacIslandLyric(width: max(0, r.width - side - inset * 2 - 20), size: 15, centered: true, ink: ink)
-                    .allowsHitTesting(false)
+                VStack(spacing: 1) {
+                    MacIslandLyric(width: room, size: 15, centered: true, ink: ink)
+                    if both { MacIslandTranslation(width: room, ink: ink) }
+                }
+                .allowsHitTesting(false)
             }
-            .padding(.leading, inset)
-            .padding(.trailing, 10)
+            .padding(.leading, inset + flare)
+            .padding(.trailing, 10 + flare)
             .frame(width: r.width, height: r.height, alignment: .leading)
             .offset(x: r.minX, y: r.minY)
         }
+    }
+
+    /// The lyric block around a notch: in the menu bar a clear-glass capsule with the menu bar's ink (unlike
+    /// the 状态栏 island, which has the cover and no glass); under the island a black capsule. A click picks
+    /// its place; it can also be dragged there.
+    private func lyricBlock(_ k: CGRect) -> some View {
+        let below = state.blockSide == .below
+        return MacIslandLyric(width: max(0, k.width - 20), size: 13, centered: true, ink: below ? .white : barInk)
+            .frame(width: k.width, height: k.height)
+            .background { Capsule().fill(below ? Color.black : Color.black.opacity(0.004)) }
+            .glassEffect(.clear, in: .capsule)
+            .contentShape(.capsule)
+            .onTapGesture(perform: actions.block)
+            .help("点按选择位置，或拖到岛左、岛下、岛右")
+            .offset(x: k.minX, y: k.minY)
     }
 
     // MARK: expanded (old standard layout: cover, title and artist, pause and next, three lyric rows)
@@ -749,7 +931,7 @@ struct MacIslandView: View {
                 .allowsHitTesting(false)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 12 + flare)
         .padding(.top, top + 11)
         .frame(width: r.width, height: r.height, alignment: .top)
         .offset(x: r.minX, y: r.minY)
@@ -801,10 +983,24 @@ private struct MacIslandFlipCover: View {
     let radius: CGFloat
     @State private var shown = ""
     @State private var angle: Double = 0
+    @State private var hovered = false
 
     var body: some View {
         CoverImage(url: shown.isEmpty ? url : shown, px: 160, radius: radius)
             .frame(width: side, height: side)
+            .overlay {
+                // Hovered: darkened, with the window sign, so the cover reads as "becomes the window".
+                ZStack {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.black.opacity(0.42))
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: max(7, side * 0.4), weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .opacity(hovered ? 1 : 0)
+                .scaleEffect(hovered ? 1 : 0.9)
+                .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hovered)
+            }
+            .onHover { hovered = $0 }
             .modifier(MacIslandFlip(angle: angle, radius: radius))
             .onAppear { shown = url }
             .onChange(of: url) { old, new in
@@ -880,6 +1076,27 @@ private struct MacIslandRows: View {
             }
             .frame(width: width)
             .animation(.spring(duration: 0.4), value: i)
+        }
+    }
+}
+
+/// The sung line's translation, under it on a top island.
+private struct MacIslandTranslation: View {
+    @Environment(Player.self) private var player
+    let width: CGFloat
+    let ink: NSColor
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            let lines = player.lyrics.lines, i = player.lyrics.index(at: player.livePositionMs + Reading.leadMs)
+            Text(lines.indices.contains(i) ? lines[i].translation : " ")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color(nsColor: ink).opacity(0.62))
+                .lineLimit(1)
+                .frame(width: width)
+                .id(i)
+                .transition(.opacity)
+                .animation(.spring(duration: 0.35), value: i)
         }
     }
 }
@@ -1006,6 +1223,8 @@ struct MacMenuBarMenu: View {
     @Environment(Player.self) private var player
     @Environment(\.openWindow) private var openWindow
     @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
+    @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
+    @AppStorage("mac.island.screen") private var screen = 0
 
     var body: some View {
         @Bindable var model = model
@@ -1026,7 +1245,17 @@ struct MacMenuBarMenu: View {
             ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) }
         }
         .pickerStyle(.inline)
-        Toggle("模拟刘海", isOn: $fakeNotch)
+        Picker("刘海歌词块", selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
+            ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
+        }
+        if NSScreen.screens.count > 1 {
+            // With several screens the island stays on one: the notch screen by default, or the one picked.
+            Picker("显示器", selection: Binding(get: { screen }, set: { screen = $0; MacIsland.shared.screenChanged() })) {
+                Text("自动").tag(0)
+                ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(MacIsland.displayID($0)) }
+            }
+        }
+        Toggle("模拟刘海", isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() }))
         Divider()
         Button("打开 GluSpot") {
             NSApp.activate()
