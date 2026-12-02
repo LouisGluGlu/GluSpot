@@ -139,7 +139,8 @@ struct MacMusicBar: View {
         HStack(spacing: 10) {
             Button { withAnimation(.appleSheet) { shell.playerUp = true } } label: {
                 HStack(spacing: 10) {
-                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: since == nil)) { t in
+                    // Under the player page nothing here is seen, so it rests and leaves the frames to the lyrics.
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: since == nil || shell.playerUp)) { t in
                         CoverImage(url: player.current?.artworkUrl ?? "", px: 120, radius: 17).frame(width: 34, height: 34)
                             .rotationEffect(.degrees(turned + (since.map { t.date.timeIntervalSince($0) * 30 } ?? 0)))
                     }
@@ -168,7 +169,7 @@ struct MacMusicBar: View {
         .buttonStyle(.plain)
         .padding(.leading, 8).padding(.trailing, 10)
         .frame(height: 50)
-        .overlay(alignment: .bottom) { MacHairline().padding(.horizontal, 22) }
+        .overlay(alignment: .bottom) { if !shell.playerUp { MacHairline().padding(.horizontal, 22) } }
         .glassEffect(.regular.tint(player.tint.map { Color($0).opacity(0.25) } ?? .clear).interactive(), in: .capsule)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
         .onChange(of: player.playing, initial: true) { _, on in
@@ -181,12 +182,13 @@ struct MacMusicBar: View {
 private struct MacBarLine: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
+    @Environment(MacShellState.self) private var shell
 
     var body: some View {
         if player.lyrics.lines.isEmpty {
             Text(player.current?.artist ?? "")
         } else {
-            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+            TimelineView(.animation(minimumInterval: 0.25, paused: shell.playerUp)) { _ in
                 let i = player.lyrics.index(at: player.livePositionMs)
                 Text(i >= 0 ? player.lyrics.lines[i].text : player.current?.artist ?? "")
                     .contentTransition(.opacity)

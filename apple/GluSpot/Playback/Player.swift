@@ -64,6 +64,9 @@ final class Player {
     @ObservationIgnored var fade: Float = 1 { didSet { av.volume = fade } }
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
+    @ObservationIgnored private var lyricTask: Task<Void, Never>?
+    /// The next song's lyrics, fetched while this one plays so a skip shows them at once.
+    @ObservationIgnored private var nextWords: (id: String, task: Task<(lyrics: Lyrics, origin: LyricOrigin?), Never>)?
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
     @ObservationIgnored private var prefetched: (id: String, stream: AudioStream, at: Date)?
     @ObservationIgnored private var statusWatch: NSKeyValueObservation?
@@ -370,13 +373,29 @@ final class Player {
 
     private func loadDetails(_ song: Song) {
         detailTask?.cancel()
+        lyricTask?.cancel()
         lyrics = .empty
         lyricOrigin = nil
         artwork = nil
         plan = .plain
-        detailTask = Task { [weak self, api] in
-            async let words = Player.words(song, api)
+        // Lyrics come on their own, without waiting for the cover and its colours.
+        let ready = nextWords?.id == song.id ? nextWords?.task : nil
+        lyricTask = Task { [weak self, api] in
             async let chorus = LyricService.isNetease(song.id) ? api.chorusStartMs(song.id) : nil
+            // A prefetch that came back empty (offline at the time) is tried again.
+            var found = await ready?.value
+            if found?.lyrics.lines.isEmpty ?? true { found = await Player.words(song, api) }
+            guard let found else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.lyrics = found.lyrics
+            self.lyricOrigin = found.origin
+            self.prefetchWords()
+            let c = await chorus
+            guard !Task.isCancelled else { return }
+            let section = SeaClimax.lyricSection(found.lyrics.lines.map { .init(ms: $0.startMs, text: $0.text) }, durationMs: song.durationMs)
+            self.plan.changeEndMs = SeaClimax.choose(c, section, durationMs: song.durationMs)
+        }
+        detailTask = Task { [weak self] in
             async let cover = Player.image(song.artworkUrl, 600)
             // The size Android picks colours from; another size gives other colours.
             async let small = Player.image(song.artworkUrl, 200)
@@ -392,17 +411,20 @@ final class Player {
             self.tint = tint
             let second = tint.map { SeaColors.second($0, pool) }
             self.artwork = image
-            // Without a cover the page stays the plain theme surface.
-            if !pool.isEmpty, let tint { self.plan = SeaPlan(first: tint, second: second, changeEndMs: nil) }
+            // Without a cover the page stays the plain theme surface; the chorus time may already be known.
+            if !pool.isEmpty, let tint { self.plan = SeaPlan(first: tint, second: second, changeEndMs: self.plan.changeEndMs) }
             self.publish()
-            let found = await words, c = await chorus
-            guard !Task.isCancelled else { return }
-            let l = found.lyrics
-            self.lyrics = l
-            self.lyricOrigin = found.origin
-            let section = SeaClimax.lyricSection(l.lines.map { .init(ms: $0.startMs, text: $0.text) }, durationMs: song.durationMs)
-            self.plan.changeEndMs = SeaClimax.choose(c, section, durationMs: song.durationMs)
         }
+    }
+
+    /// Fetches the next song's lyrics in the background (one song ahead).
+    private func prefetchWords() {
+        guard queue.count > 1 else { return }
+        let next = queue[(index + 1) % queue.count]
+        guard next.id != current?.id, nextWords?.id != next.id else { return }
+        nextWords?.task.cancel()
+        let api = api
+        nextWords = (id: next.id, task: Task { await Player.words(next, api) })
     }
 
     /// An introduction has no lyrics to look for.

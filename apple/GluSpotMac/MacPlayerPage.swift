@@ -219,6 +219,8 @@ struct MacPlayerPage: View {
             .glassEffect(.regular.interactive(), in: .capsule)
             MacIslandButton()
         }
+        // Icons take the page's ink by the theme rule rather than the glass's vibrant grey.
+        .foregroundStyle(scheme == .dark ? Color.white : .black)
         // Level with the library's top bar, right of the window buttons.
         .frame(height: 50)
         .padding(.leading, 84).padding(.trailing, 16).padding(.top, 8).padding(.bottom, 4)

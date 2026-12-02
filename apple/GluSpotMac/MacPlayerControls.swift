@@ -451,6 +451,7 @@ enum SvgPath {
 /// The translation toggle with the turning mark; each click turns it on, clockwise.
 struct MacTranslateButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     @State private var turn: Double?
 
     var body: some View {
@@ -460,11 +461,17 @@ struct MacTranslateButton: View {
             withAnimation(.spring(duration: 0.5, bounce: 0)) { turn = (turn ?? (on ? 1 : 0)) + 1 }
             model.showTranslation.toggle()
         } label: {
+            // The page's ink (white over a dark mix, black over a light one), not the glass's grey:
+            // full and on a soft plate when on, dimmed when off.
+            let ink: Color = scheme == .dark ? .white : .black
             TranslateMark(progress: turn ?? (on ? 1 : 0))
-                .fill(.primary, style: FillStyle(eoFill: true))
+                .fill(ink.opacity(on ? 1 : 0.42), style: FillStyle(eoFill: true))
                 .frame(width: 17, height: 17)
+                .frame(width: 34, height: 28)
+                .background(Capsule().fill(ink.opacity(on ? 0.14 : 0)))
                 .frame(width: 40, height: 34)
                 .contentShape(.rect)
+                .animation(.easeOut(duration: 0.2), value: on)
         }
         .buttonStyle(.plain)
         .help(on ? "翻译：开" : "翻译：关")

@@ -16,7 +16,9 @@ struct PlayerBackdrop: View {
         case .sea:
             // Starts on exactly the 纯色 colour (颜色一), mixed by the same rule.
             let pair = player.plan.pair(dark: dark, mix: model.mix)
-            SeaBackground(pair: pair, plan: player.plan, position: { player.livePositionMs }, moving: player.playing)
+            // Only the seconds around the change move; the rest of the song the field is still.
+            let near = player.plan.changeEndMs.map { abs(player.positionMs - $0) < 4000 } ?? false
+            SeaBackground(pair: pair, plan: player.plan, position: { player.livePositionMs }, moving: player.playing && near)
                 .animation(.timingCurve(0.6, 0, 0.3, 1, duration: 1.5), value: pair)
         case .solid:
             Color(player.tint.map { Tint.solidSurface($0, dark: dark, mix: model.mix) } ?? (dark ? Ambient.darkBase : Ambient.lightBase))
@@ -35,7 +37,7 @@ struct SeaBackground: View {
     let moving: Bool
 
     var body: some View {
-        // Still unless the change can come, so the page costs nothing without one.
+        // Still unless the change is under way, so the page costs nothing the rest of the song.
         TimelineView(.animation(minimumInterval: nil, paused: !moving || plan.changeEndMs == nil)) { _ in
             let pos = position()
             let covered = plan.covered(pos), push = plan.pushGlow(pos)
