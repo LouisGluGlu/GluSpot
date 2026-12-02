@@ -340,6 +340,11 @@ private struct CoverStack<T: Identifiable & Equatable>: View {
     @State private var centre = 0
     @State private var glide: Task<Void, Never>?
     @State private var started = false
+    #if os(macOS)
+    @State private var over = false
+    @State private var wheel: Any?
+    @State private var rest: Task<Void, Never>?
+    #endif
 
     private var loop: Bool { items.count >= 5 }
 
@@ -373,7 +378,40 @@ private struct CoverStack<T: Identifiable & Equatable>: View {
         }))
         .onAppear { if !started { started = true; reset() } }
         .onChange(of: items) { reset() }
+        #if os(macOS)
+        .onHover { over = $0 }
+        .onAppear(perform: listenWheel)
+        .onDisappear { if let wheel { NSEvent.removeMonitor(wheel) }; wheel = nil }
+        #endif
     }
+
+    #if os(macOS)
+    /// Under the pointer the stack takes the scrolling: a mouse wheel steps one cover a notch; a trackpad's
+    /// sideways swipe slides it and it settles when the fingers stop. Up and down on a trackpad stay the page's.
+    private func listenWheel() {
+        guard wheel == nil else { return }
+        wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            guard over, !items.isEmpty else { return e }
+            if e.hasPreciseScrollingDeltas {
+                let dx = e.scrollingDeltaX, dy = e.scrollingDeltaY
+                guard abs(dx) > abs(dy) else { return e }
+                glide?.cancel()
+                at = clamp(at - dx / (size * 0.56))
+                note()
+                rest?.cancel()
+                rest = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(140))
+                    if !Task.isCancelled { settle(at.rounded()) }
+                }
+                return nil
+            }
+            let d = e.scrollingDeltaY != 0 ? e.scrollingDeltaY : e.scrollingDeltaX
+            guard d != 0 else { return e }
+            settle(Double(centre) + (d > 0 ? -1 : 1))
+            return nil
+        }
+    }
+    #endif
 
     private func clamp(_ x: Double) -> Double { loop ? x : min(Double(items.count) - 0.6, max(-0.4, x)) }
     private func reset() { centre = loop ? 0 : min(2, items.count - 1); at = Double(centre) }

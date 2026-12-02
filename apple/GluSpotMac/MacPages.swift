@@ -73,6 +73,7 @@ struct MacMePage: View {
             Text("我的").font(.system(size: 30, weight: .bold)).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 24).padding(.top, 12)
         }
+        .modifier(MacCatSide())
     }
 
     private func account(_ name: String, _ a: Account?, login: @escaping () -> Void, out: @escaping () -> Void) -> some View {
@@ -110,7 +111,7 @@ struct MacMePage: View {
     }
 }
 
-/// A list of songs with a header (每日推荐 and the like).
+/// A list of songs with a header (每日推荐 and the like), as any list: main cover and drifting covers.
 struct MacSongsPage: View {
     @Environment(Player.self) private var player
     let title: String
@@ -118,18 +119,15 @@ struct MacSongsPage: View {
     let pane: MacPane
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                MacPaneHeader(title: title, pane: pane)
-                HStack {
-                    Button { player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
-                    Button { player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
-                }
-                MacSongTable(songs: songs, compact: pane == .left)
+        let arts = MacListScaffold<EmptyView, EmptyView>.arts(songs)
+        MacListScaffold(arts: arts, pane: pane) {
+            MacListHead(own: "", arts: arts, title: title, sub: "\(songs.count) 首", pane: pane) {
+                Button { player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                Button { player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+        } rows: {
+            MacSongTable(songs: songs, compact: pane == .left)
         }
-        .scrollIndicators(.never)
     }
 }
 
@@ -203,7 +201,8 @@ struct MacPlaylistTile: View {
     }
 }
 
-/// A playlist's songs.
+/// A playlist's songs, under the phone's header: its cover with two of its songs' standing out behind,
+/// and its songs' covers drifting by behind the page's top (`MacListScaffold`).
 struct MacPlaylistPage: View {
     @Environment(AppModel.self) private var model
     let playlist: Playlist
@@ -212,42 +211,104 @@ struct MacPlaylistPage: View {
     @State private var loading = true
 
     var body: some View {
-        Group {
-            if loading {
-                // The phone's loading: resting rows with the cat going round over them.
-                VStack(alignment: .leading) { MacPaneHeader(title: playlist.title, pane: pane); SkeletonRows(count: 8).padding(.top, 12); Spacer() }
-                    .padding(20)
-            } else if songs.isEmpty {
-                VStack { MacPaneHeader(title: playlist.title, pane: pane); MacEmpty(text: "这个歌单里没有歌"); Spacer() }.padding(20)
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        MacPaneHeader(title: "", pane: pane)
-                        HStack(alignment: .bottom, spacing: 20) {
-                            CoverImage(url: playlist.artworkUrl, px: 500, radius: 14).frame(width: pane == .left ? 110 : 170, height: pane == .left ? 110 : 170)
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(playlist.title).font(.system(size: pane == .left ? 20 : 28, weight: .bold)).lineLimit(2)
-                                Text("\(songs.count) 首").foregroundStyle(.secondary)
-                                HStack {
-                                    Button { model.player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }
-                                        .buttonStyle(.borderedProminent)
-                                    Button { model.player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
-                                    pin
-                                }
-                            }
-                        }
-                        MacSongTable(songs: songs, compact: pane == .left)
-                    }
-                    .padding(.horizontal, 20).padding(.vertical, 12)
+        MacListScaffold(arts: MacListScaffold<EmptyView, EmptyView>.arts(songs), pane: pane) {
+            MacListHead(own: playlist.artworkUrl, arts: MacListScaffold<EmptyView, EmptyView>.arts(songs), title: playlist.title,
+                        sub: loading ? "" : "\(songs.count) 首", pane: pane) {
+                if !songs.isEmpty {
+                    Button { model.player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { model.player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
                 }
-                .scrollIndicators(.never)
+                pin
             }
+        } rows: {
+            if loading { SkeletonRows(count: 8).padding(.top, 12) }
+            else if songs.isEmpty { MacEmpty(text: "这个歌单里没有歌") }
+            else { MacSongTable(songs: songs, compact: pane == .left) }
         }
         .task {
             loading = true
             songs = (try? await model.tracks(playlist.id)) ?? []
             loading = false
         }
+    }
+}
+
+/// A list page: back, the header, the rows; behind the top, the list's songs' covers drifting in three rows
+/// (phone `StreamBand`), from the window's top edge under the tab bar, fading as the page scrolls on.
+struct MacListScaffold<Head: View, Rows: View>: View {
+    let arts: [String]
+    let pane: MacPane
+    @ViewBuilder let head: () -> Head
+    @ViewBuilder let rows: () -> Rows
+    @State private var y: CGFloat = 0
+
+    /// Up to 42 distinct covers of the songs, in order.
+    static func arts(_ songs: [Song]) -> [String] {
+        var seen: Set<String> = []
+        return Array(songs.map(\.artworkUrl).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(42))
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            let top = g.safeAreaInsets.top, band = top + 300
+            let away = min(1, max(0, y / 260))
+            ZStack(alignment: .top) {
+                if arts.count >= 3 {
+                    CoverStream(arts: arts, height: band).frame(height: band)
+                        .mask(LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.62), location: 0.35),
+                                                     .init(color: .black.opacity(0.3), location: 0.72), .init(color: .clear, location: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .opacity(1 - away).offset(y: -band * 0.18 * away)
+                        .ignoresSafeArea(.container, edges: .top)
+                        .allowsHitTesting(false)
+                        .transition(.opacity.animation(.easeInOut(duration: 1.2)))
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        MacPaneHeader(title: "", pane: pane)
+                        head()
+                        rows()
+                    }
+                    .padding(.horizontal, 20).padding(.vertical, 12)
+                }
+                .scrollIndicators(.never)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, v in y = v }
+            }
+        }
+    }
+}
+
+/// The header of a list: the main cover (`MainCover`, songs fanned behind it), the title, a line, buttons.
+struct MacListHead<Title: View, Buttons: View>: View {
+    let own: String
+    let arts: [String]
+    let title: String
+    let sub: String
+    let pane: MacPane
+    @ViewBuilder var mark: () -> Title
+    @ViewBuilder let buttons: () -> Buttons
+
+    init(own: String, arts: [String], title: String, sub: String, pane: MacPane,
+         @ViewBuilder mark: @escaping () -> Title = { EmptyView() }, @ViewBuilder buttons: @escaping () -> Buttons) {
+        self.own = own; self.arts = arts; self.title = title; self.sub = sub; self.pane = pane; self.mark = mark; self.buttons = buttons
+    }
+
+    var body: some View {
+        let side: CGFloat = pane == .left ? 120 : 180
+        HStack(alignment: .bottom, spacing: 22) {
+            MainCover(own: own, songs: arts, size: side, corner: 16, spread: arts.count >= 2 ? 1 : 0)
+                .padding(.horizontal, side * 0.16)
+                .animation(.compose(0.82, 420), value: arts.count >= 2)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(title).font(.system(size: pane == .left ? 20 : 28, weight: .bold)).lineLimit(2)
+                    mark()
+                }
+                if !sub.isEmpty { Text(sub).foregroundStyle(.secondary) }
+                HStack { buttons() }
+            }
+        }
+        .padding(.top, 6)
     }
 }
 
@@ -666,7 +727,30 @@ struct MacLoginSheet: View {
 /// The Settings window: the same sections as 我的.
 struct MacSettings: View {
     var body: some View {
-        Form { MacSettingsSections() }.formStyle(.grouped)
+        Form { MacSettingsSections() }.formStyle(.grouped).modifier(MacCatSide())
+    }
+}
+
+/// Settings on the left, the cat resting on the right; a narrow window keeps only the settings.
+struct MacCatSide: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { g in
+            let wide = g.size.width >= 820
+            HStack(spacing: 0) {
+                content.frame(width: wide ? min(640, g.size.width * 0.58) : g.size.width)
+                if wide {
+                    VStack(spacing: 14) {
+                        CatIdle().frame(width: 220, height: 220)
+                        Text("GluSpot").font(.system(size: 20, weight: .bold))
+                        Text("版本 " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .transition(.opacity)
+                }
+            }
+            .animation(.appleSmooth, value: wide)
+        }
     }
 }
 

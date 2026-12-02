@@ -91,8 +91,7 @@ struct MacArtistPage: View {
     private func bar(_ d: ArtistData, _ docked: Double, top: CGFloat) -> some View {
         HStack(spacing: 10) {
             if pane == .right {
-                Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28) }
-                    .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).help("返回（Esc）")
+                MacBackButton()
             }
             Group {
                 CoverImage(url: d.info?.avatar ?? "", px: 120, radius: 15).frame(width: 30, height: 30).clipShape(.circle)
@@ -443,28 +442,19 @@ struct MacAlbumPage: View {
     @State private var songs: [Song]?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                MacPaneHeader(title: "", pane: pane)
-                HStack(alignment: .bottom, spacing: 18) {
-                    CoverImage(url: album.artworkUrl, px: 400, radius: 12).frame(width: 160, height: 160)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(album.name).font(.system(size: 26, weight: .bold)).lineLimit(2)
-                        if let s = songs, !s.isEmpty {
-                            HStack {
-                                Button { player.play(s, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
-                                Button { player.play(s.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
-                            }
-                        }
-                    }
+        let arts = MacListScaffold<EmptyView, EmptyView>.arts(songs ?? [])
+        MacListScaffold(arts: arts, pane: pane) {
+            MacListHead(own: album.artworkUrl, arts: arts, title: album.name, sub: songs.map { "\($0.count) 首" } ?? "", pane: pane) {
+                if let s = songs, !s.isEmpty {
+                    Button { player.play(s, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { player.play(s.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
                 }
-                if let s = songs {
-                    if s.isEmpty { MacEmpty(text: "这张专辑没有可播放的歌曲") } else { MacSongTable(songs: s, compact: pane == .left) }
-                } else { SkeletonRows(count: 8).padding(.top, 12) }
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+        } rows: {
+            if let s = songs {
+                if s.isEmpty { MacEmpty(text: "这张专辑没有可播放的歌曲") } else { MacSongTable(songs: s, compact: pane == .left) }
+            } else { SkeletonRows(count: 8).padding(.top, 12) }
         }
-        .scrollIndicators(.never)
         .task(id: album.id) {
             if songs == nil { do { songs = try await model.api.album(album.id) } catch { if !Task.isCancelled { songs = []; model.report(error) } } }
         }

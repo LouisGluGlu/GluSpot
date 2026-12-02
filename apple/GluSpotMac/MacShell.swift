@@ -258,17 +258,33 @@ struct MacPanes: View {
                 }
                 .id(n >= 2 ? AnyHashable(shown[n - 2]) : AnyHashable(shell.tab))
                 .frame(width: n >= 1 ? g.size.width * 0.44 : g.size.width)
+                // The left pane changes at once: animating its width re-lays its whole grid or list every frame,
+                // which is what stalled the screen on back and on opening. Only the right pane moves.
+                .transaction { $0.animation = nil }
+                .onContinuousHover { hovering($0, .left) }
                 if let r = shown.last {
                     Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).padding(.vertical, 20)
+                        .transaction { $0.animation = nil }
                     MacRoutePage(route: r, pane: .right)
                         .id(AnyHashable(r))
                         .frame(maxWidth: .infinity)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                        .onContinuousHover { hovering($0, .right) }
+                        .transition(.asymmetric(insertion: .offset(x: 60).combined(with: .opacity), removal: .opacity))
                 }
             }
         }
-        .animation(.compose(0.9, 380), value: shell.path)
+        .animation(.compose(0.9, 320), value: shell.path)
         .onExitCommand { if !shell.path.isEmpty { shell.back() } }
+    }
+}
+
+extension MacPanes {
+    /// Which pane the pointer is over, so what is opened from it lands in the right place.
+    private func hovering(_ phase: HoverPhase, _ pane: MacPane) {
+        switch phase {
+        case .active: if shell.pointer != pane { shell.pointer = pane }
+        case .ended: if shell.pointer == pane { shell.pointer = nil }
+        }
     }
 }
 
@@ -285,15 +301,30 @@ struct MacPaneHeader: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if pane == .right {
-                Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28) }
-                    .buttonStyle(.plain)
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .help("返回（Esc）")
-            }
+            if pane == .right { MacBackButton() }
             Text(title).font(.system(size: 22, weight: .bold)).lineLimit(1)
             Spacer()
         }
+    }
+}
+
+/// Back, for the right pane: a long glass capsule, easy to hit, the whole of it the button.
+struct MacBackButton: View {
+    @Environment(MacShellState.self) private var shell
+
+    var body: some View {
+        Button { shell.back() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
+                Text("返回").font(.system(size: 14, weight: .semibold))
+            }
+            .padding(.leading, 14).padding(.trailing, 18)
+            .frame(height: 38)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .help("返回（Esc）")
     }
 }
 

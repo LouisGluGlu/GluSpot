@@ -292,45 +292,28 @@ struct MacGsListPage: View {
 
     var body: some View {
         let l = model.gs.list(id)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                MacPaneHeader(title: "", pane: pane)
-                HStack(alignment: .bottom, spacing: 20) {
-                    let side: CGFloat = pane == .left ? 110 : 170
-                    Group {
-                        if let a = l?.sourceArt, !a.isEmpty { Cover(url: a, px: 500, radius: 14) }
-                        else if let s = songs, s.count >= 4 { Collage(arts: s.prefix(4).map(\.artworkUrl)) }
-                        else { IdleCover(radius: 14, inset: 12) }
-                    }
-                    .frame(width: side, height: side)
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text(l?.name ?? "").font(.system(size: pane == .left ? 20 : 28, weight: .bold)).lineLimit(2)
-                            if let l, !l.platforms.isEmpty { Marks(platforms: l.platforms) }
-                        }
-                        Text("\(songs?.count ?? l?.count ?? 0) 首").foregroundStyle(.secondary)
-                        HStack {
-                            if let s = songs, !s.isEmpty {
-                                Button { player.play(s, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
-                                Button { player.play(s.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
-                            }
-                            Menu {
-                                Button("重命名", systemImage: "pencil") { name = l?.name ?? ""; renaming = true }
-                                if let l, !l.sources.isEmpty { Button("恢复平台歌单", systemImage: "arrow.uturn.backward") { restoring = true } }
-                                Button("删除歌单", systemImage: "trash", role: .destructive) { deleting = true }
-                            } label: { Image(systemName: "ellipsis") }
-                                .menuIndicator(.hidden).fixedSize()
-                        }
-                    }
+        let arts = MacListScaffold<EmptyView, EmptyView>.arts(songs ?? [])
+        MacListScaffold(arts: arts, pane: pane) {
+            MacListHead(own: l?.sourceArt ?? "", arts: arts, title: l?.name ?? "", sub: "\(songs?.count ?? l?.count ?? 0) 首", pane: pane) {
+                if let l, !l.platforms.isEmpty { Marks(platforms: l.platforms) }
+            } buttons: {
+                if let s = songs, !s.isEmpty {
+                    Button { player.play(s, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { player.play(s.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
                 }
-                if let s = songs {
-                    if s.isEmpty { MacEmpty(text: "这个歌单里没有歌") }
-                    else { MacSongTable(songs: s, compact: pane == .left, remove: { x in model.remove([x], from: id); Task { songs = await model.resolve(id) } }) }
-                } else { SkeletonRows(count: 8).padding(.top, 12) }
+                Menu {
+                    Button("重命名", systemImage: "pencil") { name = l?.name ?? ""; renaming = true }
+                    if let l, !l.sources.isEmpty { Button("恢复平台歌单", systemImage: "arrow.uturn.backward") { restoring = true } }
+                    Button("删除歌单", systemImage: "trash", role: .destructive) { deleting = true }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuIndicator(.hidden).fixedSize()
             }
-            .padding(.horizontal, 20).padding(.vertical, 12)
+        } rows: {
+            if let s = songs {
+                if s.isEmpty { MacEmpty(text: "这个歌单里没有歌") }
+                else { MacSongTable(songs: s, compact: pane == .left, remove: { x in model.remove([x], from: id); Task { songs = await model.resolve(id) } }) }
+            } else { SkeletonRows(count: 8).padding(.top, 12) }
         }
-        .scrollIndicators(.never)
         .task(id: id) {
             guard let l = model.gs.list(id) else { songs = []; return }
             let never = l.songs.isEmpty && l.sources.contains { $0.url.isEmpty && $0.readAt == 0 }

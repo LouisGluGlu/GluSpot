@@ -30,7 +30,7 @@ struct GluSpotMacApp: App {
         .menuBarExtraStyle(.menu)
 
         Settings {
-            MacSettings().frame(width: 560, height: 640).environment(model).environment(model.player)
+            MacSettings().frame(width: 920, height: 660).environment(model).environment(model.player)
         }
     }
 }
@@ -60,9 +60,16 @@ final class MacShellState {
         tab = t
     }
 
+    /// The pane under the pointer (`MacPanes`): opening from the left pane replaces the right one, opening
+    /// from the right moves the right one to the left (Android two panes). Kept out of observation.
+    @ObservationIgnored var pointer: MacPane?
+
     func open(_ r: Route) {
         playerUp = false
-        if path.last != r { paths[tab, default: []].append(r) }
+        guard path.last != r else { return }
+        // What the left pane shows stays; the right pane becomes the new page.
+        if pointer == .left, !path.isEmpty { paths[tab] = Array(path.dropLast()) + [r] }
+        else { paths[tab, default: []].append(r) }
     }
 
     func back() { if !path.isEmpty { paths[tab]?.removeLast() } }
