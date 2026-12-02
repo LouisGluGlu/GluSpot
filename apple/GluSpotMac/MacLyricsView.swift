@@ -8,8 +8,8 @@ struct MacLyricsView: View {
     @Environment(Player.self) private var player
     var align: HorizontalAlignment = .leading
 
-    /// Lines move a little before they are sung, as on Windows and Android; words keep the true time.
-    private static let leadMs = 300
+    /// Lines move a little before they are sung (the phone's lead); words keep the true time.
+    private static let leadMs = Reading.leadMs
     @State private var shown = -1
     @State private var browsing = false
     @State private var back: Task<Void, Never>?
@@ -19,7 +19,7 @@ struct MacLyricsView: View {
         GeometryReader { g in
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: align, spacing: 22) {
+                    VStack(alignment: align, spacing: 0) {
                         Color.clear.frame(height: g.size.height * 0.38)
                         ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                             LyricLineView(line: line, index: i, current: i == shown, distance: abs(i - shown),
@@ -67,9 +67,13 @@ struct MacLyricsView: View {
     private func settle() { back?.cancel(); browsing = false }
 }
 
+/// One row, as the phone's `LineRow`: the sung line read word by word (rise, fill and glow from the
+/// shared `Reading`), the others smaller, softer and blurred by distance. Hover lights a row only while
+/// browsing, so the sung line never carries a box during playback.
 private struct LyricLineView: View {
     @Environment(Player.self) private var player
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var scheme
     let line: LyricLine
     let index: Int
     let current: Bool
@@ -82,56 +86,37 @@ private struct LyricLineView: View {
     var body: some View {
         let style = model.lyricStyle
         let size = min(40, max(24, width * 0.045)) * style.scale
-        VStack(alignment: .leading, spacing: 6) {
+        let ink = scheme == .dark ? NSColor.white : NSColor(red: 0.067, green: 0.067, blue: 0.067, alpha: 1)
+        let look = browsing ? max(0.5, Reading.alpha(active: current, distance: distance)) : Reading.alpha(active: current, distance: distance)
+        let blur = current || browsing || !style.blur || distance > 8 ? 0 : Reading.blur(distance: distance)
+        VStack(alignment: .leading, spacing: 0) {
             Group {
-                if current, line.timedWords {
-                    TimelineView(.animation) { _ in SungText(line: line, position: player.livePositionMs, size: size, weight: style.font) }
+                if current {
+                    let player = player
+                    MacReadingLayer(units: Reading.units(line), ink: ink, size: size, weight: style.uiFont, center: false,
+                                    position: { player.livePositionMs })
                 } else {
-                    Text(line.text).font(.system(size: size, weight: style.font))
+                    Text(line.text).font(.system(size: size, weight: style.font)).foregroundStyle(Color(nsColor: ink))
                 }
             }
+            .opacity(look)
+            .blur(radius: blur)
             if translation, !line.translation.isEmpty {
-                Text(line.translation).font(.system(size: size * 0.55 * style.translationScale, weight: .medium)).opacity(0.8)
+                Text(line.translation).font(.system(size: size * 0.5 * style.translationScale, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: ink).opacity(0.45))
+                    .padding(.top, size * 0.25)
+                    .opacity(look)
+                    .blur(radius: blur)
             }
         }
-        .foregroundStyle(.primary)
-        .opacity(current ? 1 : browsing || hover ? 0.6 : max(0.22, 0.5 - Double(distance) * 0.06))
-        .blur(radius: current || browsing || hover || !style.blur ? 0 : min(3, Double(distance) * 0.7))
-        .scaleEffect(current ? 1 : 0.92, anchor: .leading)
-        .animation(.spring(response: 0.5, dampingFraction: 0.82), value: current)
-        .padding(.vertical, 4).padding(.horizontal, 10)
-        .background(hover ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, size * (Reading.blockGap - 1) / 2)
+        .background(browsing && hover ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 12))
+        .scaleEffect(current ? 1 : Reading.otherScale, anchor: .leading)
+        .animation(.compose(0.85, 220), value: current)
+        .animation(.compose(1, 200), value: browsing)
         .contentShape(.rect)
         .onHover { hover = $0 }
-    }
-}
-
-/// A word-timed line: each word fills left to right as it is sung.
-private struct SungText: View {
-    let line: LyricLine
-    let position: Int
-    let size: CGFloat
-    let weight: Font.Weight
-
-    var body: some View {
-        WordFlow {
-            ForEach(Array(line.words.enumerated()), id: \.offset) { _, w in
-                let p = w.durationMs <= 0 ? (position >= w.startMs ? 1 : 0) : min(1, max(0, Double(position - w.startMs) / Double(w.durationMs)))
-                Text(w.text).font(.system(size: size, weight: weight))
-                    .opacity(0.35)
-                    .overlay(alignment: .leading) {
-                        Text(w.text).font(.system(size: size, weight: weight))
-                            .mask(alignment: .leading) {
-                                GeometryReader { g in
-                                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: max(0, p - 0.08)),
-                                                           .init(color: .clear, location: min(1, p + 0.08))],
-                                                   startPoint: .leading, endPoint: .trailing)
-                                        .frame(width: g.size.width)
-                                }
-                            }
-                    }
-                    .offset(y: p > 0 && p < 1 ? -1.5 : p >= 1 ? -1 : 0)
-            }
-        }
     }
 }
