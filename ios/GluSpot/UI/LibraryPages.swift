@@ -104,8 +104,8 @@ struct PlaylistsPage: View {
             } label: { Image(systemName: "ellipsis") }
         }
         .refreshable { await model.refresh() }
-        .sheet(isPresented: $undoOpen) { UndoSheet() }
-        .sheet(isPresented: $manageOpen) { ManageSheet() }
+        .sideSheet(isPresented: $undoOpen) { UndoSheet() }
+        .sideSheet(isPresented: $manageOpen) { ManageSheet() }
         .alert("新建歌单", isPresented: $making) {
             TextField("歌单名", text: $name)
             Button("新建") { model.createGs(name) }

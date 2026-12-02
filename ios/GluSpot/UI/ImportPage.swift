@@ -82,8 +82,8 @@ struct ImportPage: View {
         .toolbar {
             Button("新增歌单", systemImage: "plus") { Haptics.confirm(); adding = true }
         }
-        .sheet(isPresented: $adding) { addSheet(im) }
-        .sheet(isPresented: $manageOpen) { ManageSheet() }
+        .sideSheet(isPresented: $adding) { addSheet(im) }
+        .sideSheet(isPresented: $manageOpen) { ManageSheet() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText, .m3uPlaylist, .data], allowsMultipleSelection: true) { result in
             for url in (try? result.get()) ?? [] {
                 let ok = url.startAccessingSecurityScopedResource()

@@ -80,10 +80,10 @@ struct PlayerPage: View {
         }
         .animation(.appleBouncy, value: panel)
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
-        .sheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
-        .sheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs).environment(model) }
-        .sheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor))) }
-        .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
+        .sideSheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
+        .sideSheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs).environment(model) }
+        .sideSheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor))) }
+        .sideSheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { close() } }
         .onAppear { Haptics.land() }
         .onDisappear { Haptics.land() }

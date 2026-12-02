@@ -31,7 +31,7 @@ struct AlbumWallPage: View {
             }
             if let a = opened {
                 Color.black.opacity(0.55).transition(.opacity).onTapGesture { withAnimation(.appleSnappy) { opened = nil } }
-                panel(a).transition(.scale(scale: 0.82).combined(with: .opacity))
+                GeometryReader { g in panel(a, g.size).frame(maxWidth: .infinity, maxHeight: .infinity) }.transition(.scale(scale: 0.82).combined(with: .opacity))
             }
         }
         .ignoresSafeArea()
@@ -49,14 +49,17 @@ struct AlbumWallPage: View {
         .onDisappear { model.wallUp = false; bars.settle(0) }
     }
 
-    private func panel(_ a: WallAlbum) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+    /// Clear of the status bar above and the bars below (Android): in landscape the bars are one row.
+    private func panel(_ a: WallAlbum, _ size: CGSize) -> some View {
+        let wide = size.width > size.height, bottom: CGFloat = wide ? 92 : 100
+        let high = max(140, size.height - bottom - 48), cover = min(size.width * (wide ? 0.34 : 0.36), high - 32 - 70, 280)
+        return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Cover(url: a.art, px: 500, radius: 16).aspectRatio(1, contentMode: .fit)
                 Text(a.top.album).font(.system(size: 15, weight: .bold)).lineLimit(2).padding(.top, 6)
                 Text("\(a.songs.count) 首 · \(a.count) 次").font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            .containerRelativeFrame(.horizontal) { w, _ in w * 0.36 }
+            .frame(width: cover)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(Array(a.songs.enumerated()), id: \.element.id) { i, e in
@@ -76,13 +79,15 @@ struct AlbumWallPage: View {
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: 420)
+            .frame(maxHeight: min(420, high - 28))
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
+        .frame(maxWidth: 720)
         .glassEffect(.regular, in: .rect(cornerRadius: 26, style: .continuous))
         .padding(.horizontal, 14)
-        .padding(.bottom, 100)
+        .padding(.top, 36)
+        .padding(.bottom, bottom)
     }
 }
 

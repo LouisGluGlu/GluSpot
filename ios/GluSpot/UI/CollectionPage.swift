@@ -182,7 +182,7 @@ struct CollectionPage<Menu: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(chosen != nil)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        .sheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
+        .sideSheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
         .confirmationDialog("从「\(title)」删除 \(dropping?.count ?? 0) 首？", isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible) {
             Button("删除", role: .destructive) { if let d = dropping { remove?(d) }; dropping = nil }
         } message: { Text("从这个歌单里拿掉。是否同步到平台，按「歌单管理 → 同步权限」的设置。") }

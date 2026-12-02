@@ -79,7 +79,7 @@ struct RootView: View {
             playerOpen = false
             paths[tab, default: []].append(r)
         }
-        .sheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
+        .sideSheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
         .sheet(item: $model.login) { LoginPage(platform: $0) }
         .overlay { if !playerOpen { ShareCards() } }
         .overlay(alignment: .top) { Notice() }
@@ -109,8 +109,10 @@ struct RootView: View {
 
     /// Two panes (Android): the left is where you came from (the tab, or the page before), the right what you
     /// opened. Opening from the left replaces the right; opening from the right moves that page to the left.
+    /// 专辑块 is the exception: it covers both panes (Android FullWall), the panes keeping what was under it.
     @ViewBuilder private func panes(_ t: AppTab) -> some View {
-        let path = paths[t] ?? [], n = path.count
+        let all = paths[t] ?? [], full = all.last == .wall
+        let path = full ? Array(all.dropLast()) : all, n = path.count
         let set = { (p: [Route]) in paths[t] = p }
         let left = Nav(push: { set(Array(path.prefix(max(0, n - 1))) + [$0]) },
                        replace: { r in n >= 2 ? set(Array(path.prefix(n - 2)) + [r]) : set([r]) },
@@ -130,7 +132,16 @@ struct RootView: View {
             }
             .frame(maxWidth: .infinity)
             .animation(.compose(0.9, 380), value: path.last)
-        } }
+        }
+        .overlay {
+            if full {
+                let back = Nav(push: { set(all + [$0]) }, replace: { set(path + [$0]) }, pop: { set(path) })
+                pane(back) { RoutePage(route: .wall).toolbar { ToolbarItem(placement: .topBarLeading) { Button("返回", systemImage: "chevron.left") { Haptics.tick(); back.pop() } } } }
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+            }
+        }
+        .animation(.compose(0.9, 380), value: full)
+        }
     }
 
     /// One pane: its own bars; whatever is pushed in it goes to `nav` instead of stacking here.

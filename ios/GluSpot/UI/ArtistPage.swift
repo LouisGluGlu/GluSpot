@@ -235,7 +235,9 @@ struct ArtistPage: View {
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea().animation(.easeInOut(duration: 1.6), value: c.top).animation(.easeInOut(duration: 1.6), value: c.bottom)
             ArtistHeader(data: d, scroll: scroll, height: height, held: !up || watching != nil || model.playerUp) { playingMv = $0 }
-                .frame(width: g.size.width, height: height)
+                // Edge to edge, past the side insets of a landscape screen.
+                .frame(width: g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, height: height)
+                .offset(x: -g.safeAreaInsets.leading)
             ScrollView { content(d, c.top, height, restY, travel) }
                 .contentMargins(.top, 0, for: .scrollContent)
                 .scrollTargetBehavior(HeaderSnap(travel: travel))
@@ -604,7 +606,7 @@ private struct MvViewer: View {
                 Button("关闭", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
                 Text(mv.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
             }
-            .foregroundStyle(.white).buttonStyle(.plain).padding(.horizontal, 12)
+            .foregroundStyle(.white).buttonStyle(.plain).padding(.horizontal, 12).padding(.top, 8)
         }
         .task {
             resume = player.playing

@@ -91,7 +91,7 @@ struct GsListPage: View {
             Button("好") { if !name.trimmed.isEmpty { model.renameGs(id, name.trimmed) } }
             Button("取消", role: .cancel) {}
         }
-        .sheet(isPresented: $restoring) { if let l { RestoreSheet(list: l) } }
+        .sideSheet(isPresented: $restoring) { if let l { RestoreSheet(list: l) } }
         .modifier(DeleteList(id: id, asking: $deleting) { dismiss() })
     }
 }
