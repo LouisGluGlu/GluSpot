@@ -16,7 +16,9 @@ struct RootView: View {
     @State private var bars = Bars()
     @State private var tab = AppTab.home
     @State private var seen: Set<AppTab> = [.home]
-    @State private var paths: [AppTab: NavigationPath] = [:]
+    @State private var paths: [AppTab: [Route]] = [:]
+    /// Landscape (and anything as wide): two panes, the bars side by side (Android LibraryHome).
+    @State private var wide = false
     @State private var playerOpen = false
     @State private var turned = false
 
@@ -47,14 +49,20 @@ struct RootView: View {
             ForEach(AppTab.allCases, id: \.self) { t in
                 // A page is made when it is first opened, and kept.
                 if seen.contains(t) {
-                    NavigationStack(path: Binding(get: { paths[t] ?? NavigationPath() }, set: { paths[t] = $0 })) { page(t).songDestinations() }
-                        .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
+                    Group {
+                        if wide { panes(t) } else { stack(t) }
+                    }
+                    .opacity(t == tab ? 1 : 0).allowsHitTesting(t == tab).accessibilityHidden(t != tab)
                 }
             }
             barsView.offset(y: bars.away ? 240 : 0).opacity(bars.away ? 0 : 1)
                 .frame(maxHeight: .infinity, alignment: .bottom).ignoresSafeArea(.keyboard)
             SeaWatch(turned: $turned)
         }
+        .onGeometryChange(for: Bool.self) { g in
+            let w = g.size.width + g.safeAreaInsets.leading + g.safeAreaInsets.trailing, h = g.size.height + g.safeAreaInsets.top + g.safeAreaInsets.bottom
+            return (w >= 700 && w > h) || w >= 840
+        } action: { wide = $0 }
         .tint(accent)
         .environment(bars)
         .statusBarHidden(model.hideStatusBar || model.wallUp)
@@ -69,7 +77,7 @@ struct RootView: View {
             guard let r else { return }
             model.route = nil
             playerOpen = false
-            paths[tab, default: NavigationPath()].append(r)
+            paths[tab, default: []].append(r)
         }
         .sheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
         .sheet(item: $model.login) { LoginPage(platform: $0) }
@@ -90,6 +98,47 @@ struct RootView: View {
         }
     }
 
+    /// Portrait: one stack per tab.
+    private func stack(_ t: AppTab) -> some View {
+        let path = paths[t] ?? []
+        let set = { (p: [Route]) in paths[t] = p }
+        let nav = Nav(push: { set(path + [$0]) }, replace: { set(Array(path.dropLast()) + [$0]) }, pop: { set(Array(path.dropLast())) })
+        return NavigationStack(path: Binding(get: { paths[t] ?? [] }, set: { paths[t] = $0 })) { page(t).songDestinations() }
+            .environment(\.nav, nav)
+    }
+
+    /// Two panes (Android): the left is where you came from (the tab, or the page before), the right what you
+    /// opened. Opening from the left replaces the right; opening from the right moves that page to the left.
+    @ViewBuilder private func panes(_ t: AppTab) -> some View {
+        let path = paths[t] ?? [], n = path.count
+        let set = { (p: [Route]) in paths[t] = p }
+        let left = Nav(push: { set(Array(path.prefix(max(0, n - 1))) + [$0]) },
+                       replace: { r in n >= 2 ? set(Array(path.prefix(n - 2)) + [r]) : set([r]) },
+                       pop: { set(Array(path.prefix(max(0, n - 2)))) })
+        let right = Nav(push: { set(path + [$0]) }, replace: { set(Array(path.dropLast()) + [$0]) }, pop: { set(Array(path.dropLast())) })
+        GeometryReader { g in HStack(spacing: 0) {
+            pane(left) { if n >= 2 { RoutePage(route: path[n - 2]) } else { page(t) } }
+                .id(n >= 2 ? AnyHashable(path[n - 2]) : AnyHashable(t))
+                .frame(width: (g.size.width - 1) * 0.46)
+            Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).padding(.vertical, 24)
+            ZStack {
+                if let r = path.last {
+                    pane(right) { RoutePage(route: r).toolbar { ToolbarItem(placement: .topBarLeading) { Button("返回", systemImage: "chevron.left") { Haptics.tick(); right.pop() } } } }
+                        .id(AnyHashable(r))
+                        .transition(.asymmetric(insertion: .modifier(active: PaneIn(k: 1), identity: PaneIn(k: 0)), removal: .opacity))
+                } else { EmptyPane() }
+            }
+            .frame(maxWidth: .infinity)
+            .animation(.compose(0.9, 380), value: path.last)
+        } }
+    }
+
+    /// One pane: its own bars; whatever is pushed in it goes to `nav` instead of stacking here.
+    private func pane<P: View>(_ nav: Nav, @ViewBuilder _ root: () -> P) -> some View {
+        NavigationStack(path: Binding(get: { [Route]() }, set: { for r in $0 { nav.push(r) } })) { root().songDestinations() }
+            .environment(\.nav, nav)
+    }
+
     private func select(_ t: AppTab) {
         if t != tab { Haptics.tick() }
         seen.insert(t)
@@ -101,32 +150,55 @@ struct RootView: View {
         GeometryReader { g in
             let f = bars.fold, full = g.size.width
             let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
+            // Landscape: the tab bar takes its share and the play bar sits beside it.
+            let tabsW = wide ? min(full * 0.42, 380) : full
             ZStack(alignment: .bottomLeading) {
                 ZStack {
-                    TabsBar(tab: tab, select: select).frame(width: full).opacity(max(0, 1 - f * 2.2)).allowsHitTesting(f < 0.5)
+                    TabsBar(tab: tab, select: select).frame(width: tabsW).opacity(max(0, 1 - f * 2.2)).allowsHitTesting(f < 0.5)
                     Button { Haptics.tick(); bars.settle(0) } label: {
                         Image(systemName: tab.symbol).font(.system(size: 21)).foregroundStyle(.tint).frame(width: 56, height: 56).contentShape(.circle)
                     }
                     .buttonStyle(.plain).opacity(max(0, (f - 0.5) * 2)).allowsHitTesting(f >= 0.5)
                     .accessibilityLabel("展开标签栏").accessibilityHidden(f < 0.5)
                 }
-                .frame(width: mix(full, 56), height: mix(64, 56))
+                .frame(width: mix(tabsW, 56), height: mix(64, 56))
                 .clipShape(.capsule)
                 .glassEffect(.regular.interactive(), in: .capsule)
                 if player.current != nil {
+                    let start = wide ? mix(tabsW + 10, 66) : mix(0, 66)
                     MiniPlayer { playerOpen = true }
-                        .frame(width: max(56, full - mix(0, 66)), height: mix(64, 56))
-                        .padding(.leading, mix(0, 66))
-                        .padding(.bottom, mix(76, 0))
+                        .frame(width: max(56, full - start), height: mix(64, 56))
+                        .padding(.leading, start)
+                        .padding(.bottom, wide ? 0 : mix(76, 0))
                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                 }
             }
             .frame(width: full, height: g.size.height, alignment: .bottomLeading)
         }
-        .frame(height: 140)
+        .frame(height: wide ? 64 : 140)
+        .frame(maxWidth: wide ? 900 : .infinity)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .animation(.compose(0.7, 400), value: player.current == nil)
+    }
+}
+
+/// The right pane before anything is opened.
+private struct EmptyPane: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            CatIdle().frame(width: 96, height: 96)
+            Text("点开左边的内容，会在这里显示").font(.system(size: 13)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A page coming into the right pane: from a third of the way out, fading in.
+private struct PaneIn: ViewModifier {
+    let k: CGFloat
+    func body(content: Content) -> some View {
+        content.visualEffect { e, g in e.offset(x: g.size.width / 3 * k) }.opacity(1 - k)
     }
 }
 
@@ -442,16 +514,30 @@ struct Cover: View {
 
 extension View {
     func songDestinations() -> some View {
-        navigationDestination(for: Playlist.self) { PlatformList(playlist: $0) }
-            .navigationDestination(for: Route.self) { r in
-                switch r {
-                case .artist(let name, let id): ArtistPage(name: name, id: id)
-                case .album(let a): AlbumPage(album: a)
-                case .wall: AlbumWallPage()
-                case .gs(let id): GsListPage(id: id)
-                case .imports: ImportPage()
-                case .charts(let kind): ChartsPage(kind: kind)
-                }
-            }
+        navigationDestination(for: Route.self) { RoutePage(route: $0) }
+    }
+}
+
+/// The page a route opens.
+struct RoutePage: View {
+    @Environment(AppModel.self) private var model
+    let route: Route
+    var body: some View {
+        switch route {
+        case .artist(let name, let id): ArtistPage(name: name, id: id)
+        case .album(let a): AlbumPage(album: a)
+        case .wall: AlbumWallPage()
+        case .gs(let id): GsListPage(id: id)
+        case .imports: ImportPage()
+        case .charts(let kind): ChartsPage(kind: kind)
+        case .playlist(let p): PlatformList(playlist: p)
+        case .page(let p): PlaylistPage(playlist: p)
+        case .daily: SongListPage(title: "每日推荐", songs: model.daily)
+        case .history: HistoryPage()
+        case .accounts: AccountsPage()
+        case .appIcons: AppIconPage()
+        case .session(let id): if let s = model.importer.sessions.first(where: { $0.id == id }) { SessionPage(session: s) }
+        case .record(let id): RecordPage(gsId: id)
+        }
     }
 }

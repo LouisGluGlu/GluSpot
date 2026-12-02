@@ -96,7 +96,7 @@
 			INFOPLIST_FILE = Config/Info.plist;
 			PRODUCT_BUNDLE_IDENTIFIER = app.gluspot.ios;
 			PRODUCT_NAME = "$(TARGET_NAME)";
-			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 		}; name = Debug; };
 		475530000000000000000053 = {isa = XCBuildConfiguration; buildSettings = {
@@ -109,7 +109,7 @@
 			INFOPLIST_FILE = Config/Info.plist;
 			PRODUCT_BUNDLE_IDENTIFIER = app.gluspot.ios;
 			PRODUCT_NAME = "$(TARGET_NAME)";
-			INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+			INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 		}; name = Release; };
 		475530000000000000000054 = {isa = XCBuildConfiguration; buildSettings = {

@@ -15,8 +15,8 @@ struct MePage: View {
         @Bindable var player = player
         Form {
             Section { account; listened }.listRowBackground(row)
-            Section { NavigationLink { AccountsPage() } label: { LabeledContent("账号", value: accountsLabel) } }.listRowBackground(row)
-            Section { NavigationLink { HistoryPage() } label: { LabeledContent("播放历史", value: "\(player.history.entries.count) 首") } }.listRowBackground(row)
+            Section { NavigationLink(value: Route.accounts) { LabeledContent("账号", value: accountsLabel) } }.listRowBackground(row)
+            Section { NavigationLink(value: Route.history) { LabeledContent("播放历史", value: "\(player.history.entries.count) 首") } }.listRowBackground(row)
             Section {
                 Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
                 Picker("漫游风格", selection: Binding(get: { model.roamMode.id }, set: { model.roamMode = RoamMode.of($0) })) {
@@ -46,7 +46,7 @@ struct MePage: View {
             }
             .listRowBackground(row)
             Section("外观") {
-                NavigationLink { AppIconPage() } label: {
+                NavigationLink(value: Route.appIcons) {
                     HStack { Text("应用图标"); Spacer(); IconTile(choice: AppIcons.all.first { $0.key == AppIcons.current } ?? AppIcons.all[0], size: 30) }
                 }
                 Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in

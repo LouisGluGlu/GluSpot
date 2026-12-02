@@ -35,7 +35,7 @@ struct ImportPage: View {
             if !im.sessions.isEmpty {
                 Section("待处理") {
                     ForEach(im.sessions) { s in
-                        NavigationLink { SessionPage(session: s) } label: {
+                        NavigationLink(value: Route.session(s.id)) {
                             HStack(spacing: 12) {
                                 Collage(arts: s.rows.map(\.art).filter { !$0.isEmpty }).frame(width: 56, height: 56)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -145,7 +145,7 @@ struct ImportPage: View {
                         }
                     }
                     ForEach(links) { r in
-                        NavigationLink { RecordPage(gsId: r.gsId) } label: {
+                        NavigationLink(value: Route.record(r.gsId)) {
                             row(r.name, "\(r.rows.count) 首 · " + shortDate(r.at) + (!r.seen && r.fresh == 0 ? " · 无变动" : ""), r.rows.map(\.art).filter { !$0.isEmpty }, alive: im.alive(r), fresh: r.seen ? 0 : max(0, r.fresh))
                         }
                     }
@@ -231,11 +231,14 @@ struct SessionPage: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.nav) private var nav
     let session: ImportSession
     @State private var filter = "all"
     @State private var opened: Int?
     @State private var flying = false
-    @State private var openList: String?
+
+    /// Back to where it was opened from (the pane's path in landscape).
+    private func leave() { if let nav { nav.pop() } else { dismiss() } }
 
     var body: some View {
         let s = session, im = model.importer!
@@ -276,13 +279,12 @@ struct SessionPage: View {
                 ImportFlight(session: s) { open in
                     let id = s.storedId
                     im.drop(s)
-                    if open { openList = id } else { dismiss() }
+                    if open { nav?.replace(.gs(id)) } else { leave() }
                 }
                 .transition(.opacity)
             }
         }
         .toolbar(flying ? .hidden : .visible, for: .navigationBar)
-        .navigationDestination(item: $openList) { GsListPage(id: $0) }
         .navigationTitle(s.list.name)
         .navigationSubtitle("\(s.list.platform) · \(s.rows.count) 首")
         .navigationBarTitleDisplayMode(.inline)
@@ -291,7 +293,7 @@ struct SessionPage: View {
         .overlay(alignment: .bottom) {
             if s.phase != "stored" {
                 HStack(spacing: 10) {
-                    Button("不要了") { im.drop(s); dismiss() }.buttonStyle(.bordered).controlSize(.large)
+                    Button("不要了") { im.drop(s); leave() }.buttonStyle(.bordered).controlSize(.large)
                     Button(s.phase == "ready" ? "导入 \(s.rows.filter { !$0.skip }.count) 首" : "不等了，直接导入") {
                         Haptics.confirm()
                         im.store(s)
@@ -405,7 +407,7 @@ struct RecordPage: View {
             List {
                 Section {
                     if here {
-                        NavigationLink("打开歌单") { GsListPage(id: r.gsId) }
+                        NavigationLink("打开歌单", value: Route.gs(r.gsId))
                         if !r.url.isEmpty {
                             Button("更新") { Haptics.confirm(); _ = im.update(r) }.disabled(!im.reading.isEmpty)
                             Toggle("参与自动同步", isOn: Binding(get: { r.sync }, set: { im.setSync(r, $0); Haptics.toggle() }))

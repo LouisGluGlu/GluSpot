@@ -42,8 +42,7 @@ struct HomePage: View {
     @State private var scroll = ScrollPosition(edge: .top)
     @State private var offset: CGFloat = 0
     @State private var view = CGRect.zero
-    @State private var daily = false
-    @State private var opened: Playlist?
+    @Environment(\.nav) private var nav
 
     private var greeting: String {
         switch Calendar.current.component(.hour, from: Date()) {
@@ -89,8 +88,6 @@ struct HomePage: View {
         .overlay { CarriedBlock(editor: editor) { block($0, max(120, min(view.width, 560) - 32)) } }
         .overlay(alignment: .bottom) { if editor.editing { tray.transition(.move(edge: .bottom).combined(with: .opacity)) } }
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $daily) { SongListPage(title: "每日推荐", songs: model.daily) }
-        .navigationDestination(item: $opened) { PlaylistPage(playlist: $0) }
         .onChange(of: editor.editing) { _, on in withAnimation(.compose(0.9, 260)) { bars.away = on } }
         .onAppear { editor.onMove = { model.move($0, onto: $1) } }
         .onDisappear { if editor.editing { finish() } }
@@ -183,6 +180,7 @@ struct HomePage: View {
 
     /// Letting go of a block that was held is not a tap on it.
     private func tap(_ run: () -> Void) { if !editor.editing { run() } }
+    private func push(_ r: Route) { if let nav { nav.push(r) } else { model.open(r) } }
 
     // MARK: blocks
 
@@ -192,7 +190,7 @@ struct HomePage: View {
             switch s.kind {
             case .daily:
                 FeatureCard(title: "每日推荐", subtitle: "根据你的口味，每天 6:00 更新", plain: (Rgb(r: 1, g: 0.36, b: 0.478), Rgb(r: 0.69, g: 0.188, b: 0.43)),
-                            mark: "网", arts: Array(model.daily.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { daily = true } }
+                            mark: "网", arts: Array(model.daily.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { push(.daily) } }
             case .fm:
                 FeatureCard(title: "网易云漫游", subtitle: "风格：\(model.roamMode.label)", plain: (Rgb(r: 0.227, g: 0.482, b: 0.835), Rgb(r: 0.106, g: 0.165, b: 0.42)),
                             mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { Task { await model.playRoam() } } }
@@ -210,7 +208,7 @@ struct HomePage: View {
                 FeatureCard(title: "QQ 音乐漫游", subtitle: "风格：猜你喜欢", plain: (Rgb(r: 0.192, g: 0.761, b: 0.486), Rgb(r: 0.075, g: 0.42, b: 0.271)),
                             mark: "Q", arts: []) { tap { Task { await model.playQqRoam() } } }
             case .playlist:
-                PinnedCard(section: s) { tap { opened = (model.playlists + model.qqPlaylists).first { $0.id == s.ref } ?? Playlist(id: s.ref, title: s.title, artworkUrl: s.art, trackCount: 0, owned: false) } }
+                PinnedCard(section: s) { tap { push(.page((model.playlists + model.qqPlaylists).first { $0.id == s.ref } ?? Playlist(id: s.ref, title: s.title, artworkUrl: s.art, trackCount: 0, owned: false))) } }
             case .recommended:
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
@@ -224,7 +222,7 @@ struct HomePage: View {
                             }
                         }
                     }
-                    covers(model.recommended, s, width, cell, art: \.artworkUrl, title: \.title, sub: { "\($0.trackCount) 首" }) { p in tap { opened = p } }
+                    covers(model.recommended, s, width, cell, art: \.artworkUrl, title: \.title, sub: { "\($0.trackCount) 首" }) { p in tap { push(.page(p)) } }
                 }
                 .padding(.top, 12)
             case .recent, .again:

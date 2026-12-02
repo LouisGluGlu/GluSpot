@@ -4,7 +4,7 @@ struct PlaylistTile: View {
     let playlist: Playlist
 
     var body: some View {
-        NavigationLink(value: playlist) {
+        NavigationLink(value: Route.playlist(playlist)) {
             VStack(alignment: .leading, spacing: 6) {
                 Cover(url: playlist.artworkUrl, radius: 14).aspectRatio(1, contentMode: .fit)
                 Text(playlist.title).font(.caption).lineLimit(2).multilineTextAlignment(.leading)
@@ -45,7 +45,7 @@ struct PlaylistsPage: View {
         ScrollView {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: model.plCols), spacing: 14) {
                 ForEach(lists) { l in tile(l) }
-                NavigationLink { HistoryPage() } label: {
+                NavigationLink(value: Route.history) {
                     let arts = player.history.entries.prefix(3).map(\.song.artworkUrl)
                     face("播放历史", "\(player.history.entries.count) 首", arts.first ?? "", Array(arts), [], 0)
                 }
