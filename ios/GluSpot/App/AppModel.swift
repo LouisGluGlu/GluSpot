@@ -46,6 +46,7 @@ final class AppModel {
     let gs = GsStore(file: URL.applicationSupportDirectory.appending(path: "playlists.json"))
     let undo = UndoLog(file: URL.applicationSupportDirectory.appending(path: "undo.json"))
     @ObservationIgnored let sync: PlatformSync
+    @ObservationIgnored private(set) var importer: ImportCenter!
     /// What a merge did on the platforms, and the songs they don't have (shown once).
     var syncReport: (text: String, missing: [String])?
     var syncStatus = WebDav.last
@@ -104,6 +105,7 @@ final class AppModel {
         api = NeteaseApi(client: client)
         player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
         sync = PlatformSync(api: api, qq: qq)
+        importer = ImportCenter(self)
     }
 
     func restore() async {

@@ -442,6 +442,7 @@ extension View {
                 case .album(let a): AlbumPage(album: a)
                 case .wall: AlbumWallPage()
                 case .gs(let id): GsListPage(id: id)
+                case .imports: ImportPage()
                 case .charts(let kind): ChartsPage(kind: kind)
                 }
             }

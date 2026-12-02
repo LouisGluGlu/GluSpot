@@ -2,7 +2,7 @@ import AVKit
 import SwiftUI
 
 /// A page opened over the tab: pushed by value.
-enum Route: Hashable { case artist(String, Int?), album(Album), charts(String), wall, gs(String) }
+enum Route: Hashable { case artist(String, Int?), album(Album), charts(String), wall, gs(String), imports }
 
 /// An artist's page: NetEase's profile, hot songs merged with QQ's, albums, MVs and bio, shown as they arrive.
 @MainActor @Observable

@@ -26,7 +26,15 @@ struct PlaylistsPage: View {
     @State private var renaming: String?
     @State private var name = ""
     @State private var making = false
+    @State private var remoteAsk: [PlSource] = []
     @State private var target: String?
+    @State private var frames: [String: CGRect] = [:]
+    @State private var binFrame = CGRect.zero
+    @State private var dragging = false
+    @State private var overBin = false
+    @State private var trip: PieceTrip?
+    @State private var jumps = 0
+    @State private var hidden: Set<String> = []
 
     var body: some View {
         @Bindable var model = model
@@ -42,8 +50,26 @@ struct PlaylistsPage: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
+            .animation(.compose(0.82, 300), value: lists.map(\.id))
         }
         .barsPage()
+        .dropDestination(for: String.self) { _, _ in dragging = false; return false } isTargeted: { on in if !on { dragging = false } }
+        .overlay(alignment: .bottomTrailing) {
+            if dragging || trip?.to == binFrame {
+                Bin(hot: overBin, open: overBin || trip?.to == binFrame, jumps: jumps)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).insetBy(dx: -20, dy: -20) } action: { binFrame = $0 }
+                    .dropDestination(for: String.self) { ids, _ in
+                        dragging = false
+                        guard let id = ids.first, let l = model.gs.list(id), let from = frames[id] else { return false }
+                        bin(l, from)
+                        return true
+                    } isTargeted: { on in if on, !overBin { Haptics.threshold() }; overBin = on }
+                    .padding(.trailing, 24).padding(.bottom, player.current == nil ? 110 : 186)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .overlay { if let trip { PieceFlight(trip: trip) { jumps += 1; Haptics.nudge() }.id(trip.id) } }
+        .animation(.appleBouncy, value: dragging || trip?.to == binFrame)
         .navigationTitle("歌单")
         .toolbar {
             if !model.undo.steps.isEmpty { Button("撤回", systemImage: "arrow.uturn.backward") { Haptics.tick(); undoOpen = true } }
@@ -51,7 +77,7 @@ struct PlaylistsPage: View {
                 Button("新建歌单", systemImage: "plus") { name = ""; making = true }
                 Picker("列数", selection: $model.plCols.animation(.compose(0.82, 420))) { Text("2 列").tag(2); Text("3 列").tag(3); Text("4 列").tag(4) }
             } label: { Image(systemName: "plus") }
-            Button("管理", systemImage: "slider.horizontal.3") { Haptics.tick(); manageOpen = true }
+            NavigationLink(value: Route.imports) { Label("管理", systemImage: "slider.horizontal.3") }
         }
         .refreshable { await model.refresh() }
         .sheet(isPresented: $undoOpen) { UndoSheet() }
@@ -72,7 +98,10 @@ struct PlaylistsPage: View {
                 Button("合并并删除原歌单", role: .destructive) { go(j, remove: true) }
             }
         } message: { Text(joinMessage) }
-        .modifier(DeleteList(id: deleting ?? "", asking: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })))
+        .alert("平台上的歌单也删除？", isPresented: Binding(get: { !remoteAsk.isEmpty }, set: { if !$0 { remoteAsk = [] } })) {
+            Button("从平台删除", role: .destructive) { model.deleteOnPlatforms(remoteAsk); remoteAsk = [] }
+            Button("只删本地", role: .cancel) { remoteAsk = [] }
+        } message: { Text(remoteAsk.map { "\(PlatformSync.name($0.platform))「\($0.name)」" }.joined(separator: "\n") + "\n\n会从你的账号里删除，无法撤销。") }
         .alert("已同步到平台", isPresented: Binding(get: { model.syncReport != nil }, set: { if !$0 { model.syncReport = nil } })) {
             Button("好") {}
         } message: { Text((model.syncReport?.text ?? "") + ((model.syncReport?.missing.isEmpty ?? true) ? "" : "\n\n这些歌平台没有音源：\n" + (model.syncReport?.missing ?? []).joined(separator: "\n"))) }
@@ -96,23 +125,55 @@ struct PlaylistsPage: View {
         return "「\(model.listName(j.from))」的歌曲会全部加入「\(model.listName(j.into))」，相同的只留一首。\n"
             + (out.isEmpty ? "不会改动任何平台上的歌单。" : "会同步添加到：" + out.map { "\(PlatformSync.name($0.platform))「\($0.name)」" }.joined(separator: "、") + "。平台没有音源的歌会列出来。")
     }
+    /// The covers fly from one list into the other, then they are one.
     private func go(_ j: (from: String, into: String), remove: Bool) {
-        Haptics.drop()
         joining = nil
-        Task { await model.mergeLists(j.from, into: j.into, remove: remove) }
+        let run = { Task { await model.mergeLists(j.from, into: j.into, remove: remove) } }
+        guard let a = frames[j.from], let b = frames[j.into], let l = model.gs.list(j.from) else { Haptics.drop(); _ = run(); return }
+        if remove { hidden.insert(j.from) }
+        trip = PieceTrip(arts: arts(l), from: a, to: b) {
+            _ = run()
+            Haptics.drop()
+            trip = nil
+            hidden.remove(j.from)
+        }
+    }
+
+    private func arts(_ l: GsPlaylist) -> [String] {
+        let a = l.liveSongs.map(\.art).filter { !$0.isEmpty }
+        return a.isEmpty ? [l.sourceArt] : a
+    }
+
+    /// Into the bin: its covers fall in one by one, then it is gone (and can be taken back).
+    private func bin(_ l: GsPlaylist, _ from: CGRect) {
+        hidden.insert(l.id)
+        trip = PieceTrip(arts: arts(l), from: from, to: binFrame) {
+            let remote = model.deletableSources(l.id)
+            model.deleteGs(l.id)
+            Haptics.drop()
+            model.toast("已删除「\(l.name)」，点撤回可以恢复")
+            dragging = false
+            overBin = false
+            withAnimation(.compose(0.82, 300)) { trip = nil }
+            hidden.remove(l.id)
+            if !remote.isEmpty { deleting = nil; remoteAsk = remote }
+        }
     }
 
     private func tile(_ l: GsPlaylist) -> some View {
         let arts = Array(Set(l.liveSongs.prefix(12).map(\.art)).filter { !$0.isEmpty }.prefix(3))
         return NavigationLink(value: Route.gs(l.id)) {
             face(l.name, "\(l.count) 首", l.sourceArt, arts, l.platforms, 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[l.id] = $0 }
+                .opacity(hidden.contains(l.id) ? 0 : 1)
                 .overlay { if target == l.id { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.tint, lineWidth: 3).padding(-4) } }
                 .scaleEffect(target == l.id ? 1.06 : 1).animation(.appleBouncy, value: target)
         }
         .buttonStyle(CardPress())
-        .draggable(l.id) { face(l.name, "", l.sourceArt, arts, l.platforms, 0).frame(width: 110).onAppear { Haptics.lift() } }
+        .draggable(l.id) { face(l.name, "", l.sourceArt, arts, l.platforms, 0).frame(width: 110).onAppear { Haptics.lift(); dragging = true } }
         .dropDestination(for: String.self) { ids, _ in
             guard let from = ids.first, from != l.id, model.gs.list(from) != nil else { return false }
+            dragging = false
             joining = (from, l.id)
             return true
         } isTargeted: { on in if on { Haptics.nudge() }; target = on ? l.id : (target == l.id ? nil : target) }
@@ -126,7 +187,7 @@ struct PlaylistsPage: View {
                 model.undo.push(UndoStep(at: nowMs(), kind: "order", label: "调整了歌单顺序", listId: "", order: before))
                 withAnimation(.appleSmooth) { model.plOrder = [l.id] + before.filter { $0 != l.id } }
             }
-            Button("删除", systemImage: "trash", role: .destructive) { deleting = l.id }
+            Button("删除", systemImage: "trash", role: .destructive) { dragging = true; Task { try? await Task.sleep(for: .milliseconds(350)); if let f = frames[l.id] { bin(l, f) } } }
         }
     }
 
@@ -364,7 +425,9 @@ struct SearchPage: View {
 struct Marks: View {
     let platforms: [String]
     private static let look: [String: (String, Color)] = ["netease": ("网", Brand.netease), "qq": ("Q", Color(red: 0.19, green: 0.76, blue: 0.49)),
-                                                          "apple": ("A", Color(red: 0.98, green: 0.18, blue: 0.28)), "kugou": ("酷", Color(red: 0.17, green: 0.64, blue: 0.98))]
+                                                          "apple": ("A", Color(red: 0.98, green: 0.18, blue: 0.28)), "kugou": ("酷", Color(red: 0.17, green: 0.64, blue: 0.98)),
+                                                          "soda": ("汽", Color(Rgb(hex: 0x2A2A2E))), "kuwo": ("我", Color(Rgb(hex: 0xFF8A00))), "spotify": ("S", Color(Rgb(hex: 0x1DB954))),
+                                                          "file": ("文", Color(Rgb(hex: 0x8E8E93)))]
     var body: some View {
         HStack(spacing: -6) {
             ForEach(Array(platforms.prefix(4).enumerated()), id: \.element) { i, p in

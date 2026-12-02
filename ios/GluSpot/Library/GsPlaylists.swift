@@ -223,6 +223,16 @@ final class GsStore {
 
     func rename(_ id: String, _ name: String) { edit(id) { $0.name = name; $0.updatedAt = nowMs() } }
     func delete(_ id: String) { edit(id) { $0.deletedAt = nowMs() } }
+    /// Adds a source to a list (or refreshes what is known of it).
+    func setSource(_ id: String, _ source: PlSource) {
+        guard let p = list(id) else { return }
+        let old = p.sources.first { $0.key == source.key }
+        if old == source { return }
+        var s = source
+        s.readAt = max(source.readAt, old?.readAt ?? 0)
+        edit(id) { $0.sources = $0.sources.filter { $0.key != source.key } + [s] }
+    }
+
     /// Undoes a delete (a later change of the list wins over the delete).
     func restore(_ id: String) { edit(id) { $0.deletedAt = 0; $0.updatedAt = nowMs() } }
 

@@ -608,4 +608,26 @@ final class CoreTests: XCTestCase {
         let t = p.trash().map(\.id)
         XCTAssertFalse(t.contains(x)); XCTAssertTrue(t.contains(z))
     }
+
+    /// PlaylistImportTest.
+    func testImportLinksInShareText() {
+        XCTAssertEqual(PlaylistImport.links("歌单｜钢琴 https://qishui.douyin.com/s/iXHhKHhY/ @汽水音乐\nhttps://example.com/x https://open.spotify.com/playlist/abc?si=1，"),
+                       ["https://qishui.douyin.com/s/iXHhKHhY/", "https://open.spotify.com/playlist/abc?si=1"])
+        XCTAssertNil(PlaylistImport.platform("https://evil-y.qq.com.example.com/"))
+        XCTAssertEqual(PlaylistImport.platform("https://i.y.qq.com/n2/m/share/details/taoge.html?id=1"), "QQ 音乐")
+    }
+
+    func testImportCsvFromSoundiizAndTuneMyMusic() {
+        let a = PlaylistImport.file("我的.csv", "\u{FEFF}title,artist,album,isrc\n\"Hello, World\",\"A, B\",X,1\r\n晴天,周杰伦,叶惠美,2\n")
+        XCTAssertEqual(a.count, 1)
+        XCTAssertEqual(a[0].name, "我的"); XCTAssertEqual(a[0].tracks.map(\.title), ["Hello, World", "晴天"]); XCTAssertEqual(a[0].tracks[0].artist, "A / B")
+        XCTAssertEqual(PlaylistImport.file("x.csv", "Track name,Artist name,Album,Playlist name,Type,ISRC\na,b,c,P1,Playlist,\nd,e,f,P2,Playlist,\n").map(\.name), ["P1", "P2"])
+        XCTAssertEqual(PlaylistImport.file("m.m3u8", "#EXTM3U\n#EXTINF:215,歌手 - 歌名\nx.mp3").first?.tracks.first?.durationMs, 215_000)
+    }
+
+    func testImportPlainText() {
+        let t = PlaylistImport.text("1. 晴天 - 周杰伦\n\n夜曲\n99 Luftballons - Nena")
+        XCTAssertEqual(t.tracks.prefix(2).map { [$0.title, $0.artist] }, [["晴天", "周杰伦"], ["夜曲", ""]])
+        XCTAssertTrue(t.tracks[0].unsure)
+    }
 }

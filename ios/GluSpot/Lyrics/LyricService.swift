@@ -200,6 +200,12 @@ struct Streams: Sendable {
             guard let u = Dj.url(song.id) else { throw NcmError(code: "dj", message: "这段语音已经过期") }
             return AudioStream(url: u, level: "standard", bitrate: 0, type: "mp3", trial: false)
         }
+        // Imported with a Bilibili upload as its source: that upload, whatever 补全音源 is set to.
+        if song.id.hasPrefix("kg:bv") {
+            let a = try await bili.audio(String(song.id.dropFirst(5)), title: song.title, durationMs: song.durationMs)
+            guard let url = URL(string: a.stream.url) else { throw NcmError(code: "bili", message: "B 站音源无法播放") }
+            return AudioStream(url: url, level: "bili", bitrate: a.stream.bandwidth, type: a.stream.label, trial: false, headers: Bilibili.streamHeaders)
+        }
         var own: AudioStream?, refused: Error?
         do { own = try await platform(song, level) } catch { refused = error }
         if let own, !own.trial { return own }
