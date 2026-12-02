@@ -5,13 +5,15 @@ import SwiftUI
 // `local/macos_notch_geometry.py`, `local/taskbar_positioning.py`, README "macOS 适配进度"):
 //
 // - Three places: 自由 (free, dragged anywhere), 吸顶 (top: around the notch, or without one the whole
-//   island hanging from the top edge, centred), 状态栏 (in the menu bar, no background).
+//   island hanging from the top edge, centred), 状态栏 (in the menu bar, glass only under the pointer).
 // - Dragging: the place is where the pointer is — in the menu bar, its middle (the notch, or where a top
 //   island hangs) is 吸顶 and its sides 状态栏; below the menu bar 自由. Shown live while dragging (with some
 //   slack before it changes) and kept on release.
-// - Another app in full screen: around a notch the island stays at the top with its lyric block beside it;
-//   without one it goes into the menu bar, and only when the menu bar stays shown in full screen.
-// - A notch screen can show a lyric block left of, under or right of the island (menu or drag).
+// - Another app in full screen: only a real notch keeps the island (with its lyric block beside it); any
+//   other screen, 模拟刘海 included, goes into the menu bar, and only when the menu bar stays shown.
+// - A notch screen can show a lyric block left of, under or right of the island (menu or drag). Beside it
+//   the block is menu-bar tall with glass only under the pointer; 岛下 makes the island itself taller and
+//   sings in that row (no translation).
 // - A click opens the expanded island or folds it; a click on its cover turns it into the window.
 //   Island and window are one player: never both on screen.
 // - One width for the whole song: the 60th percentile of its line widths, so lines never resize it.
@@ -64,6 +66,8 @@ extension AppModel {
 struct MacMenuBarGeometry: Equatable {
     var screen: CGRect = .zero
     var notch: CGRect?
+    /// The notch is the screen's own, not 模拟刘海.
+    var realNotch = false
     var menuHeight: CGFloat = 24
     var iconsStart: CGFloat = .infinity
     /// Another app fills this screen in full screen.
@@ -93,6 +97,9 @@ final class MacIslandState {
     /// The lyric block around a notch (panel coordinates), and the side it is drawn for.
     var block = CGRect.zero
     var blockSide = MacLyricSide.hidden
+    /// The pointer is over the lyric block / the 状态栏 island: only then do they show a background.
+    var hoverBlock = false
+    var hoverBar = false
     /// The song has translations and 翻译 is on: a top island shows them under the line.
     var translated = false
     /// The song's one lyric width.
@@ -120,6 +127,8 @@ final class MacIsland {
     private var widthKey = ""
     /// Screen rects last drawn, so a change of place can spring from them.
     private var drawn: (c: CGRect, o: CGRect, block: CGRect, canvas: CGRect)?
+    /// The lyric row merged into a top island under the notch (screen coordinates): dragging it moves the block.
+    private var mergedRow: CGRect?
     private var morphUntil = Date.distantPast
     private var morphCanvas = CGRect.null
     /// The place drawn under the pointer while dragging.
@@ -138,7 +147,8 @@ final class MacIsland {
     private var place: MacIslandMode {
         let kept = model?.macIsland ?? .off
         guard kept != .off, state.bar.fullscreen else { return kept }
-        if state.bar.notch != nil { return .top }
+        // Only a real notch keeps the island; every other screen (模拟刘海 too) turns to the menu bar.
+        if state.bar.realNotch { return .top }
         return state.bar.menuInFullscreen ? .bar : .off
     }
 
@@ -221,6 +231,19 @@ final class MacIsland {
         }
         if !state.dragging { layout() }
         watchPointer()
+        watchHover()
+    }
+
+    /// Hover read from the pointer, like `watchPointer` (the panel is never key).
+    private func watchHover() {
+        let m = NSEvent.mouseLocation, d = drawn
+        let block = state.dragging || (d.map { $0.block != .zero && $0.block.contains(m) } ?? false)
+        let bar = !state.expanded && state.place == .bar && (state.dragging || (d.map { $0.c.contains(m) } ?? false))
+        guard block != state.hoverBlock || bar != state.hoverBar else { return }
+        withAnimation(.easeOut(duration: 0.18)) {
+            if state.hoverBlock != block { state.hoverBlock = block }
+            if state.hoverBar != bar { state.hoverBar = bar }
+        }
     }
 
     /// Old rule: the pointer away from the expanded island for half a second folds it. Read from the pointer
@@ -253,6 +276,7 @@ final class MacIsland {
             // A real notch: the gap between the two areas beside it, as tall as the safe area.
             let h = screen.safeAreaInsets.top
             b.notch = CGRect(x: l.maxX, y: screen.frame.maxY - h, width: r.minX - l.maxX, height: h)
+            b.realNotch = true
             b.menuHeight = h
         } else if UserDefaults.standard.bool(forKey: "mac.island.fakeNotch") {
             // 模拟刘海: a 14-inch MacBook Pro's notch, for screens without one.
@@ -337,7 +361,12 @@ final class MacIsland {
             let f = topFlare
             if let n = b.notch {
                 let ear = n.height + f
-                return CGRect(x: n.minX - ear, y: s.maxY - n.height, width: n.width + ear * 2, height: n.height)
+                // 岛下: the island grows down a menu bar's height and sings in that row (no translation).
+                guard mergesRow else {
+                    return CGRect(x: n.minX - ear, y: s.maxY - n.height, width: n.width + ear * 2, height: n.height)
+                }
+                let w = max(n.width + ear * 2, min(state.lyricWidth, 300) + 32 + f * 2), h = n.height + b.menuHeight
+                return CGRect(x: n.midX - w / 2, y: s.maxY - h, width: w, height: h)
             }
             // No notch: the whole island hangs from the top edge, as tall as the menu bar (a line taller
             // with translations).
@@ -359,6 +388,9 @@ final class MacIsland {
             return .zero
         }
     }
+
+    /// 岛下 around a notch: the lyric row is part of the island (not while the block is being dragged).
+    private var mergesRow: Bool { state.bar.notch != nil && blockDrag == nil && lyricSide == .below }
 
     /// The 纯色 top outline's curve into the screen edge (the view draws it as `flare`, 12 pt).
     private var topFlare: CGFloat { model?.background.solidFamily == true ? 12 : 0 }
@@ -390,7 +422,8 @@ final class MacIsland {
             let x = t.maxX + 8, room = b.iconsStart - 8 - x
             return room > 60 ? CGRect(x: x, y: s.maxY - h, width: min(w, room), height: h) : nil
         case .below:
-            return CGRect(x: t.midX - w / 2, y: t.minY - 6 - 28, width: w, height: 28)
+            // Only seen while dragged: the row it becomes inside the island.
+            return CGRect(x: t.midX - w / 2, y: t.minY - h, width: w, height: h)
         case .hidden:
             return nil
         }
@@ -436,7 +469,9 @@ final class MacIsland {
         let c = dragRect ?? compactRect(place)
         let o = openRect(c, shown)
         let side = blockDrag != nil ? blockPreview : lyricSide
-        let k = shown == .top && !state.expanded ? (blockDrag ?? blockRect(side)) : nil
+        let k = shown == .top && !state.expanded ? (blockDrag ?? (side == .below ? nil : blockRect(side))) : nil
+        let merged = shown == .top && !state.expanded && mergesRow
+        mergedRow = merged ? CGRect(x: c.minX, y: c.minY, width: c.width, height: state.bar.menuHeight) : nil
         // The panel holds both, so the change between them animates inside it; its empty parts pass clicks.
         // While dragged it covers the screen, so the island can spring after the pointer in one space.
         var canvas = state.dragging ? state.bar.screen : c.union(o).union(k ?? c).insetBy(dx: -14, dy: -14)
@@ -517,7 +552,7 @@ final class MacIsland {
             state.dragging = true
             outsideSince = nil
             withAnimation(Self.spring) { state.expanded = false }
-            if let k = drawn?.block, k != .zero, k.insetBy(dx: -4, dy: -4).contains(p) {
+            if let k = drawn.map({ $0.block }).flatMap({ $0 == .zero ? nil : $0 }) ?? mergedRow, k.insetBy(dx: -4, dy: -4).contains(p) {
                 blockDrag = k
                 blockPreview = lyricSide
                 grab = CGPoint(x: p.x - k.minX, y: k.maxY - p.y)
@@ -878,13 +913,22 @@ struct MacIslandView: View {
             }
             .padding(.horizontal, 6)
             .frame(width: r.width, height: r.height, alignment: .leading)
+            .background { if state.hoverBar { Color.clear.glassEffect(.clear, in: .rect(cornerRadius: 6)) } }
             .offset(x: r.minX, y: r.minY)
         } else if state.notch != .zero {
             // Around a notch: the cover in the left ear, the bars in the right; nothing under the notch.
-            let ear = state.notch.minX - r.minX - flare, side = max(8, r.height - 12)
-            coverButton(side, radius: 4).position(x: r.minX + flare + ear / 2, y: r.midY)
+            // 岛下: the island is taller and the line sits in the row under the notch, in the island's ink.
+            let row = state.notch.height, merged = state.blockSide == .below && r.height > row + 4
+            let ear = state.notch.minX - r.minX - flare, side = max(8, row - 12), mid = r.minY + row / 2
+            coverButton(side, radius: 4).position(x: r.minX + flare + ear / 2, y: mid)
             MacIslandBars(color: pigment).frame(width: 16, height: 12)
-                .position(x: state.notch.maxX + (r.maxX - flare - state.notch.maxX) / 2, y: r.midY).allowsHitTesting(false)
+                .position(x: state.notch.maxX + (r.maxX - flare - state.notch.maxX) / 2, y: mid).allowsHitTesting(false)
+            if merged {
+                MacIslandLyric(width: max(0, r.width - flare * 2 - 28), size: 13, centered: true, ink: ink)
+                    .frame(width: r.width - flare * 2, height: r.height - row)
+                    .position(x: r.midX, y: r.minY + row + (r.height - row) / 2)
+                    .allowsHitTesting(false)
+            }
         } else {
             // Old compact: cover inset 4 (6 when free), the line centred in the rest; on top with 翻译 the
             // translation under it, smaller.
@@ -906,15 +950,16 @@ struct MacIslandView: View {
         }
     }
 
-    /// The lyric block around a notch: in the menu bar a clear-glass capsule with the menu bar's ink (unlike
-    /// the 状态栏 island, which has the cover and no glass); under the island a black capsule. A click picks
-    /// its place; it can also be dragged there.
+    /// The lyric block beside a notch: as tall as the menu bar, the menu bar's ink, and like the 状态栏
+    /// island a clear-glass background only under the pointer (or while dragged). 岛下 is drawn inside the
+    /// island instead. A click picks its place; it can also be dragged there.
     private func lyricBlock(_ k: CGRect) -> some View {
-        let below = state.blockSide == .below
-        return MacIslandLyric(width: max(0, k.width - 20), size: 13, centered: true, ink: below ? .white : barInk)
+        MacIslandLyric(width: max(0, k.width - 20), size: 13, centered: true, ink: barInk)
             .frame(width: k.width, height: k.height)
-            .background { Capsule().fill(below ? Color.black : Color.black.opacity(0.004)) }
-            .glassEffect(.clear, in: .capsule)
+            .background {
+                Capsule().fill(Color.black.opacity(0.004))
+                if state.hoverBlock { Color.clear.glassEffect(.clear, in: .capsule) }
+            }
             .contentShape(.capsule)
             .onTapGesture(perform: actions.block)
             .help("点按选择位置，或拖到岛左、岛下、岛右")
