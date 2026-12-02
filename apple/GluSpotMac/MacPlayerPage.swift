@@ -190,9 +190,9 @@ struct MacPlayerPage: View {
     private func topBar(narrow: Bool) -> some View {
         HStack(spacing: 6) {
             Button { withAnimation(.appleSheet) { shell.playerUp = false } } label: {
-                Image(systemName: "chevron.up").font(.title3.weight(.semibold)).frame(width: 30, height: 30)
+                Image(systemName: "chevron.up").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 34).contentShape(.rect)
             }
-            .buttonStyle(.plain).help("收起播放页（Esc）")
+            .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).help("收起播放页（Esc）")
             Spacer()
             HStack(spacing: 0) {
                 LayoutButton()
@@ -200,7 +200,9 @@ struct MacPlayerPage: View {
             }
             .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
+        // Level with the library's top bar, right of the window buttons.
+        .frame(height: 50)
+        .padding(.leading, 84).padding(.trailing, 16).padding(.top, 8).padding(.bottom, 4)
         .opacity(chromeShown ? 1 : 0)
     }
 

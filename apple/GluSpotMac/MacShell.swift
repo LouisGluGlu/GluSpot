@@ -43,7 +43,9 @@ struct MacRootView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { MacTopBar() }
                 .ignoresSafeArea(edges: .top)
             if shell.playerUp, player.current != nil {
+                // Over the whole window, title-bar strip included, so nothing of the library shows above it.
                 MacPlayerPage()
+                    .ignoresSafeArea()
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(1)
             }
