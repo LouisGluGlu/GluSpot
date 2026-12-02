@@ -54,6 +54,10 @@ final class Player {
     @ObservationIgnored private let api: NeteaseApi
     @ObservationIgnored let streams: Streams
     @ObservationIgnored private let av = AVPlayer()
+    /// 播完再停止: the song ends and nothing follows.
+    var stopAtEnd = false
+    /// The sleep timer's fade (1: full volume).
+    @ObservationIgnored var fade: Float = 1 { didSet { av.volume = fade } }
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var detailTask: Task<Void, Never>?
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
@@ -97,6 +101,7 @@ final class Player {
             MainActor.assumeIsolated {
                 guard let self, item === self.av.currentItem else { return }
                 self.failures = 0
+                if self.stopAtEnd { self.stopAtEnd = false; self.pause(); self.seek(0); return }
                 if self.repeatMode == .one { self.seek(0); self.av.play() } else { self.step(1) }
             }
         }

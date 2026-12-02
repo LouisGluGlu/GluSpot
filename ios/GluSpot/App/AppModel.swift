@@ -108,6 +108,7 @@ final class AppModel {
         player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
         sync = PlatformSync(api: api, qq: qq)
         importer = ImportCenter(self)
+        sleep.attach(player)
     }
 
     func restore() async {
@@ -212,6 +213,7 @@ final class AppModel {
     }
 
     let charts = ChartsData()
+    let sleep = SleepTimer()
     /// Artist pages opened lately, shown at once when opened again.
     @ObservationIgnored private var artists: [ArtistData] = []
     func artistData(_ name: String, _ id: Int?) -> ArtistData {

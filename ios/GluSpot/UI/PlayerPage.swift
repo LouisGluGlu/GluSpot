@@ -25,6 +25,10 @@ struct PlayerPage: View {
     @State private var morphBase: CGFloat = 0
     @State private var turn = 0.0
     @State private var fontOpen = false
+    @State private var sleepOpen = false
+    @State private var adding: [Song]?
+    /// The 更多 menu is up: the controls stay.
+    @State private var menuOpen = false
     @State private var sourcesOpen = false
     @State private var routes = RouteOpener()
 
@@ -74,6 +78,8 @@ struct PlayerPage: View {
         .animation(.appleBouncy, value: panel)
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
         .sheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
+        .sheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs).environment(model) }
+        .sheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor))) }
         .sheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { close() } }
         .onAppear { Haptics.land() }
@@ -97,7 +103,7 @@ struct PlayerPage: View {
             if !Task.isCancelled { hidden = false }
         } else if !hidden, !voiceOver {
             try? await Task.sleep(for: .seconds(5))
-            if !Task.isCancelled, !fontOpen, !sourcesOpen, axis == 0 { hidden = true }
+            if !Task.isCancelled, !fontOpen, !sourcesOpen, !sleepOpen, adding == nil, !menuOpen, axis == 0 { hidden = true }
         }
     }
 
@@ -218,7 +224,7 @@ struct PlayerPage: View {
         .padding(.vertical, 4)
     }
 
-    /// 更多. (睡眠定时 comes with its own feature.)
+    /// 更多.
     private var more: some View {
         @Bindable var model = model
         return Menu {
@@ -226,7 +232,11 @@ struct PlayerPage: View {
                 let on = model.liked.contains(song.id)
                 Button(on ? "取消收藏" : "收藏到我喜欢", systemImage: on ? "heart.fill" : "heart") { Task { await model.toggleLike(song) } }
             }
-            if let song = player.current, !Dj.isVoice(song.id) { Button("加入歌单…", systemImage: "text.badge.plus") { model.adding = [song] } }
+            if let song = player.current, !Dj.isVoice(song.id) { Button("加入歌单…", systemImage: "text.badge.plus") { adding = [song] } }
+            Button(action: { sleepOpen = true }) {
+                let l = model.sleep.label()
+                Label(l.isEmpty ? "睡眠定时" : "睡眠定时 · \(l)", systemImage: "moon.zzz")
+            }
             Button("歌词与封面来源", systemImage: "arrow.left.arrow.right") { sourcesOpen = true }
             Button("投放与输出", systemImage: "airplayaudio") { routes.open() }
             Button("歌词字体", systemImage: "textformat.size") { fontOpen = true }
@@ -249,6 +259,12 @@ struct PlayerPage: View {
             }
         } label: { Image(systemName: "ellipsis").frame(width: 44, height: 40).contentShape(.rect) }
             .menuOrder(.fixed)
+            // Opening it holds the controls up a while: a hide would close the list under the finger.
+            .simultaneousGesture(TapGesture().onEnded {
+                menuOpen = true
+                touched = Date()
+                Task { try? await Task.sleep(for: .seconds(12)); menuOpen = false; touched = Date() }
+            })
             .accessibilityLabel("更多")
     }
 

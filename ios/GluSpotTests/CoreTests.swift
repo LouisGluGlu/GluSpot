@@ -630,4 +630,18 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(t.tracks.prefix(2).map { [$0.title, $0.artist] }, [["晴天", "周杰伦"], ["夜曲", ""]])
         XCTAssertTrue(t.tracks[0].unsure)
     }
+
+    /// The sleep timer's lengths, as Android's slider maps them.
+    @MainActor func testSleepLengths() {
+        XCTAssertEqual(SleepTimer.minutes(at: 0), 1)
+        XCTAssertEqual(SleepTimer.minutes(at: 1), 401)
+        XCTAssertEqual(SleepTimer.minutes(at: SleepTimer.position(of: 30)), 30)
+        XCTAssertEqual(SleepTimer.length(30), "30 分钟"); XCTAssertEqual(SleepTimer.length(120), "2 小时"); XCTAssertEqual(SleepTimer.length(401), "6 小时 41 分")
+        XCTAssertEqual(SleepTimer.clock(61_000), "01:01"); XCTAssertEqual(SleepTimer.clock(3_600_000), "1:00:00"); XCTAssertEqual(SleepTimer.clock(-5), "00:00")
+        let t = SleepTimer()
+        t.start(30); XCTAssertEqual(t.totalMs, 1_800_000)
+        t.pauseTimer(); XCTAssertTrue(t.paused); t.extend(10); XCTAssertEqual(t.totalMs, 2_400_000); XCTAssertEqual(t.label(), "已暂停")
+        t.resumeTimer(); XCTAssertFalse(t.paused)
+        t.cancel(); XCTAssertEqual(t.mode, "off"); XCTAssertEqual(t.label(), "")
+    }
 }
