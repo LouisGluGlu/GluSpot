@@ -130,11 +130,13 @@ Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-
 - macOS (decided 2026-12-02). Two states, chosen in the menu-bar item's menu: 岛态, 状态栏态, or off.
   - **岛态, notched screen:** a black strip wraps the notch; the cover sits left of the notch and the wave
     right of it, as the iPhone island does.
-  - **岛态, no notch:** a black capsule centred just under the menu bar: cover left, sung line in the
-    middle, wave right.
+  - **岛态, no notch:** the same notch shape, hanging from the top edge at the centre (flat top, rounded
+    lower corners), in dark-tinted translucent Liquid Glass instead of solid black: cover left, sung line
+    in the middle, wave right.
   - **状态栏态, notched screen:** 岛态 plus a lyric block (the sung line) in the menu bar. The user drags
-    the block to either side of the notch. Dropped below the island, it becomes a taller island with the
-    lyric on a second row (keep it as clean as the iPhone island).
+    the block to either side of the notch. Where it joins the island, the black of the notch flows into
+    the lyric block as Liquid Glass with a soft gradient edge (no hard seam). Dropped below the island,
+    it becomes a taller island with the lyric on a second row (keep it as clean as the iPhone island).
   - **状态栏态, no notch:** no capsule; cover · sung line · wave in the menu bar, menu-bar colours,
     centred by default. It can be dragged sideways along the menu bar, and the place is kept per screen.
   - **Never cover anything:** in both 状态栏态 forms the lyric only uses the free gap between the app
