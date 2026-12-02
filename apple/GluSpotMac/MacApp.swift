@@ -54,7 +54,9 @@ final class MacShellState {
 
     func cycleLayout(hasLyrics: Bool) {
         let all = PlayerLayout.allCases.filter { hasLyrics || $0 != .lyrics }
-        let i = all.firstIndex(of: layout) ?? -1
+        // Without lyrics 专辑外歌词 shows as the cover, so the step starts from there.
+        let shown = !hasLyrics && layout == .lyrics ? PlayerLayout.cover : layout
+        let i = all.firstIndex(of: shown) ?? -1
         withAnimation(.appleSnappy) { layout = all[(i + 1) % all.count] }
     }
 }
@@ -74,9 +76,9 @@ enum PlayerLayout: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .lyrics: "quote.bubble"
-        case .cover: "square"
+        case .cover: "photo"
         case .queue: "list.bullet"
-        case .wall: "square.grid.3x3.square"
+        case .wall: "square.grid.3x3"
         }
     }
     static func stored() -> PlayerLayout { PlayerLayout(rawValue: UserDefaults.standard.string(forKey: "mac.playerLayout") ?? "") ?? .lyrics }

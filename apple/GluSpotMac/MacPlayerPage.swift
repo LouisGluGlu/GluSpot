@@ -36,6 +36,9 @@ struct MacPlayerPage: View {
         .onAppear { wake() }
     }
 
+    /// A click on the cover steps to the next layout, as the layout button does.
+    private func next() { Haptics.toggle(); shell.cycleLayout(hasLyrics: !player.lyrics.lines.isEmpty) }
+
     /// No lyrics: 专辑外歌词 shows the cover instead.
     private var effectiveLayout: PlayerLayout {
         shell.layout == .lyrics && player.lyrics.lines.isEmpty ? .cover : shell.layout
@@ -50,7 +53,7 @@ struct MacPlayerPage: View {
             }
             .buttonStyle(.plain).help("关闭播放页（Esc）")
             Spacer()
-            LayoutSwitcher()
+            LayoutButton().glassEffect(.regular.interactive(), in: .capsule)
         }
         .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 4)
         .opacity(chromeShown ? 1 : 0)
@@ -100,12 +103,12 @@ struct MacPlayerPage: View {
             if narrow {
                 VStack(spacing: 0) {
                     SongHeader(cover: 56).padding(.horizontal, 22).padding(.vertical, 8)
-                        .onTapGesture { shell.layout = .cover }
+                        .onTapGesture { next() }
                     MacLyricsView(align: .leading)
                 }
             } else {
                 HStack(spacing: 0) {
-                    CoverColumn(side: min(size.width * 0.32, size.height * 0.5))
+                    CoverColumn(side: min(size.width * 0.32, size.height * 0.5), tap: next)
                         .frame(width: size.width * 0.42)
                     MacLyricsView(align: .leading).padding(.trailing, 40)
                 }
@@ -114,7 +117,7 @@ struct MacPlayerPage: View {
             VStack(spacing: 22) {
                 Spacer(minLength: 0)
                 BigCover(side: min(size.width - 80, size.height * (narrow ? 0.5 : 0.52), 520))
-                    .onTapGesture { if !player.lyrics.lines.isEmpty { shell.layout = .lyrics } }
+                    .onTapGesture { next() }
                 SongTitle(center: true)
                 if narrow { bottomBar(narrow: true, layout: .cover) }
                 Spacer(minLength: 0)
@@ -124,12 +127,12 @@ struct MacPlayerPage: View {
             if narrow {
                 VStack(spacing: 0) {
                     SongHeader(cover: 56).padding(.horizontal, 22).padding(.vertical, 8)
-                        .onTapGesture { shell.layout = .cover }
+                        .onTapGesture { next() }
                     MacQueueList()
                 }
             } else {
                 HStack(spacing: 0) {
-                    CoverColumn(side: min(size.width * 0.3, size.height * 0.5)).frame(width: size.width * 0.42)
+                    CoverColumn(side: min(size.width * 0.3, size.height * 0.5), tap: next).frame(width: size.width * 0.42)
                     MacQueueList().padding(.trailing, 32)
                 }
             }
@@ -139,40 +142,36 @@ struct MacPlayerPage: View {
     }
 }
 
-/// The four layouts as icons; the current one filled. Tab steps through them too.
-struct LayoutSwitcher: View {
+/// One button for the four layouts: it shows the layout on screen, and each click (or Tab, or a click on
+/// the cover) steps to the next, the glyph turning into the next one's.
+struct LayoutButton: View {
     @Environment(MacShellState.self) private var shell
     @Environment(Player.self) private var player
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(PlayerLayout.allCases) { l in
-                let on = shell.layout == l
-                let off = l == .lyrics && player.lyrics.lines.isEmpty
-                Button { withAnimation(.appleSnappy) { shell.layout = l } } label: {
-                    Image(systemName: l.symbol + (on ? ".fill" : ""))
-                        .contentTransition(.symbolEffect(.replace))
-                        .frame(width: 32, height: 28)
-                        .background(on ? Color.primary.opacity(0.12) : .clear, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .disabled(off)
-                .opacity(off ? 0.35 : 1)
-                .help("\(l.label)（Tab 切换）")
-            }
+        let lyrics = !player.lyrics.lines.isEmpty
+        let shown = !lyrics && shell.layout == .lyrics ? PlayerLayout.cover : shell.layout
+        Button { Haptics.toggle(); shell.cycleLayout(hasLyrics: lyrics) } label: {
+            Image(systemName: shown.symbol)
+                .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 40, height: 34)
+                .contentShape(.rect)
         }
-        .padding(3)
-        .glassEffect(.regular, in: .capsule)
+        .buttonStyle(.plain)
+        .help("\(shown.label) · 点击切换版式（Tab）")
+        .accessibilityLabel("版式：\(shown.label)")
     }
 }
 
 /// Cover with title underneath, centred in its column (the wide layouts' left side).
 private struct CoverColumn: View {
     let side: CGFloat
+    let tap: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            BigCover(side: side)
+            BigCover(side: side).contentShape(.rect).onTapGesture(perform: tap)
             SongTitle(center: false).frame(width: side, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
