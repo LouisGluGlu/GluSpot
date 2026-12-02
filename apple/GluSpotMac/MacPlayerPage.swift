@@ -207,6 +207,13 @@ struct MacPlayerPage: View {
                 Image(systemName: "chevron.up").font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 34).contentShape(.rect)
             }
             .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).help("收起播放页（Esc）")
+            if model.island {
+                // Window → island: the same player, smaller.
+                Button { MacIsland.shared.shrinkWindow() } label: {
+                    Image(systemName: "capsule.fill").font(.system(size: 13, weight: .semibold)).frame(width: 40, height: 34).contentShape(.rect)
+                }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .capsule).help("收成岛")
+            }
             if player.roaming { MacRoamPicker() }
             Spacer()
             HStack(spacing: 0) {

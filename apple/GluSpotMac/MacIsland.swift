@@ -89,6 +89,36 @@ final class MacIsland {
 
     private var place: MacIslandMode { model?.macIsland ?? .off }
 
+    /// Island, window and full screen are one player at three sizes: while the player page is on screen
+    /// (window or full screen), there is no island.
+    private var playerShown: Bool {
+        guard let shell, shell.playerUp, let w = mainWindow else { return false }
+        return w.isVisible && !w.isMiniaturized && w.occlusionState.contains(.visible)
+    }
+
+    private var mainWindow: NSWindow? { NSApp.windows.first { $0.canBecomeMain && !($0 is NSPanel) && $0.contentView != nil } }
+
+    /// The player window shrinks into the island, then the island takes over.
+    func shrinkWindow() {
+        guard let w = mainWindow, model?.macIsland != .off else { return }
+        if w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil); return }
+        let home = w.frame
+        let target = compactRect(place)
+        NSAnimationContext.runAnimationGroup({ c in
+            c.duration = 0.38
+            c.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0, 0.2, 1)
+            w.animator().setFrame(target, display: true)
+            w.animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated {
+                w.orderOut(nil)
+                w.alphaValue = 1
+                w.setFrame(home, display: false)
+                self.layout()
+            }
+        })
+    }
+
     func start(_ model: AppModel, _ shell: MacShellState) {
         guard self.model == nil else { return }
         self.model = model
@@ -241,7 +271,7 @@ final class MacIsland {
     private func layout() {
         guard let model, let panel else { return }
         let place = self.place
-        guard place != .off, model.player.current != nil, state.bar.screen.width > 0 else {
+        guard place != .off, model.player.current != nil, state.bar.screen.width > 0, !playerShown else {
             if panel.isVisible { panel.orderOut(nil) }
             state.expanded = false
             return
@@ -276,12 +306,26 @@ final class MacIsland {
         withAnimation(.spring(duration: 0.4, bounce: 0.1)) { state.expanded = false }
     }
 
+    /// The island grows into the player window.
     private func openPlayer() {
-        guard let shell else { return }
-        NSApp.activate()
-        if let w = NSApp.windows.first(where: { $0.canBecomeMain && !($0 is NSPanel) }) { w.makeKeyAndOrderFront(nil) }
+        guard let shell, let w = mainWindow else { return }
+        let from = panel.map { _ in compactRect(place) } ?? .zero
         shell.playerUp = true
         state.expanded = false
+        NSApp.activate()
+        if w.isMiniaturized { w.deminiaturize(nil); return }
+        guard !w.isVisible || !w.occlusionState.contains(.visible), from != .zero, !w.styleMask.contains(.fullScreen) else { w.makeKeyAndOrderFront(nil); return }
+        let home = w.frame
+        w.alphaValue = 0
+        w.setFrame(from, display: false)
+        w.makeKeyAndOrderFront(nil)
+        panel?.orderOut(nil)
+        NSAnimationContext.runAnimationGroup { c in
+            c.duration = 0.42
+            c.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+            w.animator().setFrame(home, display: true)
+            w.animator().alphaValue = 1
+        }
     }
 
     private func drag() {
