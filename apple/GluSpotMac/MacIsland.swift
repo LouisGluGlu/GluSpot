@@ -155,6 +155,11 @@ final class MacIsland {
             let h = screen.safeAreaInsets.top
             b.notch = CGRect(x: l.maxX, y: screen.frame.maxY - h, width: r.minX - l.maxX, height: h)
             b.menuHeight = h
+        } else if UserDefaults.standard.bool(forKey: "mac.island.fakeNotch") {
+            // 模拟刘海: a 14-inch MacBook Pro's notch, for screens without one.
+            let w: CGFloat = 185, h: CGFloat = 32
+            b.notch = CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
+            b.menuHeight = h
         } else {
             let h = screen.frame.maxY - screen.visibleFrame.maxY
             b.menuHeight = h > 10 && h < 60 ? h : 24
@@ -426,7 +431,6 @@ struct MacIslandView: View {
             }
             .frame(width: l.size.width, height: l.size.height, alignment: .topLeading)
             .contentShape(NotchShape(bottom: 10, flare: 0).offset(x: whole.minX).size(width: whole.width, height: whole.height))
-            .onHover(perform: hover)
             .onTapGesture { hover(true) }
         case .hanging:
             HStack(spacing: 8) {
@@ -439,7 +443,6 @@ struct MacIslandView: View {
             .frame(width: l.island.width, height: l.island.height)
             .glassEffect(.regular.tint(.black.opacity(0.55)), in: NotchShape(bottom: 14, flare: 7))
             .offset(x: l.island.minX)
-            .onHover(perform: hover)
             .onTapGesture { hover(true) }
         case .strip:
             HStack(spacing: 7) {
@@ -452,8 +455,7 @@ struct MacIslandView: View {
             .contentShape(.rect)
             .offset(x: l.island.minX)
             .environment(\.colorScheme, .dark)
-            .onHover(perform: hover)
-            .gesture(TapGesture(count: 2).onEnded(recentre).exclusively(before: lyricDrag))
+            .gesture(TapGesture(count: 2).onEnded(recentre).exclusively(before: TapGesture(count: 1).onEnded { hover(true) }).exclusively(before: lyricDrag))
             .help("左右拖动；双击回到中间")
         }
     }
@@ -559,7 +561,7 @@ struct MacIslandView: View {
         }
         .contentShape(.rect)
         .onTapGesture(perform: open)
-        .onHover(perform: hover)
+        .onHover { if !$0 { hover(false) } }
         .help("点按打开播放页")
     }
 }
@@ -646,9 +648,6 @@ struct MacMenuBarLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: "music.note")
-            if model.macIsland != .bar, !state.line.isEmpty {
-                Text(state.line.count > 22 ? String(state.line.prefix(21)) + "…" : state.line)
-            }
         }
     }
 }
@@ -658,6 +657,7 @@ struct MacMenuBarMenu: View {
     @Environment(Player.self) private var player
     @Environment(MacShellState.self) private var shell
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
 
     var body: some View {
         @Bindable var model = model
@@ -678,6 +678,7 @@ struct MacMenuBarMenu: View {
             ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) }
         }
         .pickerStyle(.inline)
+        Toggle("模拟刘海", isOn: $fakeNotch)
         Divider()
         Button("打开 GluSpot") {
             NSApp.activate()
