@@ -471,7 +471,7 @@ final class Player {
         }
     }
 
-    @ObservationIgnored private var artwork: UIImage?
+    @ObservationIgnored private(set) var artwork: UIImage?
 
     private func publish() {
         guard let song = current else { return }

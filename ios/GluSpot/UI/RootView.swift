@@ -63,6 +63,7 @@ struct RootView: View {
                 .environment(model).environment(player)
         }
         .onChange(of: playerOpen) { model.playerUp = playerOpen }
+        .onOpenURL { if $0.host == "player", player.current != nil { playerOpen = true } }
         .onChange(of: model.wantsPlayer) { _, on in if on { model.wantsPlayer = false; playerOpen = true } }
         .onChange(of: model.route) { _, r in
             guard let r else { return }
