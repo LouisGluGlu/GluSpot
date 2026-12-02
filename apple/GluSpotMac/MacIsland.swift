@@ -134,11 +134,10 @@ final class MacIsland {
         self.model = model
         self.shell = shell
         let p = MacIslandPanel()
+        p.onDrag = { [weak self] ended in if ended { self?.dropped() } else { self?.drag() } }
         let host = MacIslandHost(rootView: AnyView(MacIslandView(actions: .init(
             tap: { [weak self] in self?.tap() },
-            cover: { [weak self] in self?.openPlayer() },
-            drag: { [weak self] in self?.drag() },
-            dropped: { [weak self] in self?.dropped() }))
+            cover: { [weak self] in self?.openPlayer() }))
             .environment(model).environment(model.player).environment(state)))
         host.sizingOptions = []
         p.contentView = host
@@ -294,7 +293,7 @@ final class MacIsland {
         let o = openRect(c, shown)
         // The panel holds both, so the change between them animates inside it; its empty parts pass clicks.
         // While dragged it covers the screen, so the island can spring after the pointer in one space.
-        var canvas = state.dragging ? state.bar.screen : c.union(o).insetBy(dx: -4, dy: -4)
+        var canvas = state.dragging ? state.bar.screen : c.union(o).insetBy(dx: -14, dy: -14)
         let anim: Animation? = morph ? Self.spring : state.dragging ? .interactiveSpring(response: 0.16, dampingFraction: 0.86) : nil
         let from = anim != nil && panel.isVisible ? drawn : nil
         if morph, let from {
@@ -438,6 +437,36 @@ final class MacIsland {
 
 /// A borderless panel above the menu bar that never takes focus.
 final class MacIslandPanel: NSPanel {
+    /// Drags are taken here, under SwiftUI, so they live on while the island changes shape, place and panel
+    /// size; `true` is the release.
+    var onDrag: ((Bool) -> Void)?
+    private var down: CGPoint?
+    private var dragging = false
+
+    override func sendEvent(_ e: NSEvent) {
+        switch e.type {
+        case .leftMouseDown:
+            down = NSEvent.mouseLocation
+            dragging = false
+        case .leftMouseDragged:
+            guard let d = down else { break }
+            let p = NSEvent.mouseLocation
+            if !dragging, hypot(p.x - d.x, p.y - d.y) > 3 {
+                dragging = true
+                // The press is a drag now: release it far away so no button or tap fires.
+                if let up = NSEvent.mouseEvent(with: .leftMouseUp, location: CGPoint(x: -10_000, y: -10_000), modifierFlags: [],
+                                               timestamp: e.timestamp, windowNumber: windowNumber, context: nil,
+                                               eventNumber: 0, clickCount: 1, pressure: 0) { super.sendEvent(up) }
+            }
+            if dragging { onDrag?(false); return }
+        case .leftMouseUp:
+            down = nil
+            if dragging { dragging = false; onDrag?(true); return }
+        default: break
+        }
+        super.sendEvent(e)
+    }
+
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
@@ -484,8 +513,6 @@ struct NotchShape: Shape {
 struct MacIslandActions {
     let tap: () -> Void
     let cover: () -> Void
-    let drag: () -> Void
-    let dropped: () -> Void
 }
 
 struct MacIslandView: View {
@@ -529,23 +556,27 @@ struct MacIslandView: View {
         .animation(.easeInOut(duration: 0.6), value: album)
     }
 
-    /// One shape for every size, so compact ↔ expanded is a single spring; a Liquid Glass rim around it.
+    /// One shape for every size, so compact ↔ expanded is a single spring. Top hangs from the screen edge;
+    /// the free island and the card under the menu bar are rounded all round (old: pill h/2, card 22.5).
+    /// The one addition to the old look: a thin Liquid Glass rim.
     @ViewBuilder private func body(_ r: CGRect, open: Bool) -> some View {
-        let rim: CGFloat = 1.5
-        if state.place == .free {
+        let rim: CGFloat = 1
+        if state.place == .top {
+            let radius = open ? 30 * u : state.notch != .zero ? 10 : 12
+            let flare: CGFloat = state.notch == .zero ? 0 : 6
+            NotchShape(bottom: max(0, radius - rim), flare: flare).fill(face)
+                .padding([.horizontal, .bottom], rim)
+                .glassEffect(.regular, in: NotchShape(bottom: radius, flare: flare))
+                .contentShape(NotchShape(bottom: radius))
+                .onTapGesture(perform: actions.tap)
+                .onHover(perform: hover)
+        } else {
             let radius = open ? 30 * u : r.height / 2
             RoundedRectangle(cornerRadius: max(0, radius - rim), style: .continuous).fill(face).padding(rim)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
                 .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-                .gesture(press)
-                .onHover(perform: hover)
-        } else {
-            let radius = open ? 30 * u : state.notch != .zero ? 10 : 12
-            NotchShape(bottom: max(0, radius - rim), flare: state.notch == .zero ? 0 : 6).fill(face)
-                .padding([.horizontal, .bottom], rim)
-                .glassEffect(.regular, in: NotchShape(bottom: radius, flare: state.notch == .zero ? 0 : 6))
-                .contentShape(NotchShape(bottom: radius))
-                .gesture(press)
+                .onTapGesture(perform: actions.tap)
                 .onHover(perform: hover)
         }
     }
@@ -553,16 +584,6 @@ struct MacIslandView: View {
     private func squashed(_ r: CGRect) -> CGRect {
         guard state.squash > 0 else { return r }
         return CGRect(x: r.minX, y: r.minY, width: r.width, height: r.height * (1 - 0.5 * state.squash))
-    }
-
-    /// Old click rules: a click opens the expanded island or folds it; a double click folds it; a drag moves
-    /// it between the places.
-    private var press: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .onChanged { v in if hypot(v.translation.width, v.translation.height) > 3 || state.dragging { actions.drag() } }
-            .onEnded { v in
-                if hypot(v.translation.width, v.translation.height) <= 3, !state.dragging { actions.tap() } else { actions.dropped() }
-            }
     }
 
     /// Leaving the expanded island folds it after half a second (old `left_stack_at`, 0.5 s).
@@ -601,10 +622,10 @@ struct MacIslandView: View {
                 .position(x: state.notch.maxX + (r.maxX - state.notch.maxX) / 2, y: r.midY).allowsHitTesting(false)
         } else {
             // Old compact: cover inset 5 (8 when free), the line centred in the rest.
-            let inset: CGFloat = state.place == .free ? 8 : 5, side = r.height - inset * 2
+            let inset: CGFloat = state.place == .free ? 6 : 4, side = r.height - inset * 2
             HStack(spacing: 10) {
-                coverButton(side, radius: min(5, side / 4))
-                MacIslandLyric(width: max(0, r.width - side - inset * 2 - 20), size: 14, centered: true, ink: ink)
+                coverButton(side, radius: min(5, side / 5))
+                MacIslandLyric(width: max(0, r.width - side - inset * 2 - 20), size: 15, centered: true, ink: ink)
                     .allowsHitTesting(false)
             }
             .padding(.leading, inset)
@@ -630,7 +651,7 @@ struct MacIslandView: View {
         // Invisible but hit: alpha 1/255 keeps the click on the strip.
         .background(Color.black.opacity(0.004))
         .contentShape(.rect)
-        .gesture(press)
+        .onTapGesture(perform: actions.tap)
         .offset(x: r.minX, y: r.minY)
         .help("点按展开；拖动移动；向下拉离开菜单栏")
     }
@@ -645,26 +666,25 @@ struct MacIslandView: View {
         let top = state.notch == .zero ? 0 : state.notch.height
         let s = player.current, ink = Color(nsColor: ink)
         return VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                coverButton(41, radius: 10)
-                VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 12) {
+                coverButton(30, radius: 7)
+                VStack(alignment: .leading, spacing: 9) {
                     Text(s?.title ?? "").font(.system(size: 13, weight: .bold)).foregroundStyle(ink).lineLimit(1)
-                    Text(s?.artist ?? "").font(.system(size: 10, weight: .medium)).foregroundStyle(ink.opacity(0.5)).lineLimit(1)
+                    Text(s?.artist ?? "").font(.system(size: 10, weight: .semibold)).foregroundStyle(ink.opacity(0.55)).lineLimit(1)
                 }
-                .padding(.top, 3)
                 Spacer(minLength: 8)
-                HStack(spacing: 7) {
+                HStack(spacing: 8) {
                     round(player.playing ? "pause.fill" : "play.fill") { player.toggle() }
                     round("forward.end.fill") { player.next() }
                 }
-                .padding(.top, 6)
+                .padding(.trailing, 12)
             }
             MacIslandRows(width: r.width - 28, ink: self.ink)
-                .padding(.top, 6)
+                .padding(.top, 8)
                 .allowsHitTesting(false)
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .padding(.top, top + 11)
         .frame(width: r.width, height: r.height, alignment: .top)
         .offset(x: r.minX, y: r.minY)
@@ -672,9 +692,10 @@ struct MacIslandView: View {
 
     private func round(_ symbol: String, _ run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .bold)).foregroundStyle(Color(nsColor: ink))
-                .frame(width: 26, height: 26)
-                .background(Color(nsColor: ink).opacity(0.07), in: .circle)
+            Image(systemName: symbol).font(.system(size: 12, weight: .heavy)).foregroundStyle(Color(nsColor: ink))
+                .frame(width: 27, height: 27)
+                .background(dark ? Color.white.opacity(0.14) : Color.white.opacity(0.85), in: .circle)
+                .shadow(color: .black.opacity(dark ? 0 : 0.12), radius: 3, y: 1)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -691,12 +712,12 @@ private struct MacIslandRows: View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
             let lines = player.lyrics.lines, i = player.lyrics.index(at: player.livePositionMs + Reading.leadMs)
             let ink = Color(nsColor: self.ink)
-            VStack(spacing: 6) {
+            VStack(spacing: 10) {
                 Text(i > 0 && lines.indices.contains(i - 1) ? lines[i - 1].text : " ")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(ink.opacity(0.2)).lineLimit(1)
-                MacIslandLyric(width: width, size: 16, centered: true, ink: self.ink).frame(height: 22)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.22)).lineLimit(1)
+                MacIslandLyric(width: width, size: 18, centered: true, ink: self.ink).frame(height: 24)
                 Text(lines.indices.contains(i + 1) ? lines[i + 1].text : " ")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(ink.opacity(0.2)).lineLimit(1)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.22)).lineLimit(1)
             }
             .frame(width: width)
             .animation(.spring(duration: 0.4), value: i)
