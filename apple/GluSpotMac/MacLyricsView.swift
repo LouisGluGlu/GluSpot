@@ -119,7 +119,8 @@ private struct LyricLineView: View {
         let size = min(40, max(24, width * 0.045)) * style.scale
         let ink = scheme == .dark ? NSColor.white : NSColor(red: 0.067, green: 0.067, blue: 0.067, alpha: 1)
         let look = browsing ? max(0.5, Reading.alpha(active: current, distance: distance)) : Reading.alpha(active: current, distance: distance)
-        let blur = current || browsing || !style.blur || distance > 8 ? 0 : Reading.blur(distance: distance)
+        // Half the phone's blur: the big desktop page reads the lines around the sung one more easily.
+        let blur = current || browsing || !style.blur || distance > 8 ? 0 : Reading.blur(distance: distance) * 0.5
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 if current {

@@ -38,6 +38,11 @@ final class MacReadingLayerView: NSView {
     private var fitted = CGSize.zero
     private var link: CADisplayLink?
     private let margin: CGFloat = 12
+    /// The scale the pieces were drawn at, and which build the glows being blurred belong to.
+    private var builtScale: CGFloat = 0
+    private var generation = 0
+    /// Glow blurs run here, off the main thread: blurring every letter of a line on it stalled each line change.
+    private static let blurQueue = DispatchQueue(label: "app.gluspot.reading-glow", qos: .userInitiated)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -65,7 +70,8 @@ final class MacReadingLayerView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        build()
+        // Moving into the window reports this too: only a real change of scale draws again.
+        if !pieces.isEmpty, builtScale != scale { build() }
     }
 
     func stop() { link?.invalidate(); link = nil }
@@ -92,7 +98,10 @@ final class MacReadingLayerView: NSView {
         pieces.forEach { $0.box.removeFromSuperlayer() }
         pieces = []
         arranged = -1
+        generation += 1
         let font = NSFont.systemFont(ofSize: g.size, weight: g.weight), scale = scale
+        builtScale = scale
+        var glows: [(mask: CALayer, image: CGImage)] = []
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         for (i, u) in g.units.enumerated() {
             let spoken = Reading.isCjk(u.text) ? u.text.count : 1
@@ -114,11 +123,12 @@ final class MacReadingLayerView: NSView {
                 mask.contents = image
                 mask.contentsScale = scale
                 p.fill.mask = mask
-                if apart || g.bloom, let soft = Self.blurred(image, g.size * 0.2 * scale) {
+                if apart || g.bloom {
+                    // The glow's soft mask arrives a moment later from the blur queue; it only shows once sung.
                     let m = CALayer()
                     m.frame = whole
-                    m.contents = soft
                     m.contentsScale = scale
+                    glows.append((m, image))
                     p.glow.frame = whole
                     p.glow.mask = m
                     p.glow.opacity = 0
@@ -133,14 +143,30 @@ final class MacReadingLayerView: NSView {
         if bounds.width > 0 { _ = arrange(bounds.width) }
         tick()
         invalidateIntrinsicContentSize()
+        guard !glows.isEmpty else { return }
+        let built = generation, radius = g.size * 0.2 * scale, images = glows.map(\.image)
+        Self.blurQueue.async { [weak self] in
+            let soft = images.map { Self.blurred($0, radius) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.generation == built else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    for (k, g) in glows.enumerated() { g.mask.contents = soft[k] }
+                    CATransaction.commit()
+                }
+            }
+        }
     }
 
     /// The text drawn white into an image (top-left origin), used as the fill's mask.
     private static func draw(_ s: NSAttributedString, in size: CGSize, at point: CGPoint, scale: CGFloat) -> CGImage? {
         let w = max(1, Int(ceil(size.width * scale))), h = max(1, Int(ceil(size.height * scale)))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+        // Premultiplied BGRA in sRGB, the format Core Animation takes as is; any other it converts on the
+        // main thread when the frame commits, for every letter of every new line.
+        guard let space = Self.space,
               let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         c.translateBy(x: 0, y: CGFloat(h))
         c.scaleBy(x: scale, y: -scale)
         NSGraphicsContext.saveGraphicsState()
@@ -150,10 +176,11 @@ final class MacReadingLayerView: NSView {
         return c.makeImage()
     }
 
-    private static let ci = CIContext()
-    private static func blurred(_ image: CGImage, _ radius: CGFloat) -> CGImage? {
+    nonisolated private static let ci = CIContext()
+    nonisolated private static let space = CGColorSpace(name: CGColorSpace.sRGB)
+    nonisolated private static func blurred(_ image: CGImage, _ radius: CGFloat) -> CGImage? {
         let i = CIImage(cgImage: image)
-        return ci.createCGImage(i.applyingGaussianBlur(sigma: radius), from: i.extent)
+        return ci.createCGImage(i.applyingGaussianBlur(sigma: radius), from: i.extent, format: .BGRA8, colorSpace: space)
     }
 
     func arrange(_ width: CGFloat) -> CGSize {

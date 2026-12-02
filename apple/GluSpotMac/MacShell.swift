@@ -319,16 +319,56 @@ struct CoverImage: View {
     let url: String
     var px = 300
     var radius: CGFloat = 8
+    @State private var image: CGImage?
 
     var body: some View {
         Color.secondary.opacity(0.15)
             .overlay {
-                AsyncImage(url: Art.sized(url, px)) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
+                if let image {
+                    Image(decorative: image, scale: 1).resizable().scaledToFill().transition(.opacity)
+                } else {
                     Image(systemName: "music.note").foregroundStyle(.tertiary)
                 }
             }
             .clipShape(.rect(cornerRadius: radius, style: .continuous))
+            .task(id: "\(url)#\(px)") {
+                let key = "\(url)#\(px)"
+                if let hit = CoverDecoder.cached(key) { image = hit; return }
+                image = nil
+                let got = await CoverDecoder.load(url, px)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) { image = got }
+            }
+    }
+}
+
+/// Covers fetched and decoded away from the main thread into the screen's own pixel format. A plain
+/// AsyncImage hands Core Animation a still-compressed JPEG, which it then decodes and converts on the main
+/// thread when the frame commits — the hitch on every song change.
+enum CoverDecoder {
+    private final class Box { let image: CGImage; init(_ i: CGImage) { image = i } }
+    nonisolated(unsafe) private static let cache: NSCache<NSString, Box> = {
+        let c = NSCache<NSString, Box>(); c.totalCostLimit = 120 << 20; return c
+    }()
+
+    static func cached(_ key: String) -> CGImage? { cache.object(forKey: key as NSString)?.image }
+
+    nonisolated static func load(_ url: String, _ px: Int) async -> CGImage? {
+        let key = "\(url)#\(px)"
+        guard let u = Art.sized(url, px), let (data, _) = try? await URLSession.shared.data(from: u) else { return nil }
+        return await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+                  let raw = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+            // Redrawn as premultiplied BGRA in sRGB, which Core Animation shows without converting.
+            let w = raw.width, h = raw.height
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return raw }
+            c.interpolationQuality = .high
+            c.draw(raw, in: CGRect(x: 0, y: 0, width: w, height: h))
+            guard let out = c.makeImage() else { return raw }
+            cache.setObject(Box(out), forKey: key as NSString, cost: w * h * 4)
+            return out
+        }.value
     }
 }
