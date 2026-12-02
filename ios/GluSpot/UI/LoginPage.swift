@@ -18,7 +18,7 @@ struct LoginPage: View {
                     Image(uiImage: qr).interpolation(.none).resizable().scaledToFit().frame(width: 200, height: 200)
                         .padding(14).background(.white, in: .rect(cornerRadius: 20)).opacity(expired ? 0.3 : 1)
                 } else if !expired {
-                    ProgressView().frame(width: 228, height: 228)
+                    Skeleton(radius: 20).frame(width: 228, height: 228).overlay { CatLoader().frame(width: 96, height: 96) }
                 }
                 Text(text).multilineTextAlignment(.center)
                 if expired {

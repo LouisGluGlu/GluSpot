@@ -331,7 +331,7 @@ struct SearchPage: View {
                         .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
                 }
             } else if busy {
-                ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
+                CatLoader().frame(width: 40, height: 40).frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
             } else if history.isEmpty {
                 Text("输入歌名、歌手或专辑，边打边搜；点一首歌会排在正在播放的后面。").font(.system(size: 14)).foregroundStyle(.secondary)
                     .listRowBackground(Color.clear).listRowSeparator(.hidden)

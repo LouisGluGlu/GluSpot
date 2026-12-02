@@ -129,6 +129,8 @@ struct Skeleton: View {
 
 struct SkeletonRows: View {
     let count: Int
+    /// The cat turns over the placeholders (Android SkeletonRows).
+    var cat = true
     var body: some View {
         VStack(spacing: 16) {
             ForEach(0..<count, id: \.self) { i in
@@ -143,6 +145,9 @@ struct SkeletonRows: View {
             }
         }
         .padding(.horizontal, 20)
+        .overlay(alignment: .top) {
+            if cat { CatLoader().frame(width: count < 4 ? 40 : 84, height: count < 4 ? 40 : 84).padding(.top, count < 4 ? 24 : 150) }
+        }
     }
 }
 

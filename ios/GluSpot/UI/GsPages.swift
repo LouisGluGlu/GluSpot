@@ -159,7 +159,7 @@ struct RestoreSheet: View {
                     .pickerStyle(.inline)
                 }
                 Section {
-                    Button { go() } label: { if busy { ProgressView() } else { Text("恢复").frame(maxWidth: .infinity) } }.disabled(busy)
+                    Button { go() } label: { if busy { CatLoader().frame(width: 24, height: 24) } else { Text("恢复").frame(maxWidth: .infinity) } }.disabled(busy)
                 } footer: {
                     Text(split && list.sources.count > 1 ? "从合并歌单里移出只属于它的歌，其他来源也有的保留；原歌单还留着就恢复原歌单。恢复也是一步，可以撤回。"
                          : "按平台现在的内容新增一份；同名会在后面加数字。恢复也是一步，可以撤回。")

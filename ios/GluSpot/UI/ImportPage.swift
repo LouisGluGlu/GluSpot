@@ -44,7 +44,7 @@ struct ImportPage: View {
                                         .font(.system(size: 12)).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
-                                if s.phase == "match" || s.phase == "bili" { ProgressView() }
+                                if s.phase == "match" || s.phase == "bili" { CatLoader().frame(width: 34, height: 34) }
                             }
                         }
                         .swipeActions { Button("移除", role: .destructive) { im.drop(s) } }
@@ -329,7 +329,7 @@ private struct RowCard: View {
                 Spacer(minLength: 8)
                 Group {
                     switch r.state {
-                    case .working: ProgressView()
+                    case .working: CatLoader().frame(width: 28, height: 28)
                     case .waiting: Circle().fill(.primary.opacity(0.12)).frame(width: 10, height: 10)
                     default:
                         Text(r.state == .exact ? "✓" : r.state == .likely ? "≈" : r.state == .bili ? "↻" : "?").font(.system(size: 13, weight: .black)).foregroundStyle(.white)

@@ -249,7 +249,7 @@ struct HomePage: View {
     @ViewBuilder private func covers<T: Identifiable & Equatable>(_ items: [T], _ s: HomeSection, _ width: CGFloat, _ cell: CGFloat, art: @escaping (T) -> String,
                                                                   title: @escaping (T) -> String, sub: @escaping (T) -> String, open: @escaping (T) -> Void) -> some View {
         if items.isEmpty {
-            if s.kind == .recommended, model.recommendedLoading { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
+            if s.kind == .recommended, model.recommendedLoading { CatLoader().frame(width: 72, height: 72).frame(maxWidth: .infinity, minHeight: 120) }
         } else if editor.editing || s.layout == "grid" {
             let shown = editor.editing ? Array(items.prefix(model.homeCols)) : items
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: 12, alignment: .top), count: model.homeCols), spacing: 14) {

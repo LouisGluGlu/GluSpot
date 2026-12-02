@@ -127,7 +127,7 @@ private struct OneCard: View {
                 else if c.state == "ask" {
                     Image(systemName: "link").font(.system(size: 54, weight: .light)).foregroundStyle(.tint)
                         .frame(width: 176, height: 176).background(.primary.opacity(0.06), in: .rect(cornerRadius: 30, style: .continuous))
-                } else { Skeleton(radius: 30).frame(width: 176, height: 176).overlay { if c.state == "read" { ProgressView().controlSize(.large) } } }
+                } else { Skeleton(radius: 30).frame(width: 176, height: 176).overlay { if c.state == "read" { CatLoader().frame(width: 84, height: 84) } } }
                 // Matching: a ring round the cover; done: it closes into a tick.
                 if c.state == "busy" || c.state == "done" {
                     Circle().stroke(.primary.opacity(0.1), lineWidth: 5).frame(width: 206, height: 206)
