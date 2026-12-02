@@ -1,35 +1,218 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// 推荐: daily songs, recommended playlists and the account's own, as a grid that follows the window width.
+/// A tab's own page.
+struct MacTabPage: View {
+    let tab: MacTab
+
+    var body: some View {
+        switch tab {
+        case .home: MacHomePage()
+        case .lists: MacListsPage()
+        case .search: MacSearchPage()
+        case .me: MacMePage()
+        }
+    }
+}
+
+/// What opens in the right pane (or moves to the left).
+struct MacRoutePage: View {
+    @Environment(AppModel.self) private var model
+    let route: Route
+    let pane: MacPane
+
+    var body: some View {
+        switch route {
+        case .playlist(let p), .page(let p): MacPlaylistPage(playlist: p, pane: pane)
+        case .daily: MacSongsPage(title: "每日推荐", songs: model.daily, pane: pane)
+        case .history: MacHistoryPage(pane: pane)
+        case .charts: MacChartsPage(pane: pane)
+        case .wall: MacWallPage()
+        default:
+            VStack(alignment: .leading) {
+                MacPaneHeader(title: "", pane: pane)
+                MacEmpty(text: "这个页面在 Mac 上还没做")
+            }
+            .padding(24)
+        }
+    }
+}
+
+/// 推荐: the phone's blocks — daily, roam, charts, album wall, recent — then recommended playlists.
 struct MacHomePage: View {
     @Environment(AppModel.self) private var model
-    @Environment(MacShellState.self) private var shell
+    @Environment(Player.self) private var player
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 28) {
+            VStack(alignment: .leading, spacing: 26) {
+                Text(Self.greeting).font(.system(size: 30, weight: .bold))
                 if model.account == nil, model.ready {
                     MacEmpty(text: "登录网易云音乐后，这里会有每日推荐和你的歌单", action: ("登录网易云音乐", { model.login = .netease }))
                 }
-                if !model.daily.isEmpty {
-                    MacShelf(title: "每日推荐") {
-                        MacSongTable(songs: Array(model.daily.prefix(10)), compact: true)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 14)], spacing: 14) {
+                    if !model.daily.isEmpty {
+                        MacBlock(title: "每日推荐", sub: "\(model.daily.count) 首", arts: model.daily.prefix(3).map(\.artworkUrl)) { model.open(.daily) }
                     }
+                    if model.account != nil {
+                        MacBlock(title: "私人漫游", sub: model.roamMode.label, arts: model.roamNext.prefix(3).map(\.artworkUrl), symbol: "dot.radiowaves.left.and.right") {
+                            Task { await model.playRoam() }
+                        }
+                    }
+                    MacBlock(title: "排行榜", sub: "网易云 · QQ · 酷狗", arts: [], symbol: "chart.bar.fill") { model.open(.charts("songs")) }
+                    MacBlock(title: "专辑块", sub: "听过的专辑", arts: player.history.entries.prefix(3).map(\.song.artworkUrl), symbol: "square.grid.3x3.fill") { model.open(.wall) }
+                    MacBlock(title: "最近播放", sub: "\(player.history.entries.count) 首", arts: player.history.entries.prefix(3).map(\.song.artworkUrl), symbol: "clock.fill") { model.open(.history) }
                 }
                 if !model.recommended.isEmpty {
                     MacShelf(title: "推荐歌单") { MacPlaylistGrid(lists: model.recommended) }
                 } else if model.recommendedLoading {
-                    ProgressView().frame(maxWidth: .infinity)
-                }
-                if !model.playlists.isEmpty {
-                    MacShelf(title: "我的歌单") { MacPlaylistGrid(lists: model.playlists) }
+                    CatLoader().frame(width: 80, height: 80).frame(maxWidth: .infinity)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24).padding(.vertical, 12)
         }
-        .navigationTitle("推荐")
-        .refreshable { await model.refresh() }
+        .scrollIndicators(.never)
+    }
+
+    static var greeting: String {
+        let h = Calendar.current.component(.hour, from: Date())
+        return h < 5 ? "夜深了" : h < 11 ? "早上好" : h < 13 ? "中午好" : h < 18 ? "下午好" : "晚上好"
+    }
+}
+
+/// A home block: up to three covers fanned behind the name; hover lifts it.
+struct MacBlock: View {
+    let title: String
+    let sub: String
+    let arts: [String]
+    var symbol = "music.note"
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(.primary.opacity(hover ? 0.1 : 0.06))
+                HStack(spacing: -26) {
+                    ForEach(Array(arts.filter { !$0.isEmpty }.prefix(3).enumerated()), id: \.offset) { i, a in
+                        CoverImage(url: a, px: 200, radius: 10).frame(width: 58, height: 58)
+                            .rotationEffect(.degrees(Double(i - 1) * 7))
+                            .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+                            .zIndex(Double(3 - i))
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .padding(14)
+                if arts.allSatisfy(\.isEmpty) {
+                    Image(systemName: symbol).font(.system(size: 26)).foregroundStyle(.tint)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(16)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 17, weight: .bold))
+                    Text(sub).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(14)
+            }
+            .frame(height: 132)
+            .contentShape(.rect(cornerRadius: 20))
+            .scaleEffect(hover ? 1.02 : 1)
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(.appleSnappy) { hover = h } }
+    }
+}
+
+/// 歌单: the account's playlists on each platform.
+struct MacListsPage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                Text("歌单").font(.system(size: 30, weight: .bold))
+                if model.playlists.isEmpty, model.qqPlaylists.isEmpty {
+                    MacEmpty(text: "登录后，你的歌单会在这里", action: model.account == nil ? ("登录网易云音乐", { model.login = .netease }) : nil)
+                }
+                if !model.playlists.isEmpty { MacShelf(title: "网易云音乐") { MacPlaylistGrid(lists: model.playlists) } }
+                if !model.qqPlaylists.isEmpty { MacShelf(title: "QQ 音乐") { MacPlaylistGrid(lists: model.qqPlaylists) } }
+            }
+            .padding(.horizontal, 24).padding(.vertical, 12)
+        }
+        .scrollIndicators(.never)
+    }
+}
+
+/// 我的: accounts and the few settings the Mac has so far.
+struct MacMePage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("我的").font(.system(size: 30, weight: .bold))
+                VStack(spacing: 0) {
+                    account("网易云音乐", model.account) { model.login = .netease } out: { Task { await model.logout() } }
+                    Divider().padding(.leading, 56)
+                    account("QQ 音乐", model.qqAccount) { model.login = .qq } out: { Task { await model.logoutQq() } }
+                }
+                .background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
+                MacBlock(title: "最近播放", sub: "播放历史", arts: [], symbol: "clock.fill") { model.open(.history) }.frame(maxWidth: 300)
+                MacSettings()
+            }
+            .padding(.horizontal, 24).padding(.vertical, 12)
+        }
+        .scrollIndicators(.never)
+    }
+
+    private func account(_ name: String, _ a: Account?, login: @escaping () -> Void, out: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            CoverImage(url: a?.avatarUrl ?? "", px: 80, radius: 16).frame(width: 32, height: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(a?.nickname ?? name).font(.system(size: 14, weight: .semibold))
+                Text(a == nil ? "未登录" : name).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if a == nil { Button("登录", action: login) } else { Button("退出", action: out) }
+        }
+        .padding(12)
+    }
+}
+
+/// A list of songs with a header (每日推荐 and the like).
+struct MacSongsPage: View {
+    @Environment(Player.self) private var player
+    let title: String
+    let songs: [Song]
+    let pane: MacPane
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                MacPaneHeader(title: title, pane: pane)
+                HStack {
+                    Button { player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }.buttonStyle(.borderedProminent)
+                    Button { player.play(songs.shuffled(), at: 0) } label: { Label("随机播放", systemImage: "shuffle") }
+                }
+                MacSongTable(songs: songs, compact: pane == .left)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .scrollIndicators(.never)
+    }
+}
+
+/// 专辑块 over both panes.
+struct MacWallPage: View {
+    @Environment(MacShellState.self) private var shell
+
+    var body: some View {
+        GeometryReader { g in
+            MacAlbumWall(cols: max(5, Int(g.size.width / 130)))
+                .overlay(alignment: .topLeading) {
+                    Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 30, height: 30) }
+                        .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).padding(16).help("返回（Esc）")
+                }
+        }
     }
 }
 
@@ -59,20 +242,18 @@ struct MacEmpty: View {
     }
 }
 
-/// Playlists as covers; click opens, double-click plays.
+/// Playlists as covers; click opens it in the right pane, right-click plays.
 struct MacPlaylistGrid: View {
     @Environment(AppModel.self) private var model
-    @Environment(MacShellState.self) private var shell
     let lists: [Playlist]
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 18)], alignment: .leading, spacing: 20) {
             ForEach(lists) { p in
                 MacPlaylistTile(playlist: p)
-                    .onTapGesture(count: 2) { play(p) }
-                    .onTapGesture { shell.section = .playlist(p) }
+                    .onTapGesture { model.open(.playlist(p)) }
                     .contextMenu {
-                        Button("打开") { shell.section = .playlist(p) }
+                        Button("打开") { model.open(.playlist(p)) }
                         Button("播放") { play(p) }
                     }
             }
@@ -106,22 +287,25 @@ struct MacPlaylistTile: View {
 struct MacPlaylistPage: View {
     @Environment(AppModel.self) private var model
     let playlist: Playlist
+    var pane: MacPane = .right
     @State private var songs: [Song] = []
     @State private var loading = true
 
     var body: some View {
         Group {
             if loading {
-                CatLoader().frame(width: 90, height: 90).frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack { MacPaneHeader(title: playlist.title, pane: pane); Spacer(); CatLoader().frame(width: 90, height: 90); Spacer() }
+                    .padding(20)
             } else if songs.isEmpty {
-                MacEmpty(text: "这个歌单里没有歌")
+                VStack { MacPaneHeader(title: playlist.title, pane: pane); MacEmpty(text: "这个歌单里没有歌"); Spacer() }.padding(20)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
+                        MacPaneHeader(title: "", pane: pane)
                         HStack(alignment: .bottom, spacing: 20) {
-                            CoverImage(url: playlist.artworkUrl, px: 500, radius: 14).frame(width: 170, height: 170)
+                            CoverImage(url: playlist.artworkUrl, px: 500, radius: 14).frame(width: pane == .left ? 110 : 170, height: pane == .left ? 110 : 170)
                             VStack(alignment: .leading, spacing: 10) {
-                                Text(playlist.title).font(.largeTitle.weight(.bold)).lineLimit(2)
+                                Text(playlist.title).font(.system(size: pane == .left ? 20 : 28, weight: .bold)).lineLimit(2)
                                 Text("\(songs.count) 首").foregroundStyle(.secondary)
                                 HStack {
                                     Button { model.player.play(songs, at: 0) } label: { Label("播放", systemImage: "play.fill") }
@@ -130,13 +314,13 @@ struct MacPlaylistPage: View {
                                 }
                             }
                         }
-                        MacSongTable(songs: songs)
+                        MacSongTable(songs: songs, compact: pane == .left)
                     }
-                    .padding(24)
+                    .padding(.horizontal, 20).padding(.vertical, 12)
                 }
+                .scrollIndicators(.never)
             }
         }
-        .navigationTitle(playlist.title)
         .task {
             loading = true
             songs = (try? await model.tracks(playlist.id)) ?? []
@@ -145,13 +329,15 @@ struct MacPlaylistPage: View {
     }
 }
 
-/// Songs as rows: hover lights a row, double-click plays from it, right-click has the rest.
+/// Songs as rows: hover lights a row, a click chooses it, double-click or Return plays from it, the arrow
+/// keys move the choice, right-click has the rest.
 struct MacSongTable: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     let songs: [Song]
     var compact = false
     @State private var hovered: String?
+    @State private var chosen: Int?
 
     var body: some View {
         LazyVStack(spacing: 0) {
@@ -182,10 +368,11 @@ struct MacSongTable: View {
                     Text(clock(s.durationMs)).font(.callout).monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(hovered == s.id ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 8))
+                .background(chosen == i ? Color.primary.opacity(0.13) : hovered == s.id ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 8))
                 .contentShape(.rect)
                 .onHover { if $0 { hovered = s.id } else if hovered == s.id { hovered = nil } }
-                .onTapGesture(count: 2) { player.play(songs, at: i) }
+                .gesture(TapGesture(count: 2).onEnded { chosen = i; player.play(songs, at: i) }
+                    .exclusively(before: TapGesture(count: 1).onEnded { chosen = i }))
                 .contextMenu {
                     Button("播放") { player.play(songs, at: i) }
                     Button("下一首播放") { player.playNext(s) }
@@ -194,6 +381,11 @@ struct MacSongTable: View {
                 }
             }
         }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(.return) { if let c = chosen, songs.indices.contains(c) { player.play(songs, at: c); return .handled }; return .ignored }
+        .onKeyPress(.downArrow) { chosen = min(songs.count - 1, (chosen ?? -1) + 1); return .handled }
+        .onKeyPress(.upArrow) { chosen = max(0, (chosen ?? 1) - 1); return .handled }
     }
 }
 
@@ -216,8 +408,8 @@ struct MacSearchPage: View {
                 if busy { ProgressView().controlSize(.small) }
             }
             .padding(12)
-            .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 10))
-            .padding(24)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 24).padding(.vertical, 12)
             if results.isEmpty {
                 Spacer()
                 if !busy { MacEmpty(text: text.isEmpty ? "输入后按回车搜索" : "没有找到") }
@@ -226,7 +418,6 @@ struct MacSearchPage: View {
                 ScrollView { MacSongTable(songs: results).padding(.horizontal, 24).padding(.bottom, 24) }
             }
         }
-        .navigationTitle("搜索")
         .onAppear { focused = true }
         .onChange(of: shell.searchFocus) { focused = true }
     }
@@ -243,24 +434,26 @@ struct MacSearchPage: View {
 /// 排行榜: the merged song charts, one chip per chart.
 struct MacChartsPage: View {
     @Environment(AppModel.self) private var model
+    var pane: MacPane = .right
 
     var body: some View {
         let c = model.charts
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                MacPaneHeader(title: "排行榜", pane: pane)
                 Picker("榜单", selection: Binding(get: { c.song }, set: { c.song = $0 })) {
                     ForEach(Charts.songs) { Text($0.label).tag($0.id) }
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 560)
                 if let rows = c.songs[c.song] {
-                    MacSongTable(songs: rows.map(\.song))
+                    MacSongTable(songs: rows.map(\.song), compact: pane == .left)
                 } else {
                     CatLoader().frame(width: 80, height: 80).frame(maxWidth: .infinity).padding(.top, 60)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 20).padding(.vertical, 12)
         }
-        .navigationTitle("排行榜")
+        .scrollIndicators(.never)
         .task(id: c.song) { await c.loadSongs(model, c.song) }
     }
 }
@@ -268,15 +461,20 @@ struct MacChartsPage: View {
 /// 最近播放, newest first.
 struct MacHistoryPage: View {
     @Environment(Player.self) private var player
+    var pane: MacPane = .right
 
     var body: some View {
         let songs = player.history.entries.map(\.song)
-        Group {
-            if songs.isEmpty { MacEmpty(text: "播放过的歌曲将显示在这里") } else {
-                ScrollView { MacSongTable(songs: Array(songs.prefix(300))).padding(24) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                MacPaneHeader(title: "最近播放", pane: pane)
+                if songs.isEmpty { MacEmpty(text: "播放过的歌曲将显示在这里") } else {
+                    MacSongTable(songs: Array(songs.prefix(300)), compact: pane == .left)
+                }
             }
+            .padding(.horizontal, 20).padding(.vertical, 12)
         }
-        .navigationTitle("最近播放")
+        .scrollIndicators(.never)
     }
 }
 
@@ -384,7 +582,7 @@ struct MacSettings: View {
             Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }
         }
         .formStyle(.grouped)
-        .frame(width: 420)
-        .padding()
+        .scrollDisabled(true)
+        .frame(maxWidth: 520, minHeight: 260)
     }
 }

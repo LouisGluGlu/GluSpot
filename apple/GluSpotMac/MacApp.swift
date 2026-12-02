@@ -18,7 +18,8 @@ struct GluSpotMacApp: App {
                 .task { await model.restore() }
         }
         .defaultSize(width: 1180, height: 760)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowStyle(.hiddenTitleBar)
+        .windowBackgroundDragBehavior(.enabled)
         .commands { MacCommands(model: model, shell: shell) }
 
         Settings {
@@ -27,23 +28,35 @@ struct GluSpotMacApp: App {
     }
 }
 
-/// What the window shows besides the model: the sidebar choice, the player page and its layout.
+/// What the window shows besides the model: the tab and what is opened in it, the player page and its layout.
 @MainActor @Observable
 final class MacShellState {
-    var section: MacSection? = .home
+    var tab = MacTab.home
+    /// What each tab has opened, oldest first; the last one is in the right pane.
+    var paths: [MacTab: [Route]] = [:]
     var playerUp = false
     var layout = PlayerLayout.stored() { didSet { UserDefaults.standard.set(layout.rawValue, forKey: "mac.playerLayout") } }
     var searchFocus = 0
+
+    var path: [Route] { paths[tab] ?? [] }
+
+    func select(_ t: MacTab) {
+        if t == tab, !path.isEmpty { paths[t] = []; return }
+        tab = t
+    }
+
+    func open(_ r: Route) {
+        playerUp = false
+        if path.last != r { paths[tab, default: []].append(r) }
+    }
+
+    func back() { if !path.isEmpty { paths[tab]?.removeLast() } }
 
     func cycleLayout(hasLyrics: Bool) {
         let all = PlayerLayout.allCases.filter { hasLyrics || $0 != .lyrics }
         let i = all.firstIndex(of: layout) ?? -1
         withAnimation(.appleSnappy) { layout = all[(i + 1) % all.count] }
     }
-}
-
-enum MacSection: Hashable {
-    case home, charts, search, history, playlist(Playlist)
 }
 
 /// The player page's four layouts, in the order Tab steps through them.
@@ -106,8 +119,13 @@ struct MacCommands: Commands {
                 .keyboardShortcut(.tab, modifiers: [])
                 .disabled(!shell.playerUp)
             Divider()
-            Button("搜索") { shell.playerUp = false; shell.section = .search; shell.searchFocus += 1 }
+            Button("搜索") { shell.playerUp = false; shell.tab = .search; shell.searchFocus += 1 }
                 .keyboardShortcut("f", modifiers: .command)
+            Divider()
+            ForEach(MacTab.allCases, id: \.self) { t in
+                Button(t.label) { shell.playerUp = false; shell.select(t) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(t.rawValue + 1)")), modifiers: .command)
+            }
         }
     }
 }

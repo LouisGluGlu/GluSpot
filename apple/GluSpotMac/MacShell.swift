@@ -1,148 +1,275 @@
 import SwiftUI
 
-/// The window: sidebar and page, the transport bar along the bottom, and the player page over both.
+/// The phone's four tabs.
+enum MacTab: Int, CaseIterable {
+    case home, lists, search, me
+    var label: String { ["推荐", "歌单", "搜索", "我的"][rawValue] }
+    var symbol: String { ["house.fill", "music.note.list", "magnifyingglass", "person.crop.circle.fill"][rawValue] }
+}
+
+/// The window: the phone's tab bar and play bar along the top; under them the tab's page, full width
+/// until something is opened, which then takes a second pane on the right (Android two panes, used only
+/// when there is something to show there). The player page covers it all.
 struct MacRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(MacShellState.self) private var shell
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+
+    /// The library takes the cover's colour, as on the phone.
+    private var base: Rgb {
+        let plain = dark ? Ambient.darkBase : Ambient.lightBase
+        guard player.current != nil, let tint = player.tint else { return plain }
+        switch model.background {
+        case .dynamic: return plain
+        case .solid, .sea: return Tint.solidSurface(tint, dark: dark, mix: model.solidMix)
+        }
+    }
 
     var body: some View {
-        @Bindable var shell = shell
         @Bindable var model = model
+        let base = base
+        let accent = Color(Tint.accent((model.accentMode == "follow" ? player.tint : nil) ?? macRgb(model.accentColor), base: base, dark: dark))
         ZStack {
-            NavigationSplitView {
-                MacSidebar()
-                    .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
-            } detail: {
-                MacDetail()
-                    .safeAreaInset(edge: .bottom, spacing: 0) { if player.current != nil { MacTransportBar() } }
+            Group {
+                if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !shell.playerUp) }
+                else { Color(base).animation(.easeInOut(duration: 1.3), value: base) }
             }
+            .ignoresSafeArea()
+            VStack(spacing: 0) {
+                MacTopBar()
+                MacPanes()
+            }
+            .ignoresSafeArea(edges: .top)
             if shell.playerUp, player.current != nil {
                 MacPlayerPage()
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(1)
             }
         }
+        .tint(accent)
         .sheet(isPresented: $model.loginOpen) { MacLoginSheet(platform: model.login ?? .netease) }
         .alert("出错了", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("好") { model.error = nil }
         } message: { Text(model.error ?? "") }
         .onChange(of: player.current == nil) { _, none in if none { shell.playerUp = false } }
+        .onChange(of: model.route) { _, r in
+            guard let r else { return }
+            model.route = nil
+            shell.open(r)
+        }
     }
 }
 
-struct MacSidebar: View {
-    @Environment(AppModel.self) private var model
+/// Along the top, right of the window buttons: the tabs in a glass capsule, and the play bar beside them.
+struct MacTopBar: View {
+    @Environment(Player.self) private var player
     @Environment(MacShellState.self) private var shell
 
     var body: some View {
-        @Bindable var shell = shell
-        List(selection: $shell.section) {
-            Section {
-                Label("推荐", systemImage: "house").tag(MacSection.home)
-                Label("排行榜", systemImage: "chart.bar").tag(MacSection.charts)
-                Label("搜索", systemImage: "magnifyingglass").tag(MacSection.search)
-                Label("最近播放", systemImage: "clock").tag(MacSection.history)
+        HStack(spacing: 10) {
+            MacTabsBar()
+                .frame(width: 330)
+            if player.current != nil {
+                MacMusicBar()
+                    .frame(maxWidth: 560)
+                    .transition(.scale(scale: 0.9, anchor: .leading).combined(with: .opacity))
             }
-            if !model.playlists.isEmpty {
-                Section("网易云歌单") {
-                    ForEach(model.playlists) { p in
-                        Label(p.title, systemImage: p.owned ? "music.note.list" : "star").lineLimit(1).tag(MacSection.playlist(p))
+            Spacer(minLength: 0)
+        }
+        .frame(height: 50)
+        .padding(.leading, 84)
+        .padding(.trailing, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 8)
+        .animation(.compose(0.7, 400), value: player.current == nil)
+    }
+}
+
+/// The phone's tab bar: a lens slides to the chosen tab; hover lights the one under the pointer.
+struct MacTabsBar: View {
+    @Environment(MacShellState.self) private var shell
+    @Namespace private var lens
+    @State private var over: MacTab?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(MacTab.allCases, id: \.self) { t in
+                let on = shell.tab == t
+                Button { shell.select(t) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: t.symbol).font(.system(size: 14))
+                        Text(t.label).font(.system(size: 13, weight: .medium))
                     }
+                    .foregroundStyle(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        if on { Capsule().fill(.primary.opacity(0.1)).matchedGeometryEffect(id: "lens", in: lens) }
+                        else if over == t { Capsule().fill(.primary.opacity(0.05)) }
+                    }
+                    .contentShape(.capsule)
                 }
-            }
-            if !model.qqPlaylists.isEmpty {
-                Section("QQ 音乐歌单") {
-                    ForEach(model.qqPlaylists) { p in Label(p.title, systemImage: "music.note.list").lineLimit(1).tag(MacSection.playlist(p)) }
-                }
+                .buttonStyle(.plain)
+                .onHover { over = $0 ? t : (over == t ? nil : over) }
+                .help("\(t.label)（⌘\(t.rawValue + 1)）")
             }
         }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom) { MacAccountRow().padding(10) }
+        .padding(4)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(.compose(0.62, 380), value: shell.tab)
     }
 }
 
-/// Who is signed in, at the foot of the sidebar; signing in starts here.
-struct MacAccountRow: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if let a = model.account {
-                CoverImage(url: a.avatarUrl, px: 80, radius: 14).frame(width: 28, height: 28)
-                Text(a.nickname).lineLimit(1)
-                Spacer()
-                Menu {
-                    Button("退出网易云") { Task { await model.logout() } }
-                    if model.qqAccount == nil { Button("登录 QQ 音乐") { model.login = .qq } } else { Button("退出 QQ 音乐") { Task { await model.logoutQq() } } }
-                } label: { Image(systemName: "ellipsis.circle") }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            } else if model.ready {
-                Button { model.login = .netease } label: { Label("登录网易云音乐", systemImage: "person.crop.circle") }
-                    .buttonStyle(.borderless)
-                Spacer()
-            }
-        }
-        .font(.callout)
-    }
-}
-
-struct MacDetail: View {
-    @Environment(MacShellState.self) private var shell
-
-    var body: some View {
-        NavigationStack {
-            switch shell.section ?? .home {
-            case .home: MacHomePage()
-            case .charts: MacChartsPage()
-            case .search: MacSearchPage()
-            case .history: MacHistoryPage()
-            case .playlist(let p): MacPlaylistPage(playlist: p).id(p.id)
-            }
-        }
-    }
-}
-
-/// The transport bar: the song (click opens the player page), controls in the middle, progress and repeat.
-struct MacTransportBar: View {
+/// The phone's play bar, on top: the record turns while playing; the title, or the sung line; click opens
+/// the player page. Previous shows on hover. A hairline along the bottom is the song's progress.
+struct MacMusicBar: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(MacShellState.self) private var shell
     @State private var hover = false
+    @State private var turned = 0.0
+    @State private var since: Date?
 
     var body: some View {
-        HStack(spacing: 14) {
-            if let s = player.current {
-                Button { withAnimation(.appleSheet) { shell.playerUp = true } } label: {
-                    HStack(spacing: 10) {
-                        CoverImage(url: s.artworkUrl, px: 120, radius: 6).frame(width: 44, height: 44)
-                            .overlay { if hover { Image(systemName: "chevron.up").font(.headline).foregroundStyle(.white).shadow(radius: 3) } }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.title).font(.callout.weight(.semibold)).lineLimit(1)
-                            Text(s.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
+        HStack(spacing: 10) {
+            Button { withAnimation(.appleSheet) { shell.playerUp = true } } label: {
+                HStack(spacing: 10) {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: since == nil)) { t in
+                        CoverImage(url: player.current?.artworkUrl ?? "", px: 120, radius: 17).frame(width: 34, height: 34)
+                            .rotationEffect(.degrees(turned + (since.map { t.date.timeIntervalSince($0) * 30 } ?? 0)))
                     }
-                    .contentShape(.rect)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(player.current?.title ?? "").font(.system(size: 13, weight: .semibold))
+                        MacBarLine().font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .onHover { hover = $0 }
-                .help("打开播放页（⇧⌘P）")
-                .frame(width: 240, alignment: .leading)
+                .contentShape(.rect)
             }
-            Spacer(minLength: 8)
-            MacTransportButtons(size: 15)
-            Spacer(minLength: 8)
-            MacProgress().frame(maxWidth: 320)
-            Button { player.repeatMode = player.repeatMode == .all ? .one : .all } label: {
-                Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+            .buttonStyle(.plain)
+            .help("打开播放页（⇧⌘P）")
+            if hover {
+                Button { player.previous() } label: { Image(systemName: "backward.fill").frame(width: 30, height: 34) }
+                    .transition(.opacity)
             }
-            .buttonStyle(.borderless).help(player.repeatMode == .one ? "单曲循环" : "列表循环")
+            Button { player.toggle() } label: {
+                Image(systemName: player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace)).frame(width: 30, height: 34)
+            }
+            Button { player.next() } label: { Image(systemName: "forward.fill").frame(width: 30, height: 34) }
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .font(.system(size: 15))
+        .buttonStyle(.plain)
+        .padding(.leading, 8).padding(.trailing, 10)
+        .frame(height: 50)
+        .overlay(alignment: .bottom) { MacHairline().padding(.horizontal, 22) }
+        .glassEffect(.regular.tint(player.tint.map { Color($0).opacity(0.25) } ?? .clear).interactive(), in: .capsule)
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+        .onChange(of: player.playing, initial: true) { _, on in
+            if on { since = Date() } else if let s = since { turned += Date().timeIntervalSince(s) * 30; since = nil }
+        }
     }
 }
+
+/// The artist, or with lyrics the line being sung.
+private struct MacBarLine: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        if player.lyrics.lines.isEmpty {
+            Text(player.current?.artist ?? "")
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                let i = player.lyrics.index(at: player.livePositionMs)
+                Text(i >= 0 ? player.lyrics.lines[i].text : player.current?.artist ?? "")
+                    .contentTransition(.opacity)
+                    .animation(.easeInOut(duration: 0.3), value: i)
+            }
+        }
+    }
+}
+
+private struct MacHairline: View {
+    @Environment(Player.self) private var player
+
+    var body: some View {
+        GeometryReader { g in
+            let f = player.durationMs > 0 ? min(1, Double(player.positionMs) / Double(player.durationMs)) : 0
+            Capsule().fill(.tint).frame(width: g.size.width * f, height: 2)
+        }
+        .frame(height: 2)
+        .padding(.bottom, 3)
+    }
+}
+
+/// The tab's page, and — only once something is opened — a second pane on the right. Opening from the
+/// left replaces the right pane; opening from the right moves it left (Android). 专辑块 covers both.
+struct MacPanes: View {
+    @Environment(MacShellState.self) private var shell
+
+    var body: some View {
+        let path = shell.path
+        let full = path.last == .wall
+        let shown = full ? Array(path.dropLast()) : path
+        let n = shown.count
+        GeometryReader { g in
+            HStack(spacing: 0) {
+                Group {
+                    if n >= 2 { MacRoutePage(route: shown[n - 2], pane: .left) } else { MacTabPage(tab: shell.tab) }
+                }
+                .id(n >= 2 ? AnyHashable(shown[n - 2]) : AnyHashable(shell.tab))
+                .frame(width: n >= 1 ? g.size.width * 0.44 : g.size.width)
+                if let r = shown.last {
+                    Rectangle().fill(.primary.opacity(0.08)).frame(width: 1).padding(.vertical, 20)
+                    MacRoutePage(route: r, pane: .right)
+                        .id(AnyHashable(r))
+                        .frame(maxWidth: .infinity)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .overlay {
+                if full {
+                    MacRoutePage(route: .wall, pane: .right)
+                        .background(.background)
+                        .transition(.opacity.combined(with: .scale(scale: 1.03)))
+                }
+            }
+        }
+        .animation(.compose(0.9, 380), value: shell.path)
+        .onExitCommand { if !shell.path.isEmpty { shell.back() } }
+    }
+}
+
+enum MacPane { case left, right }
+
+/// The stored accent colour (0xRRGGBB). The phone's `Rgb(hex:)` lives in an iOS-only page for now.
+func macRgb(_ hex: Int) -> Rgb { Rgb(r: Double(hex >> 16 & 255) / 255, g: Double(hex >> 8 & 255) / 255, b: Double(hex & 255) / 255) }
+
+/// A pane's header: back (right pane) and the title.
+struct MacPaneHeader: View {
+    @Environment(MacShellState.self) private var shell
+    let title: String
+    let pane: MacPane
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if pane == .right {
+                Button { shell.back() } label: { Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).frame(width: 28, height: 28) }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .help("返回（Esc）")
+            }
+            Text(title).font(.system(size: 22, weight: .bold)).lineLimit(1)
+            Spacer()
+        }
+    }
+}
+
+// MARK: shared bits
 
 struct MacTransportButtons: View {
     @Environment(Player.self) private var player
@@ -153,6 +280,7 @@ struct MacTransportButtons: View {
             Button { player.previous() } label: { Image(systemName: "backward.fill") }.help("上一首（⌘←）")
             Button { player.toggle() } label: {
                 Image(systemName: player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: size * 1.5)).frame(width: size * 2)
             }
             .help("播放 / 暂停（空格）")
