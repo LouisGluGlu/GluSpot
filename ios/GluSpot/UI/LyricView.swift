@@ -10,6 +10,8 @@ struct LyricView: View {
     /// False: the tap only brought the controls back.
     let mayTap: () -> Bool
     let sideways: (DragGesture.Value, Bool) -> Void
+    /// The lyrics' size before the chosen style scales it (larger in landscape, as on Android).
+    var base: Double = 28
     @State private var rows: [Reading.Row] = []
     @State private var active = -1
     @State private var live: Set<Int> = []
@@ -21,7 +23,7 @@ struct LyricView: View {
     @State private var axis = 0
     @State private var resume: Task<Void, Never>?
 
-    private var size: Double { 28 * model.lyricStyle.scale }
+    private var size: Double { base * model.lyricStyle.scale }
 
     var body: some View {
         GeometryReader { g in

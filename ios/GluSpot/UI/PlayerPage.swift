@@ -46,12 +46,15 @@ struct PlayerPage: View {
             ZStack {
                 // Clipped before it reaches under the status bar, so the whole screen is covered.
                 PlayerBackdrop(dark: dark).clipShape(.rect(cornerRadius: min(32, 64 * leaving), style: .continuous)).ignoresSafeArea()
-                VStack(spacing: 0) {
-                    if !hidden { topBar(ink).zIndex(1).transition(.move(edge: .top).combined(with: .opacity)) }
-                    middle(tone).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    if !hidden { controls(ink).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                if g.size.width > g.size.height { landscape(tone, g.size) }
+                else {
+                    VStack(spacing: 0) {
+                        if !hidden { topBar(ink).zIndex(1).transition(.move(edge: .top).combined(with: .opacity)) }
+                        middle(tone).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if !hidden { controls(ink).transition(.move(edge: .bottom).combined(with: .opacity)) }
+                    }
+                    if hidden { GlowProgress(ink: ink).transition(.opacity) }
                 }
-                if hidden { GlowProgress(ink: ink).transition(.opacity) }
                 // Reads the clock, so the page itself (with every lyric row) is not made again four times a second.
                 InkWatch(plan: plan, aspect: g.size.height / max(1, g.size.width), turn: $turn)
             }
@@ -340,6 +343,93 @@ struct PlayerPage: View {
         }
     }
 
+    // MARK: landscape
+
+    /// A page of its own for landscape (Android): the left is all cover, as tall as the screen allows, and never
+    /// changes size. Title, lyrics and controls share the right; the controls are one slim bar of glass over the
+    /// lyrics' lower edge, so nothing but that edge moves when idle seconds put them away.
+    private func landscape(_ tone: Rgb, _ size: CGSize) -> some View {
+        let ink = Color(tone), cover = min(size.height - 32, size.width * 0.44), headH: CGFloat = 60
+        return HStack(spacing: 0) {
+            artwork(18).frame(width: cover, height: cover)
+                .scaleEffect(player.playing || player.loading ? 1 : 0.92)
+                .animation(.compose(0.62, 260), value: player.playing || player.loading)
+                .contentShape(.rect)
+                .onTapGesture { if mayTap() { Haptics.tick(); panel = panel == "list" ? "lyrics" : "list" } }
+                .highPriorityGesture(artDrag(size))
+                .padding(.leading, 20)
+            ZStack(alignment: .top) {
+                Group {
+                    if panel == "list" {
+                        QueuePanel(ink: ink, mayTap: mayTap).padding(.top, headH).padding(.bottom, hidden ? 0 : 90)
+                    } else if !speaking {
+                        LyricView(ink: tone, topFade: headH + 10, mayTap: mayTap, sideways: { d, ended in
+                            if ended { release(d, size) } else { axis = 1; pull = CGSize(width: d.translation.width, height: 0) }
+                        }, base: min(36, max(22, size.height / 13.5)))
+                        .id(player.current?.id)
+                        .padding(.bottom, hidden ? 0 : 90)
+                    }
+                }
+                .transition(.scale(scale: 0.96).combined(with: .opacity))
+                HStack(spacing: 8) {
+                    Meta(size: 20, sub: 15, mayTap: mayTap).frame(maxWidth: .infinity, alignment: .leading)
+                    if !hidden { landscapeActions.transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing))) }
+                }
+                .frame(height: headH)
+                if !hidden {
+                    HStack(spacing: 14) {
+                        HStack(spacing: 0) {
+                            control("backward.fill", "上一首", 22, feel: Haptics.tick) { player.previous() }.frame(width: 46)
+                            control(player.playing || (player.loading && player.willPlay) ? "pause.fill" : "play.fill", player.playing ? "暂停" : "播放", 26) { player.toggle() }.frame(width: 46)
+                            control("forward.fill", "下一首", 22, feel: Haptics.tick) { player.next() }.frame(width: 46)
+                        }
+                        SeekBar(ink: ink, marker: plan.changeEndMs, markerColor: plan.dark.after.vignette().centre)
+                    }
+                    .frame(height: 62)
+                    .padding(.leading, 14).padding(.trailing, 18).padding(.top, 4).padding(.bottom, 8)
+                    .glassEffect(.clear.tint(ink.opacity(0.08)), in: .rect(cornerRadius: 26, style: .continuous))
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if hidden { GlowProgress(ink: ink).frame(maxHeight: .infinity, alignment: .bottom).transition(.opacity) }
+            }
+            .padding(.leading, 28).padding(.trailing, 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The top controls beside the title in landscape.
+    private var landscapeActions: some View {
+        HStack(spacing: 8) {
+            if player.roaming {
+                Menu {
+                    Picker("风格", selection: Binding(get: { model.roamMode.id }, set: { id in
+                        if id != model.roamMode.id { model.roamMode = RoamMode.of(id); Task { await model.playRoam() } }
+                    })) { ForEach(RoamMode.netease) { Text($0.label).tag($0.id) } }.pickerStyle(.inline).labelsHidden()
+                } label: {
+                    Text(model.roamMode.label).font(.system(size: 14, weight: .semibold)).padding(.horizontal, 12).frame(height: 40).contentShape(.rect)
+                }
+                .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            HStack(spacing: 0) {
+                Button { Haptics.toggle(); model.showTranslation.toggle() } label: {
+                    Image(systemName: "translate").opacity(model.showTranslation ? 1 : 0.4).frame(width: 44, height: 40)
+                }
+                .accessibilityLabel(model.showTranslation ? "翻译：开" : "翻译：关")
+                Button { Haptics.toggle(); panel = panel == "list" ? "lyrics" : "list" } label: {
+                    Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40)
+                }
+                .accessibilityLabel(panel == "list" ? "歌词" : "播放列表")
+                more
+                Button { close() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 40) }.accessibilityLabel("收起")
+            }
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .font(.system(size: 17, weight: .medium))
+        .buttonStyle(.plain)
+    }
+
     // MARK: controls
 
     private func controls(_ ink: Color) -> some View {
@@ -459,13 +549,13 @@ private struct SeekBar: View {
             .accessibilityLabel("播放进度")
             .accessibilityValue(PlayerPage.time(Int(fraction * Double(duration))))
             .accessibilityAdjustableAction { player.seek(min(duration, max(0, player.livePositionMs + ($0 == .increment ? 15_000 : -15_000)))) }
+            // The badge keeps its full width and stays centred; the times sit at the ends.
             HStack {
-                Text(PlayerPage.time(Int(fraction * Double(duration)))).frame(width: 56, alignment: .leading)
+                Text(PlayerPage.time(Int(fraction * Double(duration))))
                 Spacer(minLength: 0)
-                QualityBadge()
-                Spacer(minLength: 0)
-                Text("-" + PlayerPage.time(max(0, duration - Int(fraction * Double(duration))))).frame(width: 56, alignment: .trailing)
+                Text("-" + PlayerPage.time(max(0, duration - Int(fraction * Double(duration)))))
             }
+            .overlay { QualityBadge().fixedSize() }
             .font(.system(size: 12).monospacedDigit())
             .foregroundStyle(ink.opacity(0.6))
             .frame(height: 30)
