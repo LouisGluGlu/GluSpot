@@ -25,7 +25,7 @@ struct GluSpotMacApp: App {
         MenuBarExtra {
             MacMenuBarMenu().environment(model).environment(model.player).environment(shell)
         } label: {
-            MacMenuBarLabel().environment(model).environment(MacIslandState.shared)
+            MacMenuBarLabel()
         }
         .menuBarExtraStyle(.menu)
 
