@@ -14,7 +14,7 @@ struct PlayerBackdrop: View {
     var body: some View {
         switch model.background {
         case .sea:
-            // Starts on exactly the 纯色 colour (颜色一), mixed by the same rule.
+            // The calmer of 颜色一 / 颜色二 first, the more vivid at the chorus, mixed by the same rule.
             let pair = player.plan.pair(dark: dark, mix: model.mix)
             // Only the seconds around the change move; the rest of the song the field is still.
             let near = player.plan.changeEndMs.map { abs(player.positionMs - $0) < 4000 } ?? false

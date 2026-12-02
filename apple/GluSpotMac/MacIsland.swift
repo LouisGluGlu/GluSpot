@@ -913,7 +913,8 @@ struct MacIslandView: View {
             }
             .padding(.horizontal, 6)
             .frame(width: r.width, height: r.height, alignment: .leading)
-            .background { if state.hoverBar { Color.clear.glassEffect(.clear, in: .rect(cornerRadius: 6)) } }
+            // Drawn only: clicks must still reach the island under it, which opens the card.
+            .background { if state.hoverBar { Color.clear.glassEffect(.clear, in: .rect(cornerRadius: 6)).allowsHitTesting(false) } }
             .offset(x: r.minX, y: r.minY)
         } else if state.notch != .zero {
             // Around a notch: the cover in the left ear, the bars in the right; nothing under the notch.

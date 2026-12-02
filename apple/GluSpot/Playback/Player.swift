@@ -412,7 +412,11 @@ final class Player {
             let second = tint.map { SeaColors.second($0, pool) }
             self.artwork = image
             // Without a cover the page stays the plain theme surface; the chorus time may already be known.
-            if !pool.isEmpty, let tint { self.plan = SeaPlan(first: tint, second: second, changeEndMs: self.plan.changeEndMs) }
+            if !pool.isEmpty, let tint {
+                // 随副歌变色: the more vivid of the two always comes at the chorus (one of them is the 纯色 colour).
+                let (a, b) = second.map { SeaColors.vivid($0) < SeaColors.vivid(tint) ? ($0, tint) : (tint, $0) } ?? (tint, nil)
+                self.plan = SeaPlan(first: a, second: b, changeEndMs: self.plan.changeEndMs)
+            }
             self.publish()
         }
     }
