@@ -185,7 +185,7 @@ final class MacWallView: NSView {
     private func follow(jump: Bool) {
         guard laid.width > 0 else { return }
         guard let m = mine else { raise(nil); return }
-        let t = risers.first { $0.tile.album == m && $0.g.x > 0.3 }?.tile ?? nearest(m)
+        let t = risers.first { $0.tile.album == m && ($0.g.x > 0.3 || $0.g.to > 0) }?.tile ?? nearest(m)
         raise(t)
         if let t, !dragging {
             let c = mid(t)
@@ -434,13 +434,70 @@ final class MacWallView: NSView {
         wake()
     }
 
-    /// A pinch either way leaves for the player page.
-    override func magnify(with e: NSEvent) {
-        if abs(e.magnification) > 0.02 { goBack() }
+    // MARK: zoom into a block
+
+    /// Zoom about a point of the view: the wall under the pointer stays under it.
+    private func zoom(to z: CGFloat, about p: CGPoint) {
+        let wx = eyeX.x + (p.x - bounds.midX) / zoom.x, wy = eyeY.x + (p.y - bounds.midY) / zoom.x
+        zoom.snap(z)
+        eyeX.snap(wx - (p.x - bounds.midX) / z)
+        eyeY.snap(wy - (p.y - bounds.midY) / z)
     }
 
-    /// A mouse wheel turn either way leaves; trackpad scrolling (precise deltas) does nothing here.
+    /// Into the album at `p` (switching to it first when it is not the one playing), then the page.
+    private func enter(at p: CGPoint) {
+        guard !leaving else { return }
+        guard let a = album(at: p), albums.indices.contains(a) else { goBack(); return }
+        if a == mine { goBack(); return }
+        Haptics.confirm()
+        // Grow the block that was aimed at, not the nearest one to wherever the eye is.
+        let x = Int(((eyeX.x + (p.x - bounds.midX) / zoom.x) / cell).rounded(.down)), y = Int(((eyeY.x + (p.y - bounds.midY) / zoom.x) / cell).rounded(.down))
+        if let t = plane.visible(x, y, x, y).first(where: { $0.album == a }) {
+            raise(t)
+            let c = mid(t)
+            eyeX.to = c.x; eyeY.to = c.y
+        }
+        fling = .zero
+        leaving = true
+        zoom.to = limit
+        tap(albums[a])
+        wake()
+    }
+
+    override func magnify(with e: NSEvent) {
+        guard !leaving else { return }
+        let p = convert(e.locationInWindow, from: nil)
+        switch e.phase {
+        case .began:
+            fling = .zero
+        case .changed:
+            // The zoom follows the fingers about the pointer; past a threshold either way it carries on into
+            // the album under the pointer by itself.
+            let z = min(limit * 1.1, max(0.6, zoom.x * (1 + e.magnification)))
+            zoom(to: z, about: p)
+            if z >= 1.3 || z <= 0.72 { enter(at: p) }
+            place()
+            wake()
+        default:
+            // Let go before the threshold: back to rest.
+            zoom.to = 1
+            wake()
+        }
+    }
+
     override func scrollWheel(with e: NSEvent) {
-        if !e.hasPreciseScrollingDeltas, e.scrollingDeltaY != 0 { goBack() }
+        guard !leaving else { return }
+        if e.hasPreciseScrollingDeltas {
+            // Two fingers on the trackpad (and their momentum) pan the wall like a drag.
+            guard !dragging else { return }
+            if e.phase == .began { fling = .zero }
+            eyeX.snap(eyeX.x - e.scrollingDeltaX / zoom.x)
+            eyeY.snap(eyeY.x - e.scrollingDeltaY / zoom.x)
+            place()
+            wake()
+        } else if e.scrollingDeltaY != 0 {
+            // A mouse wheel notch either way goes into the album under the pointer.
+            enter(at: convert(e.locationInWindow, from: nil))
+        }
     }
 }

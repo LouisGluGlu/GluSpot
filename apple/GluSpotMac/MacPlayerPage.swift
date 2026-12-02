@@ -210,12 +210,7 @@ struct MacPlayerPage: View {
             if player.roaming { MacRoamPicker() }
             Spacer()
             HStack(spacing: 0) {
-                Button { Haptics.toggle(); model.showTranslation.toggle() } label: {
-                    Image(systemName: "translate").opacity(model.showTranslation ? 1 : 0.4)
-                        .font(.system(size: 16, weight: .medium)).frame(width: 40, height: 34).contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .help(model.showTranslation ? "翻译：开" : "翻译：关")
+                MacTranslateButton()
                 LayoutButton()
                 WallButton()
                 MacRoutePicker().frame(width: 40, height: 34).help("投放与输出")

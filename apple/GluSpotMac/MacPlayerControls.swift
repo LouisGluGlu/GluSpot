@@ -343,3 +343,131 @@ struct MacAddToList: View {
         }
     }
 }
+
+/// The translate mark (Windows `local/translation_icon.py`, from the supplied 1024 viewBox path): two arcs,
+/// 中 and A. Each toggle turns the whole mark half a turn clockwise; the arcs turn with it, the letters ride
+/// the circle and stay upright, so on and off are told apart by where 中 and A sit.
+struct TranslateMark: Shape {
+    /// One unit is half a turn; 2 looks the same as 0.
+    var progress: Double
+    var animatableData: Double { get { progress } set { progress = newValue } }
+
+    func path(in rect: CGRect) -> Path {
+        let deg = progress * 180, c = CGPoint(x: 512, y: 512)
+        func spun(_ p: CGPoint) -> CGPoint {
+            let a = deg * .pi / 180, x = p.x - c.x, y = p.y - c.y
+            return CGPoint(x: c.x + x * cos(a) - y * sin(a), y: c.y + x * sin(a) + y * cos(a))
+        }
+        let fit = CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: rect.width / 1024, y: rect.height / 1024)
+        let turn = CGAffineTransform(translationX: c.x, y: c.y).rotated(by: deg * .pi / 180).translatedBy(x: -c.x, y: -c.y)
+        func slid(_ p: Path) -> Path {
+            let from = p.boundingRect, to = spun(CGPoint(x: from.midX, y: from.midY))
+            return p.applying(CGAffineTransform(translationX: to.x - from.midX, y: to.y - from.midY))
+        }
+        var out = Path()
+        out.addPath(Self.arcLower.applying(turn).applying(fit))
+        out.addPath(Self.arcUpper.applying(turn).applying(fit))
+        out.addPath(slid(Self.zhong).applying(fit))
+        out.addPath(slid(Self.aye).applying(fit))
+        return out
+    }
+
+    private static let source = "M213.333333 640v85.333333a85.333333 85.333333 0 0 0 78.933334 85.12L298.666667 810.666667h128v85.333333H298.666667a170.666667 170.666667 0 0 1-170.666667-170.666667v-85.333333h85.333333z m554.666667-213.333333l187.733333 469.333333h-91.946666l-51.242667-128h-174.506667l-51.157333 128h-91.904L682.666667 426.666667h85.333333z m-42.666667 123.093333L672.128 682.666667h106.325333L725.333333 549.76zM341.333333 85.333333v85.333334h170.666667v298.666666H341.333333v128H256v-128H85.333333V170.666667h170.666667V85.333333h85.333333z m384 42.666667a170.666667 170.666667 0 0 1 170.666667 170.666667v85.333333h-85.333333V298.666667a85.333333 85.333333 0 0 0-85.333334-85.333334h-128V128h128zM256 256H170.666667v128h85.333333V256z m170.666667 0H341.333333v128h85.333334V256z"
+    // In the source: lower-left arc, A, A's hole, 中, upper-right arc, the two holes in 中.
+    private static let parts = SvgPath.subpaths(source)
+    private static let arcLower = parts[0], arcUpper = parts[4]
+    private static let aye: Path = { var p = parts[1]; p.addPath(parts[2]); return p }()
+    private static let zhong: Path = { var p = parts[3]; p.addPath(parts[5]); p.addPath(parts[6]); return p }()
+}
+
+/// The few SVG path commands the translate mark uses (M L H V A Z, absolute and relative), one Path per move.
+enum SvgPath {
+    static func subpaths(_ d: String) -> [Path] {
+        let rx = try! NSRegularExpression(pattern: #"[MmLlHhVvAaZz]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?"#)
+        let ns = d as NSString
+        let tokens = rx.matches(in: d, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+        var i = 0, cmd = "", x = 0.0, y = 0.0, sx = 0.0, sy = 0.0
+        var out: [Path] = []
+        func num() -> Double { defer { i += 1 }; return Double(tokens[i]) ?? 0 }
+        while i < tokens.count {
+            if tokens[i].first!.isLetter { cmd = tokens[i]; i += 1 }
+            let rel = cmd == cmd.lowercased(), op = cmd.lowercased()
+            switch op {
+            case "m":
+                var nx = num(), ny = num()
+                if rel, !out.isEmpty { nx += x; ny += y }
+                x = nx; y = ny; sx = x; sy = y
+                var p = Path(); p.move(to: CGPoint(x: x, y: y)); out.append(p)
+                cmd = rel ? "l" : "L"
+            case "z":
+                out[out.count - 1].closeSubpath(); x = sx; y = sy
+            case "l":
+                var nx = num(), ny = num(); if rel { nx += x; ny += y }
+                x = nx; y = ny; out[out.count - 1].addLine(to: CGPoint(x: x, y: y))
+            case "h":
+                let n = num(); x = rel ? x + n : n; out[out.count - 1].addLine(to: CGPoint(x: x, y: y))
+            case "v":
+                let n = num(); y = rel ? y + n : n; out[out.count - 1].addLine(to: CGPoint(x: x, y: y))
+            case "a":
+                let r1 = num(), r2 = num(), phi = num(), large = num() != 0, sweep = num() != 0
+                var nx = num(), ny = num(); if rel { nx += x; ny += y }
+                for q in arc(x, y, r1, r2, phi, large, sweep, nx, ny) { out[out.count - 1].addLine(to: q) }
+                x = nx; y = ny
+            default: i += 1
+            }
+        }
+        return out
+    }
+
+    /// Endpoint arc to points (SVG implementation notes, F.6.5).
+    private static func arc(_ x1: Double, _ y1: Double, _ rxIn: Double, _ ryIn: Double, _ phiDeg: Double, _ large: Bool, _ sweep: Bool,
+                            _ x2: Double, _ y2: Double, steps: Int = 64) -> [CGPoint] {
+        if hypot(x1 - x2, y1 - y2) < 1e-6 { return [] }
+        var rx = abs(rxIn), ry = abs(ryIn)
+        if rx < 1e-6 || ry < 1e-6 { return [CGPoint(x: x2, y: y2)] }
+        let phi = phiDeg * .pi / 180, cp = cos(phi), sp = sin(phi)
+        let dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy
+        let lam = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry)
+        if lam > 1 { rx *= lam.squareRoot(); ry *= lam.squareRoot() }
+        let sign: Double = large == sweep ? -1 : 1
+        let numer = max(0, rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p), denom = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+        let coef = denom == 0 ? 0 : sign * (numer / denom).squareRoot()
+        let cxp = coef * rx * y1p / ry, cyp = -coef * ry * x1p / rx
+        let cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2
+        func angle(_ ux: Double, _ uy: Double, _ vx: Double, _ vy: Double) -> Double {
+            let n = hypot(ux, uy) * hypot(vx, vy), a = n == 0 ? 0 : acos(max(-1, min(1, (ux * vx + uy * vy) / n)))
+            return ux * vy - uy * vx < 0 ? -a : a
+        }
+        let t1 = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry)
+        var dt = angle((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry)
+        if !sweep, dt > 0 { dt -= 2 * .pi } else if sweep, dt < 0 { dt += 2 * .pi }
+        return (1...steps).map { k in
+            let t = t1 + dt * Double(k) / Double(steps)
+            return CGPoint(x: cx + rx * cp * cos(t) - ry * sp * sin(t), y: cy + rx * sp * cos(t) + ry * cp * sin(t))
+        }
+    }
+}
+
+/// The translation toggle with the turning mark; each click turns it on, clockwise.
+struct MacTranslateButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var turn: Double?
+
+    var body: some View {
+        let on = model.showTranslation
+        Button {
+            Haptics.toggle()
+            withAnimation(.spring(duration: 0.5, bounce: 0)) { turn = (turn ?? (on ? 1 : 0)) + 1 }
+            model.showTranslation.toggle()
+        } label: {
+            TranslateMark(progress: turn ?? (on ? 1 : 0))
+                .fill(.primary, style: FillStyle(eoFill: true))
+                .frame(width: 17, height: 17)
+                .frame(width: 40, height: 34)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(on ? "翻译：开" : "翻译：关")
+        .accessibilityLabel(on ? "翻译：开" : "翻译：关")
+    }
+}

@@ -55,9 +55,13 @@ Revised 2026-12-02 (supersedes the four-in-one button):
 - In 专辑块:
   - Contents: the covers of the current queue (one tile per album, the playing one marked), repeated
     so the wall is endless.
-  - Only a mouse drag (click and drag) pans; it pans without bounds.
-  - Click on the playing tile, or zoom (pinch or wheel, either direction): back to the player page,
-    the tile growing into the cover.
+  - A mouse drag (click and drag) or a two-finger trackpad scroll, with its momentum, pans; it pans
+    without bounds (revised 2026-12-02).
+  - Click on the playing tile: back to the player page, the tile growing into the cover.
+  - Zoom on a tile (revised 2026-12-02): a pinch zooms the wall about the pointer; past ×1.3 in or ×0.72
+    out it carries on by itself into the tile under the pointer and its player page; released before
+    that it springs back. A mouse wheel notch either way does the same at once. A tile that is not
+    playing changes song first, as a click does.
   - Click on another tile = change song: a queue song → jump to it; otherwise → play now (inserted
     after the current song).
 - Only for a queue of more than 10 songs, or 私人漫游 (decided 2026-12-02). Otherwise button two is
@@ -69,7 +73,9 @@ Revised 2026-12-02 (supersedes the four-in-one button):
 
 ### Controls (from iOS `PlayerPage.swift`)
 
-- Top: close (Esc), roam style picker while roaming, translation toggle, layout button, 专辑块 button,
+- Top: close (Esc), roam style picker while roaming, translation toggle (the user's 中/A mark from
+  Windows `local/translation_icon.py`: each click turns it half a turn clockwise, arcs turning, 中 and A
+  staying upright; on/off is told by the pose, not dimming), layout button, 专辑块 button,
   更多 menu.
 - 更多: like / unlike, add to playlist, lyric and cover sources, cast and output, lyric font, background
   (纯色 / 灵动, 随副歌变色 for 纯色), light / dark, private DJ and its voice (while roaming).
