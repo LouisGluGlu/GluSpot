@@ -38,11 +38,10 @@ struct MacRootView: View {
                 else { Color(base).animation(.easeInOut(duration: 1.3), value: base) }
             }
             .ignoresSafeArea()
-            VStack(spacing: 0) {
-                MacTopBar()
-                MacPanes()
-            }
-            .ignoresSafeArea(edges: .top)
+            // The bar floats over the pages: they scroll under its glass, as under the phone's tab bar.
+            MacPanes()
+                .safeAreaInset(edge: .top, spacing: 0) { MacTopBar() }
+                .ignoresSafeArea(edges: .top)
             if shell.playerUp, player.current != nil {
                 MacPlayerPage()
                     .transition(.move(edge: .top).combined(with: .opacity))
