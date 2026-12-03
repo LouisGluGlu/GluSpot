@@ -340,6 +340,8 @@ struct MiniPlayer: View {
     @State private var since: Date?
     @State private var lift: CGFloat = 0
     @State private var held = false
+    /// 播放条外观 纯色: one colour (颜色一, turning to 颜色二 with 随副歌变色; black without a cover), no glass.
+    @AppStorage("island.solid") private var solid = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -368,8 +370,12 @@ struct MiniPlayer: View {
         .font(.system(size: 19))
         .buttonStyle(PressGlow())
         .padding(.horizontal, 11)
-        .background { if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing).clipShape(.capsule) } }
-        .glassEffect(.regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
+        .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
+        .background {
+            if solid { Capsule().fill(solidField.map { Color($0.color) } ?? .black).shadow(color: .black.opacity(0.18), radius: 10, y: 3) }
+            else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing).clipShape(.capsule) }
+        }
+        .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
         .animation(.easeInOut(duration: 0.9), value: player.tint)
         // The bar itself gives: it leans and stretches after the finger, and swells under it.
         .scaleEffect(x: (held ? 1.02 : 1) + abs(strip) / 6000, y: (held ? 1.035 : 1) - abs(strip) / 9000)
@@ -384,6 +390,13 @@ struct MiniPlayer: View {
     }
 
     private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
+    /// The 纯色 bar's colour, by the same rule as the library and the player page.
+    private var solidField: SeaField? {
+        guard solid, let tint = player.tint else { return nil }
+        guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
+        let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
+        return SeaField(color: pair.before.color.mixed(pair.after.color, k), ink: k < 0.5 ? pair.before.ink : pair.after.ink)
+    }
     private var water: Rgb { model.background == .sea ? player.plan.first ?? base : player.tint ?? base }
 
     private func track(_ song: Song, live: Bool) -> some View {

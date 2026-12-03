@@ -6,6 +6,7 @@ struct MePage: View {
     @Environment(Player.self) private var player
     @AppStorage("listenUnit") private var unit = "hours"
     @AppStorage("cacheMB") private var cacheMB = 256
+    @AppStorage("island.solid") private var barSolid = false
     @State private var confirmLogout = false
     @State private var used = -1
     private let row = Color.primary.opacity(0.07)
@@ -48,6 +49,9 @@ struct MePage: View {
             Section("外观") {
                 NavigationLink(value: Route.appIcons) {
                     HStack { Text("应用图标"); Spacer(); IconTile(choice: AppIcons.all.first { $0.key == AppIcons.current } ?? AppIcons.all[0], size: 30) }
+                }
+                Picker(selection: $barSolid) { Text("玻璃").tag(false); Text("纯色").tag(true) } label: {
+                    note("播放条外观", "纯色：整条用颜色一 / 颜色二，没有封面颜色时全黑，没有玻璃")
                 }
                 Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
                     if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
