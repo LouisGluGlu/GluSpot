@@ -16,7 +16,7 @@ index 1fce874..5e3986c 100644
      // The first songs' covers per playlist (for the stacked styles), kept a day.
      private val trackArtPrefs = app.getSharedPreferences("pl_track_art", android.content.Context.MODE_PRIVATE)
 diff --git a/android/app/src/main/java/app/gluspot/android/ui/LibraryScreens.kt b/android/app/src/main/java/app/gluspot/android/ui/LibraryScreens.kt
-index 89de309..341e09a 100644
+index 89de309..eba94d1 100644
 --- a/android/app/src/main/java/app/gluspot/android/ui/LibraryScreens.kt
 +++ b/android/app/src/main/java/app/gluspot/android/ui/LibraryScreens.kt
 @@ -45,6 +45,7 @@ import androidx.compose.animation.core.animateFloat
@@ -99,7 +99,7 @@ index 89de309..341e09a 100644
                  (if (LocalGridCard.current) Modifier.fillMaxSize() else Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
                      .aspectRatio(if (size == "wide") 2f else 1f)).pressable { vm.openPinned(section) }.clip(RoundedCornerShape(24.dp))
                      .background(MaterialTheme.colorScheme.surfaceVariant),
-@@ -1204,6 +1221,32 @@ private fun HomeBlock(vm: AppViewModel, section: HomeSection, editing: Boolean =
+@@ -1204,6 +1221,33 @@ private fun HomeBlock(vm: AppViewModel, section: HomeSection, editing: Boolean =
      }
  }
  
@@ -110,14 +110,15 @@ index 89de309..341e09a 100644
 +    BoxWithConstraints(Modifier.fillMaxSize().pressable(onClick).clip(RoundedCornerShape(24.dp))) {
 +        AsyncImage(art?.let { "$it?param=200y200" }, null, Modifier.matchParentSize().graphicsLayer { scaleX = 1.3f; scaleY = 1.3f }.drawBlur(28.dp), contentScale = ContentScale.Crop)
 +        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.32f)))
++        val boxH = maxHeight
 +        val cover = @Composable { m: Modifier ->
 +            AsyncImage(art?.let { "$it?param=400y400" }, null, m.shadow(8.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
 +        }
 +        if (wide) Row(Modifier.fillMaxSize().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-+            cover(Modifier.size(maxHeight - 28.dp))
++            cover(Modifier.size(boxH - 28.dp))
 +            Spacer(Modifier.width(16.dp))
 +            Column(Modifier.weight(1f)) {
-+                Text(section.title, color = Color.White, fontSize = if (maxHeight > 220.dp) 26.sp else 19.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
++                Text(section.title, color = Color.White, fontSize = if (boxH > 220.dp) 26.sp else 19.sp, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
 +                Text("置顶歌单", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
 +            }
 +        } else Column(Modifier.fillMaxSize().padding(14.dp)) {
@@ -132,7 +133,7 @@ index 89de309..341e09a 100644
  /** Cards coloured from a cover move softly (set by [FeatureCard] for itself). */
  private val LocalCardAlive = androidx.compose.runtime.staticCompositionLocalOf { false }
  
-@@ -1291,7 +1334,7 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
+@@ -1291,7 +1335,7 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
              }
              low -> Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                  val side = h - 20.dp
@@ -141,7 +142,7 @@ index 89de309..341e09a 100644
                  if (arts.isNotEmpty()) { pile(side, minOf(n, arts.size), side * 0.3f); Spacer(Modifier.width(12.dp)) }
                  Column(Modifier.weight(1f)) {
                      Row(verticalAlignment = Alignment.CenterVertically) {
-@@ -1310,19 +1353,23 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
+@@ -1310,19 +1354,23 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
                      if (!slim) { mark(18.dp); Spacer(Modifier.width(6.dp)) }
                      Text(title, color = Color.White, fontSize = if (slim) 13.sp else 18.sp, lineHeight = if (slim) 16.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                  }
@@ -169,7 +170,7 @@ index 89de309..341e09a 100644
                  }
              }
              else -> {
-@@ -1330,10 +1377,11 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
+@@ -1330,10 +1378,11 @@ private fun GridFeature(title: String, subtitle: String, colors: List<Color>, ba
                  Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.62f))))
                  Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
                      Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +185,7 @@ index 89de309..341e09a 100644
                  }
              }
          }
-@@ -1591,8 +1639,10 @@ private fun PlaylistsPage(vm: AppViewModel) {
+@@ -1591,8 +1640,10 @@ private fun PlaylistsPage(vm: AppViewModel) {
      val undoScope = rememberCoroutineScope()
      var undoAt by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
      var rewind by remember { mutableStateOf(0) }
@@ -197,7 +198,7 @@ index 89de309..341e09a 100644
          val taken = steps.take(n)
          // Where each list was, and its covers, before anything moves.
          val was = taken.map { st -> st to reorder.bounds["gs-" + (st.made.firstOrNull() ?: st.listId)] }
-@@ -1601,6 +1651,8 @@ private fun PlaylistsPage(vm: AppViewModel) {
+@@ -1601,6 +1652,8 @@ private fun PlaylistsPage(vm: AppViewModel) {
              (if (st.kind == "add" || st.kind == "remove") l?.songs?.filter { it.key in st.added || st.before.any { b -> b.key == it.key } } else l?.liveSongs).orEmpty().map { it.art }.ifEmpty { listOf(l?.sourceArt.orEmpty()) }
          }
          val done = vm.undo(n)
@@ -206,7 +207,7 @@ index 89de309..341e09a 100644
          hap?.threshold()
          rewind++
          Toast.makeText(context, if (done.size == 1) "已撤回：" + done[0].label else "已撤回 ${done.size} 步", Toast.LENGTH_SHORT).show()
-@@ -1613,19 +1665,40 @@ private fun PlaylistsPage(vm: AppViewModel) {
+@@ -1613,19 +1666,40 @@ private fun PlaylistsPage(vm: AppViewModel) {
                  val (from, to) = when {
                      st.made.isNotEmpty() || st.kind == "add" || st.kind == "import" -> was[i].second to undoAt
                      st.kind == "merge" || st.kind == "split" -> was[i].second to (back?.let { reorder.bounds["gs-$it"] } ?: undoAt)
@@ -229,10 +230,10 @@ index 89de309..341e09a 100644
 -                    trip = PieceTrip(artsWas[i], from, to) { trip = null; reorder.hidden.remove("gs-$back"); hap?.drop() }
 -                    kotlinx.coroutines.delay(PIECE_TRIP_MS + 120L)
 -                } else { hap?.tick(); kotlinx.coroutines.delay(320) }
-+                    trip = PieceTrip(artsWas[i], from, to, {
++                    trip = PieceTrip(artsWas[i], from, to, back = home) {
 +                        trip = null; reorder.hidden.remove("gs-$back"); hap?.drop()
 +                        if (home) binUp = false
-+                    }, back = home)
++                    }
 +                    if (home) {
 +                        // The first cover home shows the list again; the rest settle onto it.
 +                        kotlinx.coroutines.delay((PIECE_TRIP_MS * 0.45f).toLong())
@@ -250,7 +251,7 @@ index 89de309..341e09a 100644
      if (alsoRemote.isNotEmpty() && undo == null) GlassDialog(onDismissRequest = { alsoRemote = emptyList() },
          title = { Text("平台上的歌单也删除？") },
          text = { Text(alsoRemote.joinToString("\n") { "${app.gluspot.android.library.PlatformSync.name(it.platform)}「${it.name}」" } + "\n\n会从你的账号里删除，无法撤销。") },
-@@ -1654,7 +1727,16 @@ private fun PlaylistsPage(vm: AppViewModel) {
+@@ -1654,7 +1728,16 @@ private fun PlaylistsPage(vm: AppViewModel) {
          // The page's buttons, glass over it: 撤回 and 歌单管理; while editing, rename, 完成 and the bin.
          app.gluspot.android.ui.glass.Floating("pl-top") {
              Box(Modifier.align(Alignment.TopStart).fillMaxWidth(if (vm.twoPanes) 0.46f else 1f).statusBarsPadding().padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -268,7 +269,7 @@ index 89de309..341e09a 100644
                      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                          androidx.compose.animation.AnimatedVisibility(steps.isNotEmpty() || trip != null, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                              Box(Modifier.onGloballyPositioned { undoAt = it.boundsInRoot() }) { UndoButton(steps.firstOrNull()?.at ?: 0L, rewind) { hap?.tick(); undoOpen = true } }
-@@ -1709,7 +1791,7 @@ private fun PlaylistsPage(vm: AppViewModel) {
+@@ -1709,7 +1792,7 @@ private fun PlaylistsPage(vm: AppViewModel) {
              undo?.let { last[0] = it }
              Row(Modifier.pageGlass(26.dp, MaterialTheme.colorScheme.surfaceContainerHigh).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                  Text("已删除「${last[0].second}」", color = Fg, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
@@ -277,7 +278,7 @@ index 89de309..341e09a 100644
              }
          }
          app.gluspot.android.ui.glass.Floating("pl-bars") {
-@@ -2112,6 +2194,9 @@ private fun MePage(vm: AppViewModel) {
+@@ -2112,6 +2195,9 @@ private fun MePage(vm: AppViewModel) {
                  Divider()
                  SwitchRow("显示歌词", "播放条上用当前歌词代替歌手名，系统的灵动岛 / 流体云也显示歌词", vm.barLyrics, vm::changeBarLyrics)
                  Divider()
@@ -288,7 +289,7 @@ index 89de309..341e09a 100644
                  Divider()
                  val hap = LocalHaptics.current
 diff --git a/android/app/src/main/java/app/gluspot/android/ui/PieceFlight.kt b/android/app/src/main/java/app/gluspot/android/ui/PieceFlight.kt
-index 7ff7ebd..e19f714 100644
+index 7ff7ebd..07807d3 100644
 --- a/android/app/src/main/java/app/gluspot/android/ui/PieceFlight.kt
 +++ b/android/app/src/main/java/app/gluspot/android/ui/PieceFlight.kt
 @@ -28,7 +28,7 @@ import kotlin.math.PI
@@ -296,7 +297,7 @@ index 7ff7ebd..e19f714 100644
  
  /** A playlist going somewhere: its covers, from where, to where (root coordinates). */
 -data class PieceTrip(val arts: List<String>, val from: Rect, val to: Rect, val done: () -> Unit)
-+data class PieceTrip(val arts: List<String>, val from: Rect, val to: Rect, val done: () -> Unit, val back: Boolean = false)
++data class PieceTrip(val arts: List<String>, val from: Rect, val to: Rect, val back: Boolean = false, val done: () -> Unit)
  
  /** How long a trip takes, never over two seconds. */
  const val PIECE_TRIP_MS = 1700
@@ -365,3 +366,6 @@ index fd602ad..796189e 100644
          }
      }
  }
+diff --git a/android/gradlew b/android/gradlew
+old mode 100644
+new mode 100755
