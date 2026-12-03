@@ -391,8 +391,8 @@ final class MacIsland {
     /// 岛下 around a notch: the lyric row is part of the island (not while the block is being dragged).
     private var mergesRow: Bool { state.bar.notch != nil && blockDrag == nil && lyricSide == .below }
 
-    /// The 纯色 top outline's curve into the screen edge (the view draws it as `flare`, 12 pt).
-    private var topFlare: CGFloat { model?.background.solidFamily == true ? 12 : 0 }
+    /// No top island curves out into the screen edge any more: every style has square top corners.
+    private var topFlare: CGFloat { 0 }
 
     private var barWidth: CGFloat { let h = state.bar.menuHeight; return 6 + (h - 8) + 8 + min(state.lyricWidth, 300) + 6 }
 
@@ -768,10 +768,11 @@ struct MacIslandView: View {
     /// 外观 纯色: the whole island is the theme colour (颜色一 / 颜色二), black without one; no glass rim.
     @AppStorage("mac.island.solid") private var solid = false
 
-    /// 灵动 theme: a top island keeps the notch's black inside.
-    private var blackTop: Bool { state.place == .top && !model.background.solidFamily }
-    /// 纯色 theme on top: the outline curves out into the screen edge, black at the top, then the theme colour.
-    private var flaredTop: Bool { state.place == .top && model.background.solidFamily }
+    /// 灵动 theme with the glass 外观: a top island keeps the notch's black inside.
+    private var blackTop: Bool { state.place == .top && !model.background.solidFamily && !solid }
+    /// 纯色 theme or 外观 纯色 on top: a thin black line along the screen edge, fading into the colour,
+    /// which fills nine tenths of the island.
+    private var flaredTop: Bool { state.place == .top && (model.background.solidFamily || solid) }
     /// The theme colour, mixed by the same rule as the library and the player page (颜色一 with 随副歌变色);
     /// the system surface without a cover.
     private var field: SeaField? {
@@ -788,13 +789,13 @@ struct MacIslandView: View {
         return scheme == .dark || solid ? .black : Color(white: 0.957)
     }
     private var dark: Bool {
-        // Top islands start black at the screen edge: their words are always white.
-        if blackTop || flaredTop { return true }
+        // A black top island has white words; one in colour takes the colour's ink.
+        if blackTop { return true }
         if let f = field { return f.ink == .white }
         return scheme == .dark || solid
     }
     /// The outward curve where a 纯色 top island meets the screen edge.
-    private var flare: CGFloat { flaredTop ? 12 : state.place == .top && state.notch != .zero ? 6 : 0 }
+    private var flare: CGFloat { 0 }
     private var ink: NSColor { dark ? .white : NSColor(white: 0, alpha: 0.96) }
     /// The menu bar's text colour follows the wallpaper, not the app: read it off our status-bar window.
     private var barInk: NSColor {
@@ -876,11 +877,11 @@ struct MacIslandView: View {
         let fade: CGFloat = open ? 15 : 12
         let atTop = state.place == .top
         // 纯色 on top: black along the screen edge (and the notch) running down into the theme colour.
-        let notchEnd = state.notch == .zero ? 0 : state.notch.height / max(1, r.height)
-        let black = max(notchEnd, open ? 0.2 : 0.32)
+        // A hairline of black at the edge, then the colour within the top tenth.
+        let line = min(0.04, 1.5 / max(1, r.height))
         let fill: AnyShapeStyle = flaredTop
-            ? AnyShapeStyle(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: black),
-                                                   .init(color: face, location: min(1, black + (open ? 0.26 : 0.5))), .init(color: face, location: 1)],
+            ? AnyShapeStyle(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: line),
+                                                   .init(color: face, location: 0.1), .init(color: face, location: 1)],
                                            startPoint: .top, endPoint: .bottom))
             : AnyShapeStyle(face)
         return ZStack {
@@ -891,7 +892,8 @@ struct MacIslandView: View {
                 s.fill(fill)
                     .mask {
                         s.fill(.black)
-                            .padding(EdgeInsets(top: atTop ? -fade * 2 : fade * 0.6, leading: fade * 0.6, bottom: fade * 0.6, trailing: fade * 0.6))
+                            // Glass shows only along the bottom edge.
+                        .padding(EdgeInsets(top: -fade * 2, leading: -fade * 2, bottom: fade * 0.6, trailing: -fade * 2))
                             .blur(radius: fade * 0.55)
                     }
             }
