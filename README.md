@@ -1,87 +1,84 @@
 <div align="center">
-  <img src="assets/brand/gluspot-glu.svg" width="88" height="88" alt="GluSpot 标志" />
+  <img src="apple/GluSpot/Assets.xcassets/AppIcon.appiconset/mac_256x256.png" width="96" height="96" alt="GluSpot 应用图标" />
   <h1>GluSpot</h1>
-  <p><strong>桌面上的一座音乐岛。</strong></p>
-  <p>歌在岛上停靠，词随鼓点涨落。<br />小到一枚胶囊，大到整片海。</p>
+  <p><strong>开源跨平台音乐播放器 · 歌在岛上停靠，词随旋律流转。</strong></p>
+  <p>一次搜索汇通多处曲库，整页色彩随封面与副歌起伏。<br />小到屏幕顶缘的一座音乐岛，大到横跨四端的一整片海。</p>
   <p>
-    <a href="https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52">下载 6.52 · 安装程序 / 便携版</a>
+    <a href="https://gluspot.top/">官网与交互演示</a>
     &nbsp; · &nbsp;
-    <a href="https://github.com/LouisGluGlu/GluSpot/releases">发行记录</a>
+    <a href="https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53">下载 6.53（macOS / iOS / Android）</a>
+    &nbsp; · &nbsp;
+    <a href="https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52">下载 6.52（Windows）</a>
+    &nbsp; · &nbsp;
+    <a href="https://github.com/LouisGluGlu/GluSpot/releases">全部发行记录</a>
   </p>
 </div>
 
-<!-- GIF 01：安装循环动画。将 GIF 上传至仓库后，在此插入图片。 -->
+## 跨平台一览
 
-## 岛
+GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音乐串连进同一套克制、流畅的播放器里。自 6.52 起，**macOS / iOS / Android** 全面采用统一的新版原生界面，**Windows** 则延续深度打磨的桌面岛与系统伴随体验：
 
-它可以漂在任何地方，也可以安静地靠岸。
+| 平台 | 当前版本 | 技术栈与系统要求 | 形态与特色 |
+| --- | --- | --- | --- |
+| **macOS** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
+| **iOS** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | SwiftUI 原生 · iOS 26+ | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；提供未签名 IPA，供自签 / 侧载工具签名安装 |
+| **Android** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | Kotlin + Jetpack Compose · Android 8.0+（64 位 ARM） | 新版统一界面、桌面小组件、AirPlay 2 / DLNA 投放；正式签名 APK，可直接覆盖升级 |
+| **Windows** | [6.52](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52) | Python + Qt · Windows 10 1809+ / 11 x64 | 经典多形态桌面岛（Free / Top / 嵌入任务栏与 Finder 栏）、动态封面、网易云 ↔ Apple Music 双向歌单同步与音轨比对、系统媒体跟随与多设备合唱；提供安装版与便携版 |
 
-- **Free**：随手拖动，停在顺手的角落。
-- **Top**：贴住屏幕顶端，展开即见歌词。
-- **沉浸栏**：嵌进任务栏的空隙，或靠上 MyDockFinder 的 Finder 栏，从不挡住图标。
+## 源 · 多源汇流，缺源补全
 
-<!-- GIF 02：岛模式。建议展示 Free、Top、沉浸栏的展开与收拢。 -->
-<img width="700" height="112" alt="GluSpot 安装循环" src="docs/media/installer-loop.gif" />
+- **一次搜索，多平台合并**：在 macOS / iOS / Android 上并行检索 **网易云音乐、QQ 音乐、Apple Music（香港区自动转简体）与酷狗音乐**，同一首歌合并展示；不登录也能搜索。
+- **自动补全音源**：当已登录平台无法播放或仅限试听时，自动从哔哩哔哩匹配同一首歌（严格校验歌手一致，拿不准不乱放）；播放页透明标注实际音质与来源，可随时切换。
+- **平台登录与歌单同步**：
+  - **macOS / iOS / Android**：支持网易云音乐、QQ 音乐扫码登录，以及 GluSpot 自有歌单的 WebDAV（如坚果云）与平台双向同步。
+  - **Windows**：支持网易云音乐、QQ 音乐、酷狗音乐与 Apple Music（Windows 11 伴随程序，见 [说明](docs/apple-music-companion.md)），内置 **网易云 ↔ Apple Music 双向歌单同步与 30 秒试听音轨比对**；还可跟随系统媒体会话（SMTC）与网易云桌面版精确进度，并支持可选的**内外播放打断**（规则见 [t260](docs/playback-interruption-t260.md)）。
 
-## 海
+<img width="918" height="371" alt="Windows 桌面版音乐库" src="docs/media/music-library.png" />
 
-点开小岛，便是一整片海。窗口与全屏各有四种版式——**专辑封面**、**封面内歌词**、**封面外歌词**、**播放列表**——随宽度从容收放。
+## 海 · 色采封面，词逐字亮
 
-海平面背景从封面取色，光随鼓点起落；歌词逐字读亮，译文与粤拼并行；控件是透光的 Liquid Glass。
+点开播放条或小岛，便步入一整片海。
 
-<img width="960" height="548" alt="GluSpot 窗口与全屏" src="docs/media/player-layouts.gif" />
+- **海平面与灵动背景**：背景色彩实时取自专辑封面——纯色模式下可开启「随副歌变色」，副歌响起时整页如潮水般平滑换色；灵动模式则让封面光影缓缓漫流。
+- **逐字歌词与自由排版**：逐字读亮、译文并行，支持字重、字号、左对齐 / 居中、远处模糊与译文独立调校，前奏与间奏留有律动圆点；Windows 桌面版同时提供粤拼并行、动态封面，以及**专辑封面 / 封面内歌词 / 封面外歌词 / 播放列表**四种响应式版式。
 
-<!-- GIF 03：窗口 / 全屏。建议展示四种布局切换、歌词与动态背景。 -->
+<img width="960" height="548" alt="Windows 桌面版窗口与全屏布局" src="docs/media/player-layouts.gif" />
 
-## 声
+## 库 · 自由卡片首页（macOS / iOS / Android 6.53）
 
-本机、耳机、HomePod 与其他兼容 AirPlay 的音箱，可以单独响起，也可以一起合唱，每一台各有自己的音量。
+- 每日推荐、私人漫游、综合歌曲 / 歌手排行榜与置顶歌单皆化作可编辑卡片，支持 4 / 3 / 2 列布局，宽度可拉满全列、高度最高 4 格（单列最高 2 格）。
+- 增删、缩放或改变窗口宽度时，其余卡片平滑滑入空位；撤回误删的歌单时，专辑封面会从垃圾桶里一张张飞回原位（可在设置中关闭）。
 
-<!-- GIF 04：多设备同步。建议展示设备加入、退出及独立音量调整。 -->
+## 岛 · 停靠在屏幕上的音乐岛
 
-## 源
+- **macOS（6.53）**：自动识别本机有无刘海，轻贴屏幕顶缘或驻留菜单栏；提供「玻璃 / 纯色」双外观（纯色随副歌变色、文字随底色深浅自适应）、直角顶边、切歌封面涟漪光与按压光环，轻点展开即见三行歌词与玻璃方键控制。
+- **Windows（6.52）**：支持 **Free**（自由拖拽）、**Top**（贴顶展开歌词）与 **沉浸栏**（嵌入任务栏空隙或 MyDockFinder Finder 栏），安静停靠而不遮挡图标。
 
-**在岛上听**：登录后浏览、搜索、收藏与播放。
+<img width="700" height="112" alt="Windows 桌面版岛形态演示" src="docs/media/installer-loop.gif" />
 
-| 平台 | 状态 |
-| --- | --- |
-| **网易云音乐** | 全程跟进，持续打磨 |
-| **QQ 音乐 / 酷狗音乐** | 可用，按需跟进 |
-| **Apple Music** | Windows 11 伴随程序，见 [说明](docs/apple-music-companion.md) |
+## 声 · 私人 DJ、无线投放与睡眠定时
 
-<img width="918" height="371" alt="音乐库" src="docs/media/music-library.png" />
+- **私人 DJ**：私人漫游时在曲目之间轻声串场播报，支持多款音色试听与切换；播报时，岛上与播放页会浮现会眨眼的律动小脸。
+- **投放与多设备合唱**：支持系统 AirPlay 2 投放（HomePod、Apple TV、Mac）；Android 支持 DLNA；Windows 支持本机、耳机与多台 AirPlay 音箱同步合唱并独立调节音量。
+- **睡眠定时**：采用 1 分钟至 6 小时 41 分的非线性滑条，临近结束时音量自然渐弱，也可选择播完当前曲目再停。
 
-**听你习惯的播放器**：GluSpot 跟随系统媒体会话，为它配上封面、歌词与进度。网易云桌面版可开启**精确进度**，按歌曲 ID 取官方歌词与原图封面，两边拖动进度互相跟随。
-
-**内外播放打断**（默认关闭）：后开始的音乐优先，只暂停已确认的音乐，不碰视频与游戏。规则见 [t260](docs/playback-interruption-t260.md)。
-
-<!-- GIF 05：播放来源。建议展示平台选择、登录及音乐库。 -->
-
-## 私人 DJ
-
-<img width="205" height="207" alt="私人 DJ" src="docs/media/personal-dj-ready.png" />
+<img width="205" height="207" alt="私人 DJ 就绪" src="docs/media/personal-dj-ready.png" />
 <img width="207" height="199" alt="私人 DJ 播报" src="docs/media/personal-dj-active.png" />
 
-网易云私人漫游里，歌与歌之间有人轻声说话。播报时，岛上的小脸会眨眼、会笑。
+## 获取与开发
 
-<!-- GIF 06：私人 DJ。建议展示私人漫游中的播报及状态反馈。 -->
-
-## 开始
-
-**Windows 10 1809+ / Windows 11 x64**
-
-- **安装版**：一路下一步，原目录覆盖升级，配置与账号都在。
-- **便携版**：完整解压后运行 `GluSpot.exe`，配置留在程序旁的 `GluSpot` 文件夹。
-
-[下载 GluSpot 6.52](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52) · [本版说明](docs/release-6.52.md)
-
-当前为 **6.52 未签名测试版**，已知限制见本版说明。
+- **快速体验与下载**：访问官网 [gluspot.top](https://gluspot.top/)（内含新版界面的静音交互演示，四端下载自动同步最新公开发行版），或直接前往 [GitHub Releases](https://github.com/LouisGluGlu/GluSpot/releases)。
+- **发行说明**：[6.53（macOS · iOS · Android）](docs/release-6.53.md) · [6.52（Windows · Android）](docs/release-6.52.md)
+- **源码目录**：
+  - `apple/`：macOS 与 iOS 原生 SwiftUI 工程（`GluSpot.xcodeproj`）
+  - `local/`、`api/`：Windows 桌面版（Python + Qt，入口 `local/main.py`，环境脚本 `setup-env.bat` / `launch.bat`，测试 `python -m unittest discover tests -v`，打包 `build-exe.bat` 与 `packaging/windows/build-installer.ps1`）
+  - `website/`：官网 [gluspot.top](https://gluspot.top/)（React + Vite，自动部署于 Cloudflare Pages）
 
 ## 开源许可
 
-GluSpot 自有代码与文档采用 [MIT License](LICENSE)。第三方组件、字体与展示素材保留各自授权，详见 [第三方声明](THIRD_PARTY_NOTICES.md)；安全问题请按 [SECURITY.md](SECURITY.md) 报告。
+GluSpot 自有代码与文档采用 [MIT License](LICENSE)。第三方组件、字体与展示素材保留各自授权，详见 [第三方声明](THIRD_PARTY_NOTICES.md) 与 [Apple 端第三方声明](apple/THIRD_PARTY_NOTICES.md)；安全问题请按 [SECURITY.md](SECURITY.md) 报告。
 
-开发与维护信息见下方折叠文档。源码入口为 `local/main.py`；使用 `setup-env.bat` 准备环境、`launch.bat` 启动，完整测试命令为 `python -m unittest discover tests -v`，Windows 构建使用 `build-exe.bat` 和 `packaging/windows/build-installer.ps1`。
+更详尽的架构演进、产品规范与历史验证记录见下方折叠维护者文档。
 
 <details>
 <summary>维护者文档：产品规则、架构、构建与历史验证</summary>
