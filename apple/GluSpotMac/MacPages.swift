@@ -815,6 +815,7 @@ struct MacSettingsSections: View {
     @Environment(Player.self) private var player
     @AppStorage("cacheMB") private var cacheMB = 256
     @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
+    @AppStorage("mac.island.solid") private var islandSolid = false
     @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
     @AppStorage("mac.island.screen") private var screen = 0
     @State private var used = -1
@@ -876,6 +877,10 @@ struct MacSettingsSections: View {
         }
         Section("灵动岛") {
             Picker("位置", selection: $model.macIsland) { ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+            Picker(selection: $islandSolid) { Text("玻璃").tag(false); Text("纯色").tag(true) } label: {
+                note("外观", "纯色：整块用颜色一 / 颜色二，没有封面颜色时全黑，没有玻璃边")
+            }
+            .pickerStyle(.segmented)
             Picker(selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
                 ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
             } label: { note("刘海歌词块", "刘海屏（或模拟刘海）上，歌词块在岛左、岛下或岛右") }

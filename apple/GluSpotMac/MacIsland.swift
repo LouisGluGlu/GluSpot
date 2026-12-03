@@ -765,6 +765,8 @@ struct MacIslandView: View {
     let actions: MacIslandActions
     /// Lights spreading across the island: a press's ring, and the song change's from the cover.
     @State private var ripples = MacIslandRipples()
+    /// 外观 纯色: the whole island is the theme colour (颜色一 / 颜色二), black without one; no glass rim.
+    @AppStorage("mac.island.solid") private var solid = false
 
     /// 灵动 theme: a top island keeps the notch's black inside.
     private var blackTop: Bool { state.place == .top && !model.background.solidFamily }
@@ -783,13 +785,13 @@ struct MacIslandView: View {
     private var face: Color {
         if blackTop { return .black }
         if let a = album { return Color(red: a.r, green: a.g, blue: a.b) }
-        return scheme == .dark ? .black : Color(white: 0.957)
+        return scheme == .dark || solid ? .black : Color(white: 0.957)
     }
     private var dark: Bool {
         // Top islands start black at the screen edge: their words are always white.
         if blackTop || flaredTop { return true }
         if let f = field { return f.ink == .white }
-        return scheme == .dark
+        return scheme == .dark || solid
     }
     /// The outward curve where a 纯色 top island meets the screen edge.
     private var flare: CGFloat { flaredTop ? 12 : state.place == .top && state.notch != .zero ? 6 : 0 }
@@ -882,13 +884,17 @@ struct MacIslandView: View {
                                            startPoint: .top, endPoint: .bottom))
             : AnyShapeStyle(face)
         return ZStack {
-            MacClearGlass(shape: s, edgeAtTop: atTop)
-            s.fill(fill)
-                .mask {
-                    s.fill(.black)
-                        .padding(EdgeInsets(top: atTop ? -fade * 2 : fade * 0.6, leading: fade * 0.6, bottom: fade * 0.6, trailing: fade * 0.6))
-                        .blur(radius: fade * 0.55)
-                }
+            if solid {
+                s.fill(fill)
+            } else {
+                MacClearGlass(shape: s, edgeAtTop: atTop)
+                s.fill(fill)
+                    .mask {
+                        s.fill(.black)
+                            .padding(EdgeInsets(top: atTop ? -fade * 2 : fade * 0.6, leading: fade * 0.6, bottom: fade * 0.6, trailing: fade * 0.6))
+                            .blur(radius: fade * 0.55)
+                    }
+            }
             MacIslandRippleLayer(ripples: ripples, origin: r.origin, light: !dark)
                 .clipShape(s)
                 .allowsHitTesting(false)
@@ -1488,6 +1494,7 @@ struct MacMenuBarMenu: View {
     @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
     @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
     @AppStorage("mac.island.screen") private var screen = 0
+    @AppStorage("mac.island.solid") private var solid = false
 
     var body: some View {
         @Bindable var model = model
@@ -1518,6 +1525,7 @@ struct MacMenuBarMenu: View {
                 ForEach(NSScreen.screens, id: \.self) { Text($0.localizedName).tag(MacIsland.displayID($0)) }
             }
         }
+        Picker("外观", selection: $solid) { Text("玻璃").tag(false); Text("纯色").tag(true) }
         Toggle("模拟刘海", isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() }))
         Divider()
         Button("打开 GluSpot") {
