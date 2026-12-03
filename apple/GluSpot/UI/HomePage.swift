@@ -207,19 +207,19 @@ struct HomePage: View {
             switch s.kind {
             case .daily:
                 FeatureCard(title: "每日推荐", subtitle: "根据你的口味，每天 6:00 更新", plain: (Rgb(r: 1, g: 0.36, b: 0.478), Rgb(r: 0.69, g: 0.188, b: 0.43)),
-                            mark: "网", arts: Array(model.daily.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { push(.daily) } }
+                            mark: "网", arts: Array(model.daily.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(5))) { tap { push(.daily) } }
             case .fm:
                 FeatureCard(title: "网易云漫游", subtitle: "风格：\(model.roamMode.label)", plain: (Rgb(r: 0.227, g: 0.482, b: 0.835), Rgb(r: 0.106, g: 0.165, b: 0.42)),
-                            mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { Task { await model.playRoam() } } }
+                            mark: "网", arts: Array(model.roamNext.map(\.artworkUrl).filter { !$0.isEmpty }.prefix(5))) { tap { Task { await model.playRoam() } } }
             case .songChart:
                 let top = model.charts.songs[model.charts.song] ?? []
                 FeatureCard(title: "歌曲排行榜", subtitle: top.isEmpty ? "网易云 · QQ 音乐 · 酷狗 综合排名" : top.prefix(3).map(\.song.title).joined(separator: " · "),
-                            plain: (Rgb(hex: 0xFF7A45), Rgb(hex: 0xC2185B)), mark: "G", arts: Array(top.prefix(6).map(\.song.artworkUrl).filter { !$0.isEmpty }.prefix(3))) { tap { model.open(.charts("songs")) } }
+                            plain: (Rgb(hex: 0xFF7A45), Rgb(hex: 0xC2185B)), mark: "G", arts: Array(top.prefix(6).map(\.song.artworkUrl).filter { !$0.isEmpty }.prefix(5))) { tap { model.open(.charts("songs")) } }
                     .task { await model.charts.loadSongs(model, model.charts.song) }
             case .artistChart:
                 let top = model.charts.artists[model.charts.region] ?? []
                 FeatureCard(title: "歌手排行榜", subtitle: top.isEmpty ? "网易云 · QQ 音乐 · 酷狗 综合排名" : top.prefix(3).map(\.name).joined(separator: " · "),
-                            plain: (Rgb(hex: 0x7B4BFF), Rgb(hex: 0x2B1F7A)), mark: "G", arts: Array(top.prefix(6).map(\.avatar).filter { !$0.isEmpty }.prefix(3))) { tap { model.open(.charts("artists")) } }
+                            plain: (Rgb(hex: 0x7B4BFF), Rgb(hex: 0x2B1F7A)), mark: "G", arts: Array(top.prefix(6).map(\.avatar).filter { !$0.isEmpty }.prefix(5))) { tap { model.open(.charts("artists")) } }
                     .task { await model.charts.loadArtists(model, model.charts.region) }
             case .qqRoam:
                 FeatureCard(title: "QQ 音乐漫游", subtitle: "风格：猜你喜欢", plain: (Rgb(r: 0.192, g: 0.761, b: 0.486), Rgb(r: 0.075, g: 0.42, b: 0.271)),
@@ -515,7 +515,7 @@ private struct FeatureCard: View {
         } else if low {
             let side = h - 20
             HStack(spacing: 12) {
-                if !arts.isEmpty { pile(side, w > 300 ? 3 : 1, side * 0.3) }
+                if !arts.isEmpty { pile(side, w > 520 ? 5 : w > 300 ? 3 : 1, side * 0.3) }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) { platformMark(16); Text(title).font(.system(size: w > 240 ? 17 : 14, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8) }
                     if h > 64 { Text(subtitle).font(.system(size: 11)).opacity(0.8).lineLimit(h > 90 ? 2 : 1) }
@@ -529,7 +529,8 @@ private struct FeatureCard: View {
                 if slim, let a = arts.first { Cover(url: a, radius: 14).aspectRatio(1, contentMode: .fit) } else if !arts.isEmpty { StackedCovers(arts: arts) }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) { if !slim { platformMark(18) }; Text(title).font(.system(size: slim ? 13 : 18, weight: .bold)).lineLimit(2) }
-                if !slim || h > 190 { Text(subtitle).font(.system(size: slim ? 10 : 12)).opacity(0.8).lineLimit(slim ? 2 : 3) }
+                // The taller the block, the more of the subtitle it shows.
+                if !slim || h > 190 { Text(subtitle).font(.system(size: slim ? 10 : 12)).opacity(0.8).lineLimit(slim ? 2 : min(6, max(3, Int((h - w) / 26)))) }
             }
             .multilineTextAlignment(.leading)
             .padding(slim ? 9 : 14)
@@ -538,13 +539,14 @@ private struct FeatureCard: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
                     platformMark(22)
-                    Text(title).font(.system(size: w > 280 ? 23 : 18, weight: .bold)).lineLimit(2)
+                    Text(title).font(.system(size: h > 260 ? 30 : w > 280 ? 23 : 18, weight: .bold)).lineLimit(2)
                     Spacer(minLength: 0)
-                    Text(subtitle).font(.system(size: 13)).opacity(0.8).lineLimit(2)
+                    Text(subtitle).font(.system(size: h > 260 ? 15 : 13)).opacity(0.8).lineLimit(h > 260 ? 3 : 2)
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                if !arts.isEmpty { let side = min(h - 44, w * 0.34); pile(side, 3, side * 0.16) }
+                // A long block fans out more of its covers.
+                if !arts.isEmpty { let side = min(h - 44, w * 0.34); pile(side, w > h * 2.4 ? 5 : 3, side * (w > h * 2.4 ? 0.22 : 0.16)) }
             }
             .padding(16)
             .frame(width: w, height: h)
@@ -553,8 +555,8 @@ private struct FeatureCard: View {
                 if !arts.isEmpty { StackedCovers(arts: arts).frame(width: min(w, h) * 0.74).padding(.top, 10) }
                 shade(0.5, 0.62)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 7) { platformMark(20); Text(title).font(.system(size: 17, weight: .bold)).lineLimit(1) }
-                    Text(subtitle).font(.system(size: 11)).opacity(0.8).lineLimit(h > 220 ? 2 : 1)
+                    HStack(spacing: 7) { platformMark(h > 300 ? 24 : 20); Text(title).font(.system(size: h > 300 ? 22 : 17, weight: .bold)).lineLimit(1) }
+                    Text(subtitle).font(.system(size: h > 300 ? 13 : 11)).opacity(0.8).lineLimit(h > 220 ? 2 : 1)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -629,6 +631,10 @@ private struct PinnedCard: View {
                     .padding(12)
                     .frame(width: g.size.width, height: g.size.height)
                     .background(.primary.opacity(0.07))
+                } else if g.size.width > g.size.height * 1.6 {
+                    wide(g.size)
+                } else if g.size.height > g.size.width * 1.35, g.size.width >= 118 {
+                    tall(g.size)
                 } else {
                     let small = g.size.width < 118
                     Cover(url: section.art, px: 600, radius: 0)
@@ -646,5 +652,44 @@ private struct PinnedCard: View {
             .contentShape(.rect)
         }
         .buttonStyle(CardPress())
+    }
+
+    /// The cover blurred behind, so a block of any shape reads as this playlist.
+    private var wash: some View {
+        Cover(url: section.art, px: 200, radius: 0).blur(radius: 28).scaleEffect(1.3)
+            .overlay(Color.black.opacity(0.32))
+    }
+
+    /// A long block: the cover square on the left, the name beside it.
+    private func wide(_ s: CGSize) -> some View {
+        let side = s.height - 28
+        return HStack(spacing: 16) {
+            Cover(url: section.art, radius: 16).frame(width: side, height: side).shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(section.title).font(.system(size: s.height > 220 ? 26 : 19, weight: .bold)).lineLimit(3)
+                Text("置顶歌单").font(.system(size: 13)).opacity(0.75)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(14)
+        .frame(width: s.width, height: s.height)
+        .background { wash }
+    }
+
+    /// A tall block: the cover on top, the name under it.
+    private func tall(_ s: CGSize) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Cover(url: section.art, radius: 16).aspectRatio(1, contentMode: .fit).shadow(color: .black.opacity(0.3), radius: 8, y: 4)
+            Spacer(minLength: 0)
+            Text(section.title).font(.system(size: 18, weight: .bold)).lineLimit(3)
+            Text("置顶歌单").font(.system(size: 12)).opacity(0.75)
+        }
+        .multilineTextAlignment(.leading)
+        .foregroundStyle(.white)
+        .padding(14)
+        .frame(width: s.width, height: s.height, alignment: .leading)
+        .background { wash }
     }
 }

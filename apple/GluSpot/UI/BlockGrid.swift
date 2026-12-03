@@ -190,11 +190,15 @@ struct BlockGrid<Content: View, Extra: View>: View {
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
         }
+        // Whatever changes the page (a block added, pinned elsewhere, removed, resized, or the window
+        // giving more columns), the others slide into the freed places instead of jumping.
+        .animation(.compose(0.82, 420), value: specs)
+        .animation(.compose(0.82, 420), value: cols)
     }
 
     private func pulledSize(_ s: BlockSpec) -> CGSize {
         CGSize(width: min(span(cols) * 1.06, max(span(1) * 0.85, span(min(cols, editor.from.w)) + editor.pulled.width)),
-               height: min(span(3) * 1.06, max(span(1) * 0.85, span(editor.from.h) + editor.pulled.height)))
+               height: min(span(BlockPacking.tallest) * 1.06, max(span(1) * 0.85, span(editor.from.h) + editor.pulled.height)))
     }
 
     private func removeBadge(_ id: String) -> some View {

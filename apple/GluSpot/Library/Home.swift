@@ -41,7 +41,11 @@ struct HomeSection: Codable, Equatable, Identifiable {
 /// Packing like iOS's Control Center: each block takes the highest free place (leftmost on a tie) for its
 /// width, in the page's order.
 enum BlockPacking {
-    static let spans: [(w: Int, h: Int)] = [(1, 1), (2, 1), (3, 1), (4, 1), (1, 2), (2, 2), (3, 2), (4, 2), (2, 3)]
+    /// Every width the grid has, up to four rows tall; a single column stays at most two tall.
+    static let tallest = 4
+    static func spans(cols: Int) -> [(w: Int, h: Int)] {
+        (1...tallest).flatMap { h in (1...max(1, cols)).compactMap { w in w == 1 && h > 2 ? nil : (w, h) } }
+    }
     struct Item { var w: Int, height: Double, column: Int? = nil }
 
     static func place(_ items: [Item], cols: Int, gap: Double) -> (spots: [(col: Int, top: Double)], height: Double) {
@@ -74,7 +78,7 @@ enum BlockPacking {
             let sw = min(cols, s.w)
             return abs(sw - w) * 10 + abs(s.h - h) * 10 + (sw == current.w && s.h == current.h ? 1 : 0)
         }
-        let best = spans.min { cost($0) < cost($1) } ?? current
+        let best = spans(cols: cols).min { cost($0) < cost($1) } ?? current
         return (min(cols, best.w), best.h)
     }
 }

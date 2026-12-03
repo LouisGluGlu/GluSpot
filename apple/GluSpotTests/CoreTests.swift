@@ -207,6 +207,9 @@ final class CoreTests: XCTestCase {
         let s = BlockPacking.nearest(1, 3, cols: 4, current: (w: 1, h: 2))
         // Android's cost: 1x2 (one short, and the size it has) is 11, 2x3 is 10.
         XCTAssertEqual([s.w, s.h], [2, 3])
+        // Wider grids offer every width, up to four rows tall.
+        let t = BlockPacking.nearest(5, 6, cols: 6, current: (w: 4, h: 2))
+        XCTAssertEqual([t.w, t.h], [5, 4])
     }
 
     func testStackPose() {
