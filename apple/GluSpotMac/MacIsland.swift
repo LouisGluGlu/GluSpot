@@ -271,14 +271,16 @@ final class MacIsland {
         b.screen = screen.frame
         let bar = screen.frame.maxY - screen.visibleFrame.maxY
         b.menuHeight = bar > 10 && bar < 60 ? bar : 24
-        if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
+        // 刘海 off: no notch, real or not.
+        let notchOn = MacNotch.shared.on
+        if notchOn, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
             // A real notch: the gap between the two areas beside it, as tall as the safe area.
             let h = screen.safeAreaInsets.top
             b.notch = CGRect(x: l.maxX, y: screen.frame.maxY - h, width: r.minX - l.maxX, height: h)
             b.realNotch = true
             b.menuHeight = h
-        } else if UserDefaults.standard.bool(forKey: "mac.island.fakeNotch") {
-            // 模拟刘海: a 14-inch MacBook Pro's notch, for screens without one.
+        } else if notchOn {
+            // 刘海 on a screen without one: a 14-inch MacBook Pro's notch.
             let w: CGFloat = 185, h = max(32, b.menuHeight)
             b.notch = CGRect(x: screen.frame.midX - w / 2, y: screen.frame.maxY - h, width: w, height: h)
             b.menuHeight = h
@@ -1493,7 +1495,6 @@ struct MacMenuBarMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(\.openWindow) private var openWindow
-    @AppStorage("mac.island.fakeNotch") private var fakeNotch = false
     @AppStorage("mac.island.lyricSide") private var lyricSide = MacLyricSide.hidden
     @AppStorage("mac.island.screen") private var screen = 0
     @AppStorage("mac.island.solid") private var solid = false
@@ -1517,9 +1518,7 @@ struct MacMenuBarMenu: View {
             ForEach(MacIslandMode.allCases) { Text($0.label).tag($0) }
         }
         .pickerStyle(.inline)
-        Picker("刘海歌词块", selection: Binding(get: { lyricSide }, set: { lyricSide = $0; MacIsland.shared.screenChanged() })) {
-            ForEach(MacLyricSide.allCases) { Text($0.label).tag($0) }
-        }
+        MacNotchControls(notes: false)
         if NSScreen.screens.count > 1 {
             // With several screens the island stays on one: the notch screen by default, or the one picked.
             Picker("显示器", selection: Binding(get: { screen }, set: { screen = $0; MacIsland.shared.screenChanged() })) {
@@ -1528,7 +1527,6 @@ struct MacMenuBarMenu: View {
             }
         }
         Picker("外观", selection: $solid) { Text("玻璃").tag(false); Text("纯色").tag(true) }
-        Toggle("模拟刘海", isOn: Binding(get: { fakeNotch }, set: { fakeNotch = $0; MacIsland.shared.screenChanged() }))
         Divider()
         Button("打开 GluSpot") {
             NSApp.activate()
