@@ -74,8 +74,7 @@ struct MePage: View {
                 }
                 accent
                 Picker("主题", selection: $model.theme) { ForEach(ThemeMode.allCases) { Text($0.label).tag($0) } }
-                Toggle(isOn: $model.barLyrics) { note("显示歌词", "播放条、灵动岛和锁屏卡片上显示当前歌词") }
-                Toggle(isOn: $model.island) { note("灵动岛与锁屏卡片", "播放时在灵动岛和锁屏显示封面、歌词、进度和控制按钮") }
+                Toggle(isOn: $model.barLyrics) { note("显示歌词", "播放条上显示当前歌词") }
                 Toggle(isOn: $model.hideStatusBar) { note("隐藏状态栏", "在所有页面隐藏系统状态栏") }
                 VStack(alignment: .leading, spacing: 6) {
                     note("震感", "点按、切歌和手势到位时的震动强度")

@@ -120,7 +120,6 @@ final class AppModel {
         sync = PlatformSync(api: api, qq: qq)
         importer = ImportCenter(self)
         sleep.attach(player)
-        keeper.start(self)
     }
 
     func restore() async {
@@ -226,8 +225,7 @@ final class AppModel {
 
     let charts = ChartsData()
     let sleep = SleepTimer()
-    @ObservationIgnored let keeper = LiveActivityKeeper()
-    /// 锁屏卡片与灵动岛.
+    /// The Mac island (the iOS lock-screen card and Dynamic Island were removed in 6.53: the system Now Playing covers them).
     var island = UserDefaults.standard.object(forKey: "island") as? Bool ?? true { didSet { UserDefaults.standard.set(island, forKey: "island") } }
     /// Artist pages opened lately, shown at once when opened again.
     @ObservationIgnored private var artists: [ArtistData] = []

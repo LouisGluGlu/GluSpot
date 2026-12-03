@@ -4,43 +4,8 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
-		475530000000000000000060 = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
-		475530000000000000000061 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (475530000000000000000069, ); path = GluSpotWidgets; sourceTree = "<group>"; };
-		475530000000000000000069 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 475530000000000000000062; };
-		475530000000000000000062 = {isa = PBXNativeTarget; buildConfigurationList = 475530000000000000000063; buildPhases = (475530000000000000000064, 475530000000000000000065, 475530000000000000000066, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (475530000000000000000061, 475530000000000000000060, ); name = GluSpotWidgets; productName = GluSpotWidgets; productReference = 475530000000000000000067; productType = "com.apple.product-type.app-extension"; };
-		475530000000000000000064 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		475530000000000000000065 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		475530000000000000000066 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		475530000000000000000067 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GluSpotWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		475530000000000000000068 = {isa = PBXBuildFile; fileRef = 475530000000000000000067; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		475530000000000000000070 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (475530000000000000000068, ); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; };
-		475530000000000000000071 = {isa = PBXTargetDependency; target = 475530000000000000000062; targetProxy = 475530000000000000000072; };
-		475530000000000000000072 = {isa = PBXContainerItemProxy; containerPortal = 475530000000000000000001; proxyType = 1; remoteGlobalIDString = 475530000000000000000062; remoteInfo = GluSpotWidgets; };
-		475530000000000000000073 = {isa = XCBuildConfiguration; buildSettings = {
-			CODE_SIGN_STYLE = Automatic;
-			CURRENT_PROJECT_VERSION = 2;
-			MARKETING_VERSION = 6.53;
-			GENERATE_INFOPLIST_FILE = YES;
-			INFOPLIST_FILE = GluSpotWidgets/Info.plist;
-			PRODUCT_BUNDLE_IDENTIFIER = app.gluspot.ios.widgets;
-			PRODUCT_NAME = "$(TARGET_NAME)";
-			SKIP_INSTALL = YES;
-			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-		}; name = Debug; };
-		475530000000000000000074 = {isa = XCBuildConfiguration; buildSettings = {
-			CODE_SIGN_STYLE = Automatic;
-			CURRENT_PROJECT_VERSION = 2;
-			MARKETING_VERSION = 6.53;
-			GENERATE_INFOPLIST_FILE = YES;
-			INFOPLIST_FILE = GluSpotWidgets/Info.plist;
-			PRODUCT_BUNDLE_IDENTIFIER = app.gluspot.ios.widgets;
-			PRODUCT_NAME = "$(TARGET_NAME)";
-			SKIP_INSTALL = YES;
-			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
-		}; name = Release; };
-		475530000000000000000063 = {isa = XCConfigurationList; buildConfigurations = (475530000000000000000073, 475530000000000000000074, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		475530000000000000000101 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (475530000000000000000103, ); path = GluSpotMac; sourceTree = "<group>"; };
-		475530000000000000000102 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (App/GluSpotApp.swift, Playback/LiveActivity.swift, UI/AlbumWall.swift, UI/AppIcons.swift, UI/ArtistPage.swift, UI/CollectionPage.swift, UI/Haptics.swift, UI/LoginPage.swift, UI/LyricView.swift, UI/PlayerPage.swift, UI/ReadingLayer.swift, UI/ShareCard.swift, UI/RootView.swift, UI/Bars.swift, UI/SleepTimerPage.swift, UI/LibraryPages.swift, UI/MePage.swift, UI/ChartsPage.swift, ); target = 475530000000000000000110; };
+		475530000000000000000102 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (App/GluSpotApp.swift, UI/AlbumWall.swift, UI/AppIcons.swift, UI/ArtistPage.swift, UI/CollectionPage.swift, UI/Haptics.swift, UI/LoginPage.swift, UI/LyricView.swift, UI/PlayerPage.swift, UI/ReadingLayer.swift, UI/ShareCard.swift, UI/RootView.swift, UI/Bars.swift, UI/SleepTimerPage.swift, UI/LibraryPages.swift, UI/MePage.swift, UI/ChartsPage.swift, ); target = 475530000000000000000110; };
 		475530000000000000000103 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 475530000000000000000110; };
 		475530000000000000000110 = {isa = PBXNativeTarget; buildConfigurationList = 475530000000000000000115; buildPhases = (475530000000000000000111, 475530000000000000000112, 475530000000000000000113, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (475530000000000000000003, 475530000000000000000101, ); name = GluSpotMac; productName = GluSpotMac; productReference = 475530000000000000000114; productType = "com.apple.product-type.application"; };
 		475530000000000000000111 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -84,11 +49,11 @@
 			LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 		}; name = Release; };
 		475530000000000000000115 = {isa = XCConfigurationList; buildConfigurations = (475530000000000000000116, 475530000000000000000117, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		475530000000000000000002 = {isa = PBXGroup; children = (475530000000000000000003, 475530000000000000000060, 475530000000000000000061, 475530000000000000000004, 475530000000000000000101, 475530000000000000000008, 475530000000000000000005, ); sourceTree = "<group>"; };
+		475530000000000000000002 = {isa = PBXGroup; children = (475530000000000000000003, 475530000000000000000004, 475530000000000000000101, 475530000000000000000008, 475530000000000000000005, ); sourceTree = "<group>"; };
 		475530000000000000000003 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (475530000000000000000102, ); path = GluSpot; sourceTree = "<group>"; };
 		475530000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = GluSpotTests; sourceTree = "<group>"; };
 		475530000000000000000008 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config/Info.plist; sourceTree = "<group>"; };
-		475530000000000000000005 = {isa = PBXGroup; children = (475530000000000000000006, 475530000000000000000007, 475530000000000000000067, 475530000000000000000114, ); name = Products; sourceTree = "<group>"; };
+		475530000000000000000005 = {isa = PBXGroup; children = (475530000000000000000006, 475530000000000000000007, 475530000000000000000114, ); name = Products; sourceTree = "<group>"; };
 		475530000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GluSpot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		475530000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GluSpotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		475530000000000000000010 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -97,11 +62,11 @@
 		475530000000000000000020 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		475530000000000000000021 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		475530000000000000000022 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-		475530000000000000000030 = {isa = PBXNativeTarget; buildConfigurationList = 475530000000000000000041; buildPhases = (475530000000000000000010, 475530000000000000000011, 475530000000000000000012, 475530000000000000000070, ); buildRules = (); dependencies = (475530000000000000000071, ); fileSystemSynchronizedGroups = (475530000000000000000003, 475530000000000000000060, ); name = GluSpot; productName = GluSpot; productReference = 475530000000000000000006; productType = "com.apple.product-type.application"; };
+		475530000000000000000030 = {isa = PBXNativeTarget; buildConfigurationList = 475530000000000000000041; buildPhases = (475530000000000000000010, 475530000000000000000011, 475530000000000000000012, ); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (475530000000000000000003, ); name = GluSpot; productName = GluSpot; productReference = 475530000000000000000006; productType = "com.apple.product-type.application"; };
 		475530000000000000000031 = {isa = PBXNativeTarget; buildConfigurationList = 475530000000000000000042; buildPhases = (475530000000000000000020, 475530000000000000000021, 475530000000000000000022, ); buildRules = (); dependencies = (475530000000000000000032, ); fileSystemSynchronizedGroups = (475530000000000000000004, ); name = GluSpotTests; productName = GluSpotTests; productReference = 475530000000000000000007; productType = "com.apple.product-type.bundle.unit-test"; };
 		475530000000000000000032 = {isa = PBXTargetDependency; target = 475530000000000000000030; targetProxy = 475530000000000000000033; };
 		475530000000000000000033 = {isa = PBXContainerItemProxy; containerPortal = 475530000000000000000001; proxyType = 1; remoteGlobalIDString = 475530000000000000000030; remoteInfo = GluSpot; };
-		475530000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; TargetAttributes = {475530000000000000000031 = {TestTargetID = 475530000000000000000030; }; }; }; buildConfigurationList = 475530000000000000000040; developmentRegion = "zh-Hans"; hasScannedForEncodings = 0; knownRegions = ("zh-Hans", Base, ); mainGroup = 475530000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = 475530000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (475530000000000000000030, 475530000000000000000031, 475530000000000000000062, 475530000000000000000110, ); };
+		475530000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 2600; TargetAttributes = {475530000000000000000031 = {TestTargetID = 475530000000000000000030; }; }; }; buildConfigurationList = 475530000000000000000040; developmentRegion = "zh-Hans"; hasScannedForEncodings = 0; knownRegions = ("zh-Hans", Base, ); mainGroup = 475530000000000000000002; preferredProjectObjectVersion = 77; productRefGroup = 475530000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (475530000000000000000030, 475530000000000000000031, 475530000000000000000110, ); };
 		475530000000000000000050 = {isa = XCBuildConfiguration; buildSettings = {
 			ALWAYS_SEARCH_USER_PATHS = NO;
 			CLANG_ENABLE_MODULES = YES;
