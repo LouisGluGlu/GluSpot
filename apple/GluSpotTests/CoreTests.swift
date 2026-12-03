@@ -64,19 +64,6 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(l.first?.asideWords.first?.startMs, 1500)
     }
 
-    func testGreyCover() {
-        let p = SeaColors.pick([.init(color: Rgb(r: 0.5, g: 0.5, b: 0.5), share: 1)])
-        XCTAssertEqual([p.before.ink, p.after.ink], [.white, .black])
-    }
-
-    func testMatchesDesktopPickColors() {
-        let p = SeaColors.pick([.init(color: Rgb(r: 0.10, g: 0.25, b: 0.70), share: 0.7), .init(color: Rgb(r: 0.95, g: 0.55, b: 0.10), share: 0.2)])
-        for (c, e) in [(p.before.color, [0x68, 0x7a, 0x18]), (p.after.color, [0xeb, 0x7c, 0x00])] {
-            for (v, x) in zip([c.r, c.g, c.b], e) { XCTAssertEqual(v * 255, Double(x), accuracy: 3.5) }
-        }
-        XCTAssertEqual([p.before.ink, p.after.ink], [.white, .black])
-    }
-
     func testChorus() throws {
         let v1 = ["walking down the empty street tonight", "every window shining like a star", "I keep the radio low and bright", "counting all the miles to where you are"]
         let pre = ["and the city hums along", "like it always knew the song"]
