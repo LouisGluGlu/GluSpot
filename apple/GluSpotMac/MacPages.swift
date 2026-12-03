@@ -26,7 +26,7 @@ struct MacRoutePage: View {
         case .playlist(let p), .page(let p): MacPlaylistPage(playlist: p, pane: pane)
         case .daily: MacSongsPage(title: "每日推荐", songs: model.daily, pane: pane)
         case .history: MacHistoryPage(pane: pane)
-        case .charts: MacChartsPage(pane: pane)
+        case .charts(let kind): MacChartsPage(pane: pane, kind: kind)
         case .artist(let name, let id): MacArtistPage(name: name, id: id, pane: pane)
         case .album(let a): MacAlbumPage(album: a, pane: pane)
         case .gs(let id): MacGsListPage(id: id, pane: pane)
@@ -594,30 +594,85 @@ struct MacSearchPage: View {
     }
 }
 
-/// 排行榜: the merged song charts, one chip per chart.
+/// 排行榜, as the phone's `ChartsPage`: 歌曲榜 (one chip per chart) or 歌手榜 (by region), each merged from
+/// 网易云, QQ 音乐 and 酷狗 and sortable by one of them. Opened as 歌手排行榜 it starts on the singers.
 struct MacChartsPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(MacShellState.self) private var shell
     var pane: MacPane = .right
+    var kind = "songs"
+
+    private static let sorts = [("综合", "all"), ("网易云", "netease"), ("QQ 音乐", "qq"), ("酷狗", "kugou")]
 
     var body: some View {
-        let c = model.charts
+        @Bindable var c = model.charts
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                MacPaneHeader(title: "排行榜", pane: pane)
-                Picker("榜单", selection: Binding(get: { c.song }, set: { c.song = $0 })) {
-                    ForEach(Charts.songs) { Text($0.label).tag($0.id) }
+            VStack(alignment: .leading, spacing: 14) {
+                MacPaneHeader(title: c.kind == "songs" ? "歌曲排行榜" : "歌手排行榜", pane: pane)
+                HStack(spacing: 12) {
+                    Picker("榜单", selection: $c.kind.animation(.appleSmooth)) { Text("歌曲榜").tag("songs"); Text("歌手榜").tag("artists") }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 180)
+                    Picker("排序", selection: $c.sort.animation(.appleSmooth)) { ForEach(Self.sorts, id: \.1) { Text($0.0).tag($0.1) } }
+                        .pickerStyle(.segmented).labelsHidden().frame(width: 300)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 560)
-                if let rows = c.songs[c.song] {
-                    MacSongTable(songs: rows.map(\.song), compact: pane == .left)
+                if c.kind == "songs" {
+                    Picker("榜单", selection: $c.song) { ForEach(Charts.songs) { Text($0.label).tag($0.id) } }
+                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 560)
+                    if let rows = c.shownSongs {
+                        MacSongTable(songs: rows.map(\.song), compact: pane == .left,
+                                     marks: Dictionary(rows.map { ($0.song.id, $0.ranks.keys.sorted()) }) { a, _ in a })
+                    } else { SkeletonRows(count: 12).padding(.top, 8) }
                 } else {
-                    CatLoader().frame(width: 80, height: 80).frame(maxWidth: .infinity).padding(.top, 60)
+                    Picker("地区", selection: $c.region.animation(.appleSmooth)) { ForEach(1...4, id: \.self) { Text(Charts.regions[$0 - 1]).tag($0) } }
+                        .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 400)
+                    if let list = c.shownArtists { artists(list) } else { SkeletonRows(count: 12).padding(.top, 8) }
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .scrollIndicators(.never)
-        .task(id: c.song) { await c.loadSongs(model, c.song) }
+        .onAppear { if c.kind != kind { c.kind = kind } }
+        .task(id: "\(c.kind) \(c.song) \(c.region)") { await c.load(model) }
+    }
+
+    private func artists(_ list: [MergedArtist]) -> some View {
+        LazyVStack(spacing: 6) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, a in
+                Button { model.open(.artist(a.name, a.neteaseId)) } label: {
+                    HStack(spacing: 12) {
+                        Text("\(i + 1)").font(.system(size: 17, weight: i < 3 ? .black : .semibold))
+                            .foregroundStyle(i < 3 ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width: 34)
+                        CoverImage(url: a.avatar, px: 200, radius: 26).frame(width: 52, height: 52)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(a.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            ranks(a.ranks)
+                        }
+                        Spacer(minLength: 0)
+                        if let t = a.trend, t != 0 {
+                            Text(t > 0 ? "↑\(t)" : "↓\(-t)").font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(t > 0 ? Color(Rgb(hex: 0x34C759)) : Color(Rgb(hex: 0xFF3B30)))
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(.primary.opacity(0.06), in: .rect(cornerRadius: 18, style: .continuous))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(CardPress())
+            }
+        }
+    }
+
+    /// Each platform's place: 网 #3  Q #1  酷 —.
+    private func ranks(_ r: [String: Int]) -> some View {
+        HStack(spacing: 10) {
+            ForEach(["netease", "qq", "kugou"], id: \.self) { p in
+                HStack(spacing: 3) {
+                    Marks(platforms: [p]).scaleEffect(0.8)
+                    Text(r[p].map { "#\($0)" } ?? "—").font(.system(size: 12, weight: p == model.charts.sort ? .bold : .regular))
+                        .foregroundStyle(p == model.charts.sort ? .primary : .secondary)
+                }
+            }
+        }
     }
 }
 
