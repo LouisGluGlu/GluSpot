@@ -1,3 +1,20 @@
+diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
+index 220f30d..bf4bdc5 100644
+--- a/android/app/build.gradle.kts
++++ b/android/app/build.gradle.kts
+@@ -15,9 +15,9 @@ android {
+         applicationId = "app.gluspot.android"
+         minSdk = 26
+         targetSdk = 36
+-        // Track the desktop release this port is measured against (6.52).
+-        versionCode = 655
+-        versionName = "6.52"
++        // Track the desktop release this port is measured against (6.53).
++        versionCode = 656
++        versionName = "6.53"
+         // AirPlay sender (native): 64-bit ARM phones.
+         ndk { abiFilters += listOf("arm64-v8a") }
+     }
 diff --git a/android/app/src/main/java/app/gluspot/android/ui/AppViewModel.kt b/android/app/src/main/java/app/gluspot/android/ui/AppViewModel.kt
 index 1fce874..5e3986c 100644
 --- a/android/app/src/main/java/app/gluspot/android/ui/AppViewModel.kt
