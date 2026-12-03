@@ -37,6 +37,17 @@ export function useReducedMotion() {
   return reduced;
 }
 
+export function useNarrow(query = "(max-width: 640px)") {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const changed = () => setNarrow(media.matches);
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
+  }, [query]);
+  return narrow;
+}
+
 export function useInView(options) {
   const ref = useRef(null);
   const [visible, setVisible] = useState(false);
@@ -155,6 +166,27 @@ export function useSpotlight(selector = ".spot") {
     document.addEventListener("pointerout", out, { passive: true });
     return () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerout", out); cancelAnimationFrame(queued); };
   }, [selector]);
+}
+
+/**
+ * A demo clock in seconds that advances only while `running` and its element is on screen.
+ * Returns [ref, seconds]; the value updates about `fps` times a second.
+ */
+export function useClock(running, fps = 30) {
+  const [ref, visible] = useInView({ rootMargin: "60px" });
+  const [seconds, setSeconds] = useState(0);
+  const total = useRef(0);
+  useEffect(() => {
+    if (!running || !visible) return;
+    let last = 0, shown = 0;
+    return onFrame(elapsed => {
+      total.current += Math.min(elapsed, 100) / 1000;
+      last += elapsed;
+      if (last >= 1000 / fps) { last = 0; if (total.current !== shown) { shown = total.current; setSeconds(shown); } }
+      return true;
+    });
+  }, [running, visible, fps]);
+  return [ref, seconds];
 }
 
 /** Play a muted video only while it is visible and motion is allowed. */

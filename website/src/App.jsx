@@ -1,19 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpRight, GithubLogo, WindowsLogo } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUpRight, GithubLogo } from "@phosphor-icons/react";
 import { ASSET } from "./data.js";
-import { IslandScene } from "./IslandScene.jsx";
-import { PlayerScene } from "./PlayerScene.jsx";
-import { Download, Glass, Hero, Lyrics, Marquee, More, Room, SeaLevel, Sources } from "./Sections.jsx";
-import { onFrame, useReducedMotion, useReveal, useSpotlight } from "./lib/motion.js";
-import { REPO, RELEASE_FALLBACK, loadLatestRelease } from "./releases.js";
+import { Download, Hero, HomeSection, MacSection, More, Overview, PlayerSection, SourcesSection, Tour } from "./Sections.jsx";
+import { onFrame, useReveal, useSpotlight } from "./lib/motion.js";
+import { REPO, RELEASES_FALLBACK, loadLatestReleases } from "./releases.js";
 
-const NAV = [
-  ["island", "音乐岛"], ["player", "播放"], ["lyrics", "歌词"], ["sea", "海平面"],
-  ["devices", "多设备"], ["sources", "音乐源"], ["download", "下载"],
-];
-const INTRO_HOLD_MS = 2800;
+const NAV = [["what", "介绍"], ["tour", "新版界面"], ["sources", "搜索与播放"], ["player", "播放页"], ["home", "首页"], ["mac", "Mac 岛"], ["more", "更多"], ["download", "下载"]];
+const INTRO_HOLD_MS = 2400;
 
-/** Opening mark: holds briefly (or until the first gesture), then flies into the header. */
+/** Opening mark: the shared app icon holds briefly (or until the first gesture), then flies into the header. */
 function IntroLogo({ onComplete }) {
   const logo = useRef(null), host = useRef(null);
   useLayoutEffect(() => {
@@ -59,28 +54,29 @@ function IntroLogo({ onComplete }) {
   }, [onComplete]);
   return <div ref={host} className="intro" role="dialog" aria-modal="true" tabIndex="-1" aria-label="GluSpot 欢迎画面，稍后自动进入，也可按回车继续">
     <div className="intro-veil" />
-    <img ref={logo} src={`${ASSET}gluspot.svg`} alt="GluSpot" />
-    <div className="intro-word"><strong>GluSpot</strong><span>让音乐，融入桌面</span></div>
+    <img ref={logo} className="app-icon" src={`${ASSET}icon.png`} alt="GluSpot" />
+    <div className="intro-word"><strong>GluSpot</strong><span>音乐，随心而动</span></div>
   </div>;
 }
 
 export function App() {
-  const [release, setRelease] = useState(RELEASE_FALLBACK);
+  const [releases, setReleases] = useState(RELEASES_FALLBACK);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 5000);
-    loadLatestRelease({ signal: controller.signal }).then(latest => {
+    loadLatestReleases({ signal: controller.signal }).then(latest => {
       clearTimeout(timer);
-      if (!controller.signal.aborted) setRelease(latest);
+      setReleases(latest);
+      setLoading(false);
     });
     return () => { clearTimeout(timer); controller.abort(); };
   }, []);
 
-  const reduced = useReducedMotion();
   const [introDone, setIntroDone] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches || !["", "#top"].includes(window.location.hash));
   const finishIntro = useCallback(() => setIntroDone(true), []);
   const [songIndex, setSongIndex] = useState(0);
-  const [motionPref, setMotion] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [motionPref] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [pageVisible, setPageVisible] = useState(!document.hidden);
   const [current, setCurrent] = useState("");
   const [scrolled, setScrolled] = useState(false);
@@ -116,39 +112,36 @@ export function App() {
     return () => observer.disconnect();
   }, []);
 
-  const tone = ["chace", "alicks", "noah"][songIndex];
-  return <div id="top" className={`site tone-${tone} ${motionPref ? "motion-on" : "motion-off"} ${introDone ? "intro-done" : "intro-playing"}`}>
+  return <div id="top" className={`site ${motionPref ? "motion-on" : "motion-off"} ${introDone ? "intro-done" : "intro-playing"}`}>
     {!introDone && <IntroLogo onComplete={finishIntro} />}
-    <a className="skip-link" href="#island" inert={!introDone}>跳到产品演示</a>
+    <a className="skip-link" href="#what" inert={!introDone}>跳到产品介绍</a>
     <header className={`site-header${scrolled ? " scrolled" : ""}`} inert={!introDone}>
-      <a className="brand" href="#top" aria-label="GluSpot 首页"><img src={`${ASSET}gluspot.svg`} alt="" width="34" height="34" /><span>GluSpot</span></a>
+      <a className="brand" href="#top" aria-label="GluSpot 首页"><img className="app-icon" src={`${ASSET}icon.png`} alt="" width="34" height="34" /><span>GluSpot</span></a>
       <nav aria-label="主导航">
         {NAV.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={current === id ? "true" : undefined}>{label}</a>)}
       </nav>
       <div className="header-actions">
         <a className="github" href={REPO} target="_blank" rel="noreferrer" aria-label="GitHub 开源项目"><GithubLogo size={20} weight="fill" /><span>GitHub</span></a>
-        <a className="header-download" href={release.url} target="_blank" rel="noreferrer"><WindowsLogo size={15} weight="fill" />下载</a>
+        <a className="header-download" href="#download"><ArrowDown size={15} weight="bold" />下载</a>
       </div>
       <span ref={meter} className="read-meter" aria-hidden="true" />
     </header>
     <main inert={!introDone}>
-      <Hero release={release} ready={introDone} />
-      <IslandScene opening={!introDone} reduced={reduced} />
-      <PlayerScene songIndex={songIndex} setSongIndex={setSongIndex} motion={motion} reduced={reduced} />
-      <Marquee />
-      <Lyrics motion={motion} />
-      <SeaLevel motion={motion} />
-      <Glass songIndex={songIndex} motion={motion} setMotion={setMotion} />
-      <Room motion={motion} />
-      <Sources songIndex={songIndex} setSongIndex={setSongIndex} motion={motion} />
+      <Hero releases={releases} ready={introDone} motion={motion} />
+      <Overview />
+      <Tour motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
+      <SourcesSection />
+      <PlayerSection motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
+      <HomeSection />
+      <MacSection motion={motion} />
       <More />
-      <Download release={release} motion={motion} />
+      <Download releases={releases} loading={loading} motion={motion} />
     </main>
     <footer className="site-footer" inert={!introDone}>
       <div className="shell">
         <div className="footer-main">
-          <a className="brand" href="#top"><img src={`${ASSET}gluspot.svg`} width="30" height="30" alt="" /><span>GluSpot</span></a>
-          <span>让音乐融入桌面。</span>
+          <a className="brand" href="#top"><img className="app-icon" src={`${ASSET}icon.png`} width="30" height="30" alt="" /><span>GluSpot</span></a>
+          <span>音乐，随心而动。</span>
           <a href={REPO} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/releases`} target="_blank" rel="noreferrer">发行记录 <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT 开源</a>
@@ -158,8 +151,8 @@ export function App() {
             <a href="https://chace.lnk.to/BelatedSuffocation" target="_blank" rel="noreferrer">Chace · The Rain Song</a> /{" "}
             <a href="https://alicks14.bandcamp.com/track/ibuprofen" target="_blank" rel="noreferrer">Alicks · Ibuprofen</a> /{" "}
             <a href="https://soundcloud.com/goodboynoah/airport-bar-prod-by-evil-needle" target="_blank" rel="noreferrer">goodboy noah · Airport Bar</a>
-            。专辑封面版权归各自权利人所有。网页演示不播放音频。</p>
-          <p>岛态、歌词、高光与私人 DJ 画面由 GluSpot 的生产绘制代码导出；模拟桌面与空间场景为生成示意图，海平面与玻璃演示为网页示意，均不代表特定设备或兼容性承诺。</p>
+            。专辑封面与歌词版权归各自权利人所有；网页演示不播放音频。</p>
+          <p>页面中的手机、播放页、搜索、首页卡片与 Mac 岛均为依据应用界面重绘的网页示意，不是应用截图；搜索结果中的曲库分布为示意数据，模拟桌面为生成插画。图标来自 GluSpot 应用。</p>
         </div>
       </div>
     </footer>

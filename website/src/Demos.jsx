@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowRight, CheckCircle, DotsThree, Heart, MagnifyingGlass, Pause, Play, Queue, SkipBack, SkipForward, Translate, XCircle,
+} from "@phosphor-icons/react";
+import { SONGS, coverAlt } from "./data.js";
+import { Backdrop, Cover, Fit, Lyrics } from "./Phone.jsx";
+import { useClock } from "./lib/motion.js";
+
+/* ============ 源 · 聚合搜索 and the playback order ============ */
+
+// Which of the four searched catalogues return each showcase song: illustrative, not measured.
+const LANES = 4;
+const FOUND = { chace: [1, 1, 1, 0], alicks: [1, 0, 1, 1], noah: [1, 1, 0, 1] };
+const SUGGEST = ["rain", "alicks", "airport", "noah"];
+
+function fuzzy(query, text) {
+  const needle = query.trim().toLowerCase().replace(/\s+/g, "");
+  if (!needle) return true;
+  let at = 0;
+  for (const char of text.toLowerCase()) if (char === needle[at]) at += 1;
+  return at === needle.length;
+}
+
+export function SourcesDemo() {
+  const [query, setQuery] = useState("rain");
+  const [pick, setPick] = useState("chace");
+  const [signedIn, setSignedIn] = useState(true);
+  const [trial, setTrial] = useState(false);
+  const [round, setRound] = useState(0);
+  const results = useMemo(() => SONGS.filter(song => fuzzy(query, `${song.title}${song.artist}${song.album}`)), [query]);
+  useEffect(() => { setRound(r => r + 1); if (results.length && !results.some(s => s.tone === pick)) setPick(results[0].tone); }, [query]);
+  const song = SONGS.find(s => s.tone === pick) ?? results[0];
+  const direct = signedIn && !trial;
+  const steps = [
+    { title: "已登录平台里能放的版本", text: "优先用你登录过的在线音乐平台，整首可放就直接播放。", state: direct ? "used" : "skipped",
+      why: !signedIn ? "没有登录任何平台" : trial ? "这首只有试听片段" : "整首可放" },
+    { title: "补全音源", text: "放不了或只有试听时，到补全音源里找同一首：歌手必须对得上，拿不准就不放。", state: direct ? "idle" : "used",
+      why: direct ? "不需要" : "找到同一首，歌手一致" },
+    { title: "挑音质最高的音轨", text: "同一首有多个音轨时选最好的那条；播放页里随时可以换。", state: "used", why: "已选" },
+  ];
+  return <div className="demo sources-demo">
+    <div className="sources-left">
+      <label className="search-field">
+        <MagnifyingGlass size={18} />
+        <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜歌名、歌手或专辑" aria-label="演示搜索" />
+      </label>
+      <div className="suggest">{SUGGEST.map(word => <button key={word} type="button" onClick={() => setQuery(word)}>{word}</button>)}</div>
+      <div className="lanes" key={round} aria-label="同时查询的四个曲库">
+        {Array.from({ length: LANES }, (_, i) => {
+          const hits = results.filter(s => FOUND[s.tone][i]).length;
+          return <span key={i} className="lane" style={{ "--i": i }}><i />曲库 {i + 1}<b>{hits ? `${hits} 首` : "无结果"}</b></span>;
+        })}
+      </div>
+      <ul className="results" aria-label="合并后的结果">
+        {results.length ? results.map(item => <li key={item.tone}>
+          <button type="button" aria-pressed={item.tone === song?.tone} onClick={() => setPick(item.tone)}>
+            <Cover song={item} alt={coverAlt(item)} />
+            <span className="meta"><b>{item.title}</b><small>{item.artist} · {item.album}</small></span>
+            <span className="dots" aria-label={`${FOUND[item.tone].filter(Boolean).length} 个曲库有这首`}>{FOUND[item.tone].map((on, i) => <i key={i} className={on ? "on" : ""} />)}</span>
+          </button>
+        </li>) : <li className="none">没有找到，试试漏打几个字母</li>}
+      </ul>
+      <p className="demo-note left">四个曲库同时查，同一首歌合并成一行，圆点表示哪些曲库有它。示意数据。</p>
+    </div>
+    <div className="order" aria-live="polite">
+      <div className="order-head">
+        <span><b>播放顺序</b><small>{song ? `${song.title} · ${song.artist}` : "先选一首"}</small></span>
+      </div>
+      <div className="order-toggles">
+        <label className="switch"><input type="checkbox" checked={signedIn} onChange={event => setSignedIn(event.target.checked)} /><span />已登录音乐平台</label>
+        <label className="switch"><input type="checkbox" checked={trial} onChange={event => setTrial(event.target.checked)} /><span />这首只有试听片段</label>
+      </div>
+      <ol className="steps">
+        {steps.map((step, i) => <li key={step.title} className={step.state}>
+          <span className="num">{step.state === "skipped" ? <XCircle size={22} weight="fill" /> : step.state === "used" ? <CheckCircle size={22} weight="fill" /> : i + 1}</span>
+          <span><b>{step.title}</b><small>{step.text}</small><em>{step.why}</em></span>
+        </li>)}
+      </ol>
+      <p className="order-result"><ArrowRight size={16} weight="bold" />{song ? `播放「${song.title}」· 来自${direct ? "已登录平台" : "补全音源"} · 最高音质` : "—"}</p>
+    </div>
+  </div>;
+}
+
+/* ============ 海 · the player, landscape, with the app's lyric settings ============ */
+const WEIGHTS = [["常规", 400], ["中等", 500], ["粗", 700], ["特粗", 900]];
+const BACKGROUNDS = [["sea", "纯色 · 随副歌变色"], ["solid", "纯色"], ["flow", "灵动"]];
+
+export function PlayerDemo({ motion, songIndex, setSongIndex }) {
+  const [background, setBackground] = useState("sea");
+  const [weight, setWeight] = useState(700);
+  const [scale, setScale] = useState(100);
+  const [center, setCenter] = useState(false);
+  const [blur, setBlur] = useState(true);
+  const [translated, setTranslated] = useState(true);
+  const [playing, setPlaying] = useState(true);
+  const [host, seconds] = useClock(motion && playing);
+  const song = SONGS[songIndex];
+  const length = 184, elapsed = (42 + Math.floor(seconds)) % length;
+  return <div ref={host} className="demo player-demo">
+    <Fit w={1180} h={600} className="landscape-stage">
+      <div className="screen landscape">
+        <Backdrop song={song} mode={background} seconds={seconds} />
+        <Cover song={song} className="land-cover" alt={coverAlt(song)} />
+        <div className="land-right">
+          <div className="land-head"><span><b>{song.title}</b><small>{song.artist}</small></span><Translate size={22} /><Queue size={22} /><Heart size={22} weight="fill" /><DotsThree size={26} weight="bold" /></div>
+          <Lyrics song={song} seconds={seconds} translated={translated} className="land-lyrics"
+            look={{ weight, scale: scale / 100, center, blur }} />
+          <div className="land-bar glass">
+            <span className="land-keys"><SkipBack size={24} weight="fill" /><button type="button" onClick={() => setPlaying(v => !v)} aria-label={playing ? "暂停演示" : "播放演示"}>{playing ? <Pause size={30} weight="fill" /> : <Play size={30} weight="fill" />}</button><SkipForward size={24} weight="fill" /></span>
+            <span className="land-seek"><i style={{ "--at": `${elapsed / length * 100}%` }} /><small>{`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`}</small></span>
+          </div>
+        </div>
+      </div>
+    </Fit>
+    <div className="settings">
+      <div className="setting"><span>歌曲</span>
+        <div className="song-picks" role="group" aria-label="切换演示歌曲">
+          {SONGS.map((item, i) => <button key={item.tone} type="button" aria-pressed={i === songIndex} aria-label={`${item.artist} · ${item.title}`} onClick={() => setSongIndex(i)}><Cover song={item} /></button>)}
+        </div>
+      </div>
+      <div className="setting"><span>背景</span>
+        <div className="seg small" role="group" aria-label="背景">{BACKGROUNDS.map(([value, label]) => <button key={value} type="button" aria-pressed={background === value} onClick={() => setBackground(value)}>{label}</button>)}</div>
+      </div>
+      <div className="setting"><span>字重</span>
+        <div className="seg small" role="group" aria-label="歌词字重">{WEIGHTS.map(([label, value]) => <button key={value} type="button" aria-pressed={weight === value} onClick={() => setWeight(value)}>{label}</button>)}</div>
+      </div>
+      <div className="setting"><span>字号 {scale}%</span>
+        <input type="range" min="80" max="130" step="5" value={scale} style={{ "--fill": `${(scale - 80) / 50 * 100}%` }} onChange={event => setScale(Number(event.target.value))} aria-label="歌词字号" />
+      </div>
+      <div className="setting"><span>对齐</span>
+        <div className="seg small" role="group" aria-label="对齐"><button type="button" aria-pressed={!center} onClick={() => setCenter(false)}>左对齐</button><button type="button" aria-pressed={center} onClick={() => setCenter(true)}>居中</button></div>
+      </div>
+      <div className="setting toggles">
+        <label className="switch"><input type="checkbox" checked={blur} onChange={event => setBlur(event.target.checked)} /><span />模糊</label>
+        <label className="switch"><input type="checkbox" checked={translated} onChange={event => setTranslated(event.target.checked)} /><span />显示翻译</label>
+      </div>
+    </div>
+    <p className="demo-note">横屏布局：左边是封面，右边是歌词，控制是压在歌词下沿的一条玻璃。网页示意，歌词为用户提供的片段，静音演示。</p>
+  </div>;
+}
+
+/* ============ 睡眠定时: the same slider as the app (1 + 400·p² minutes) ============ */
+const MAX_MINUTES = 401;
+const minutesAt = p => Math.min(MAX_MINUTES, Math.max(1, Math.floor(1 + (MAX_MINUTES - 1) * p * p + 1e-6)));
+const lengthLabel = m => m < 60 ? `${m} 分钟` : m % 60 === 0 ? `${m / 60} 小时` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+
+export function SleepDemo() {
+  const [position, setPosition] = useState(Math.sqrt(29 / 400));
+  const [finish, setFinish] = useState(false);
+  const minutes = minutesAt(position);
+  const end = new Date(Date.now() + minutes * 60000);
+  return <div className="sleep-demo">
+    <div className="sleep-head"><span>定时停止</span><b>{lengthLabel(minutes)}</b></div>
+    <input type="range" min="0" max="1" step="0.001" value={position} style={{ "--fill": `${position * 100}%` }} onChange={event => setPosition(Number(event.target.value))} aria-label="睡眠定时长度" />
+    <div className="sleep-scale"><small>1 分钟</small><small>6 小时 41 分</small></div>
+    <label className="switch"><input type="checkbox" checked={finish} onChange={event => setFinish(event.target.checked)} /><span />播完本首再停止</label>
+    <p className="fine">{finish ? "到点后播完当前这首再停" : `约 ${end.getHours()}:${String(end.getMinutes()).padStart(2, "0")} 停止`}，结束前音量渐弱。</p>
+  </div>;
+}

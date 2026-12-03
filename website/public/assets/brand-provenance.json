@@ -1,0 +1,29 @@
+{
+  "description": "GluSpot's shared app icon (orange cat over the Gluspot wordmark), copied from the app's own asset catalog on 2026-12-03 and resized for the web. Every platform release uses the same icon.",
+  "source_repository_path": "apple/GluSpot/Assets.xcassets/",
+  "source_commit": "fdef07b3bf4a5467e6f805e0acf7a2765ab9e08e",
+  "animation_source": "apple/GluSpot/UI/CatArt.swift (CatLoader); ported to canvas in website/src/Cat.jsx with the same keys and timings, shown only while the download section looks up releases",
+  "assets": [
+    {
+      "file": "icon.png",
+      "source": "apple/GluSpot/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "source_sha256": "ea973b43c777c00139f4090f6f6918e9167ad04d79a4b0542c19e7839e6e86fc",
+      "processing": "1024 → 512 px, sips -Z",
+      "sha256": "e7e61fa6aabb1d0bea32bc049cfa8ec647489dad90547b72a11de2c4f3914be4"
+    },
+    {
+      "file": "favicon.png",
+      "source": "apple/GluSpot/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "source_sha256": "ea973b43c777c00139f4090f6f6918e9167ad04d79a4b0542c19e7839e6e86fc",
+      "processing": "1024 → 256 px, sips -Z",
+      "sha256": "8593abc246a1a9062672db3579620b15003d89b21a618f15a5321571ccaaf6fa"
+    },
+    {
+      "file": "apple-touch-icon.png",
+      "source": "apple/GluSpot/Assets.xcassets/AppIcon.appiconset/icon.png",
+      "source_sha256": "ea973b43c777c00139f4090f6f6918e9167ad04d79a4b0542c19e7839e6e86fc",
+      "processing": "1024 → 180 px, sips -Z",
+      "sha256": "a5af8117220d94fdd94ad682f238ef1dc51f70d944c5bdca471e36c8f3789df9"
+    }
+  ]
+}

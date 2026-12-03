@@ -1,406 +1,273 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown, ArrowUpRight, ArrowsLeftRight, Check, CheckCircle, ClockCounterClockwise, Code, CornersIn, Drop, EyeSlash, Headphones,
-  Lightning, ListPlus, MagnifyingGlass, Magnet, MusicNotes, Package, Pause, Play, PlayCircle, Queue, SkipBack, SkipForward, Sparkle,
-  SpeakerHigh, TextAa, Translate, Waveform, WindowsLogo,
+  AndroidLogo, AppleLogo, ArrowDown, ArrowUpRight, Broadcast, ChartBar, CloudArrowUp, Columns, DeviceMobile,
+  Island, Microphone, MoonStars, MusicNotes, SquaresFour, UserFocus, Waves, WindowsLogo,
 } from "@phosphor-icons/react";
-import { ASSET, SONGS } from "./data.js";
-import { Ambience, Cover, LyricMedia } from "./PlayerScene.jsx";
-import { AlphaVideo } from "./AlphaVideo.jsx";
-import { onFrame, useAutoVideo, useInView, useMagnetic } from "./lib/motion.js";
+import { SONGS } from "./data.js";
+import { AppIcon, CatLoader } from "./Cat.jsx";
+import { Cover, HomeScreen, Phone, PlayerScreen } from "./Phone.jsx";
+import { HomeGrid } from "./HomeGrid.jsx";
+import { MacIsland } from "./MacIsland.jsx";
+import { PlayerDemo, SleepDemo, SourcesDemo } from "./Demos.jsx";
+import { onFrame, useClock, useMagnetic } from "./lib/motion.js";
 
-function Head({ eyebrow, title, id, children, align = "center" }) {
-  return <header className={`head ${align}`} data-rv>
-    <span className="eyebrow">{eyebrow}</span>
-    <h2 id={id}>{title}</h2>
-    {children && <p>{children}</p>}
-  </header>;
-}
+export const PLATFORM_INFO = {
+  windows: { name: "Windows", Icon: WindowsLogo, req: "Windows 10 1809+ / 11 · x64", kind: "安装版与便携版",
+    note: "桌面版界面：可自由悬浮、贴顶或嵌进任务栏的岛。未签名测试版，首次运行可能需要在 SmartScreen 中选择「仍要运行」。" },
+  macos: { name: "macOS", Icon: AppleLogo, req: "macOS 26+ · Apple 芯片", kind: "DMG 安装包",
+    note: "新版界面与顶部岛。未公证，首次打开请在「访达」里右键 → 打开。" },
+  ios: { name: "iOS", Icon: DeviceMobile, req: "iOS 26+", kind: "未签名 IPA",
+    note: "新版界面。需要自己用侧载工具签名后安装。" },
+  android: { name: "Android", Icon: AndroidLogo, req: "Android 8.0+ · 64 位 ARM", kind: "APK 安装包",
+    note: "新版界面与桌面小组件。与此前正式版同一签名，可直接覆盖安装。" },
+};
 
-/* ---------- Hero ---------- */
-export function Hero({ release, ready }) {
-  const inner = useRef(null), light = useRef(null), host = useRef(null);
+/* ---------- Hero: what GluSpot is, with the player running beside it ---------- */
+export function Hero({ releases, ready, motion }) {
+  const inner = useRef(null);
   const primary = useMagnetic(), ghost = useMagnetic(0.18);
+  const [clockHost, seconds] = useClock(motion && ready);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const stop = onFrame(() => {
+    return onFrame(() => {
       const node = inner.current;
       if (!node) return false;
-      const p = Math.min(1, window.scrollY / Math.max(1, window.innerHeight * 0.8));
-      node.style.opacity = (1 - p * 1.15).toFixed(3);
-      node.style.transform = `translate3d(0,${(-p * 70).toFixed(1)}px,0) scale(${(1 - p * 0.06).toFixed(4)})`;
+      const p = Math.min(1, window.scrollY / Math.max(1, window.innerHeight * 0.9));
+      node.style.opacity = (1 - p * 1.1).toFixed(3);
+      node.style.transform = `translate3d(0,${(-p * 60).toFixed(1)}px,0)`;
       return false;
     });
-    const fine = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    const move = event => {
-      const box = host.current.getBoundingClientRect();
-      light.current.style.transform = `translate3d(${event.clientX - box.left}px,${event.clientY - box.top}px,0)`;
-      light.current.style.opacity = "1";
-    };
-    if (fine) host.current.addEventListener("pointermove", move, { passive: true });
-    return () => { stop(); host.current?.removeEventListener("pointermove", move); };
   }, []);
-  return <section ref={host} className={`hero${ready ? " ready" : ""}`} aria-labelledby="hero-title">
+  const latest = releases.macos.version ? releases.macos : releases.windows;
+  return <section className={`hero${ready ? " ready" : ""}`} aria-labelledby="hero-title">
     <div className="aurora" aria-hidden="true"><i /><i /><i /><b /></div>
-    <div ref={light} className="cursor-light" aria-hidden="true" />
     <div ref={inner} className="hero-inner">
-      <a className="badge" href={release.url} target="_blank" rel="noreferrer">
-        <b>{release.version ? `v${release.version}` : "最新版"}</b><span>海平面光影 · Liquid Glass · 逐字歌词</span>
-      </a>
-      <h1 id="hero-title"><span className="line"><span>让音乐</span></span><span className="line"><span>融入桌面</span></span></h1>
-      <p className="hero-sub">桌面上的一座音乐岛。小到一枚胶囊，大到整片海——歌词逐字读亮，光随鼓点起落，从耳机一路响到整个房间。</p>
-      <div className="hero-actions">
-        <a ref={primary} className="btn primary" href={release.url} target="_blank" rel="noreferrer"><WindowsLogo size={20} weight="fill" />免费下载<ArrowUpRight size={17} /></a>
-        <a ref={ghost} className="btn ghost" href="#island">看看它如何工作<ArrowDown size={17} /></a>
+      <div className="hero-copy">
+        <a className="badge" href={latest.url} target="_blank" rel="noreferrer">
+          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>新版界面已登陆 macOS · iOS · Android</span>
+        </a>
+        <h1 id="hero-title"><span className="line"><span>音乐，</span></span><span className="line"><span>随心而动。</span></span></h1>
+        <p className="hero-sub">GluSpot 是一个开源的音乐播放器：一次搜索查多个在线音乐平台，放不了的歌自己找补全音源；播放页的颜色取自封面，歌词逐字亮起；在 Mac 上，它是屏幕顶端的一座岛。</p>
+        <div className="hero-actions">
+          <a ref={primary} className="btn primary" href="#download">免费下载<ArrowDown size={17} /></a>
+          <a ref={ghost} className="btn ghost" href="#what">它能做什么<ArrowDown size={17} /></a>
+        </div>
+        <ul className="hero-platforms" aria-label="支持的平台">
+          {Object.entries(PLATFORM_INFO).map(([id, { name, Icon }]) => <li key={id}><Icon size={16} weight="fill" />{name}</li>)}
+        </ul>
       </div>
-      <ul className="hero-facts" aria-label="要点">
-        <li>开源免费 · MIT</li><li>Windows 10 1809+ / 11 x64</li><li>安装版与便携版</li>
-      </ul>
+      <div className="hero-device" ref={clockHost}>
+        <Phone label="GluSpot 播放页，歌词模式，随副歌变色背景（网页示意）"><PlayerScreen song={SONGS[0]} lyricMode background="sea" seconds={seconds} /></Phone>
+      </div>
     </div>
-    <span className="hero-cue" aria-hidden="true">向下滚动，唤醒小岛</span>
   </section>;
 }
 
-/* ---------- Marquee ---------- */
-const TAGS = ["Free", "Top", "任务栏嵌入", "Finder 栏", "逐字歌词", "翻译 · 音译 · 粤拼", "音乐高光", "海平面背景", "Liquid Glass", "窄版窗口", "四种版式", "多设备同步", "在线音乐库", "系统媒体抓取", "私人 DJ", "MIT 开源"];
-export function Marquee() {
-  return <div className="marquee" aria-hidden="true">
-    <div>{[...TAGS, ...TAGS].map((tag, index) => <span key={index}>{tag}</span>)}</div>
-  </div>;
+/* ---------- Overview: the product in five parts (README: 岛 · 海 · 源 · 声 · DJ) ---------- */
+const PILLARS = [
+  { id: "sources", icon: MusicNotes, name: "源", title: "一处搜索，多处来源", text: "同时查多个在线音乐平台，同一首歌合并成一行；不登录也能搜。放不了或只有试听时，自动找同一首的补全音源。" },
+  { id: "player", icon: Waves, name: "海", title: "颜色与歌词铺满一页", text: "背景取封面的颜色，副歌来时整页换色（海平面）；歌词逐字亮起，译文在下，字重、字号、对齐都能调。" },
+  { id: "home", icon: SquaresFour, name: "库", title: "首页由你来排", text: "每日推荐、漫游、排行榜、置顶歌单都是卡片，可以拖动、缩放、删除，删错了还能撤回。" },
+  { id: "mac", icon: Island, name: "岛", title: "桌面上的一座岛", text: "Mac 上贴着屏幕顶端，有刘海就挨着刘海；Windows 上可以自由悬浮、贴顶，或嵌进任务栏的空隙。" },
+  { id: "more", icon: Broadcast, name: "声", title: "响在你想要的地方", text: "AirPlay 2 与 DLNA 投放；私人 DJ 在歌与歌之间轻声播报；睡眠定时结束前慢慢渐弱。" },
+];
+
+export function Overview() {
+  return <section className="section overview" id="what" aria-labelledby="what-title">
+    <div className="shell">
+      <div className="head" data-rv>
+        <span className="eyebrow">GluSpot 是什么</span>
+        <h2 id="what-title">把在线音乐，<br />放进一个好看的播放器。</h2>
+        <p>GluSpot 不卖歌，也不存歌：它连接你已经在用的在线音乐平台，把搜索、播放、歌词和歌单收在一处，用同一套界面跑在手机和电脑上。开源，MIT 许可。</p>
+      </div>
+      <ol className="pillars">
+        {PILLARS.map((item, i) => <li key={item.id} className="card spot" data-rv style={{ "--d": `${i * 60}ms` }}>
+          <span className="pillar-top"><span className="point-icon"><item.icon size={20} /></span><em>{item.name}</em></span>
+          <h3>{item.title}</h3><p>{item.text}</p>
+          <a className="text-link" href={`#${item.id}`}>看演示</a>
+        </li>)}
+      </ol>
+    </div>
+  </section>;
 }
 
-/* ---------- Lyrics ---------- */
-const LYRIC_POINTS = [
-  { icon: TextAa, title: "逐字读亮", text: "有逐字时间，就一个字一个字亮起；长句换行后读到第二行，也不会弹跳。" },
-  { icon: Translate, title: "次行：翻译、音译、粤拼", text: "译文与读音跟在原文下一行。所选内容缺失时自动改用另一项，粤语歌可以显示粤拼。" },
-  { icon: ArrowsLeftRight, title: "繁体与简体", text: "歌词可在繁简之间转换，用字保持原意。" },
-  { icon: Sparkle, title: "音乐高光", text: "慢唱的字被单独点亮、轻轻抬起，读歌词像在看现场。" },
+/* ---------- Tour: the new interface on a phone, step by step ---------- */
+const BACKGROUNDS = [["sea", "纯色 · 随副歌变色"], ["solid", "纯色"], ["flow", "灵动"]];
+const STEPS = [
+  { id: "home", eyebrow: "推荐", title: "首页是一组卡片", text: "打开就是每日推荐、漫游、两个排行榜和推荐歌单。长按进入编辑：拖动排序、调大小，4 / 3 / 2 列随你选。" },
+  { id: "bars", eyebrow: "标签栏", title: "滚动时，标签栏让路", text: "四个标签（推荐、歌单、搜索、我的）浮在内容上。往下滚，它们收成一枚小圆钮，播放条变细挪到旁边；往回滚又展开。" },
+  { id: "player", eyebrow: "播放页", title: "点开播放条，就是播放页", text: "封面、歌名、进度和控制。整页底色取自封面；控制 5 秒不动自动收起，只留下歌词和一条细细的进度光。" },
+  { id: "lyrics", eyebrow: "歌词", title: "点歌名，切到歌词", text: "封面缩进歌名旁，歌词铺满整页：当前这句逐字亮起，译文在下，远处的句子渐渐模糊。前奏和间奏有等待圆点。" },
+  { id: "sea", eyebrow: "背景", title: "纯色、灵动，或随副歌变色", text: "纯色用封面的主色；打开「随副歌变色」，副歌到来时整页换成第二种颜色——这就是海平面。灵动是缓缓流动的封面光。", backgrounds: true },
 ];
-export function Lyrics({ motion }) {
-  const [tone, setTone] = useState(0);
-  const [translated, setTranslated] = useState(true);
-  const highlight = useAutoVideo(motion);
-  const song = SONGS[tone];
-  return <section className="section lyrics" id="lyrics" aria-labelledby="lyrics-title">
+
+export function Tour({ motion, songIndex, setSongIndex }) {
+  const [step, setStep] = useState(0);
+  const [background, setBackground] = useState("sea");
+  const [clockHost, seconds] = useClock(motion && step >= 2);
+  const song = SONGS[songIndex];
+  useEffect(() => {
+    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (entry.isIntersecting) setStep(Number(entry.target.dataset.step));
+    }), { rootMargin: window.matchMedia("(max-width: 1023px)").matches ? "-72% 0px -26% 0px" : "-48% 0px -48% 0px" });
+    document.querySelectorAll(".tour-step").forEach(node => observer.observe(node));
+    return () => observer.disconnect();
+  }, []);
+  const id = STEPS[step].id, onPlayer = step >= 2;
+  return <section className="section tour" id="tour" aria-labelledby="tour-title">
     <div className="shell">
-      <Head eyebrow="歌词" id="lyrics-title" title={<>读到哪里，<br />光就走到哪里。</>}>生产环境的歌词绘制器原样导出：逐字抬升、发光，译文同步。</Head>
-      <figure className="highlight-card spot" data-rv>
-        <div className={`highlight-media${highlight.ready && motion ? " on" : ""}`}>
-          <img src={`${ASSET}highlight/music-highlight.png`} alt="音乐高光，感知清晰！" width="960" height="300" loading="lazy" decoding="async" />
-          <AlphaVideo base={`${ASSET}highlight/music-highlight`} video={highlight} on={highlight.ready && motion} />
+      <div className="head" data-rv>
+        <span className="eyebrow">新版界面 · iOS · Android · macOS</span>
+        <h2 id="tour-title">五步，看懂新版界面。</h2>
+        <p>6.52 起，三个平台换成了同一套界面；Mac 版在此之上多了顶部的岛、菜单栏和键盘操作。往下滚动，旁边的手机跟着讲解切换。</p>
+      </div>
+      <div className="tour-body">
+        <div className="tour-steps">
+          {STEPS.map((item, i) => <article key={item.id} className={`tour-step${i === step ? " on" : ""}`} data-step={i}>
+            <span className="step-index">{String(i + 1).padStart(2, "0")}<small>{item.eyebrow}</small></span>
+            <h3>{item.title}</h3>
+            <p>{item.text}</p>
+            {item.backgrounds && <div className="seg small" role="group" aria-label="播放页背景">
+              {BACKGROUNDS.map(([value, label]) => <button key={value} type="button" aria-pressed={background === value} onClick={() => setBackground(value)}>{label}</button>)}
+            </div>}
+          </article>)}
         </div>
-        <figcaption>原生逐字高光 · 静音演示，文字时钟为单独编写</figcaption>
-      </figure>
-      <div className="lyric-grid">
-        <div className={`lyric-card spot tone-${song.tone}`} data-rv>
-          <Ambience songIndex={tone} motion={motion} />
-          <div className="lyric-card-body"><LyricMedia song={song} translated={translated} motion={motion} /></div>
-          <div className="lyric-card-bar">
-            <div className="seg small" role="group" aria-label="歌词演示歌曲">
-              {SONGS.filter(item => item.lyrics).map((item, index) => <button key={item.tone} type="button" aria-pressed={tone === index} onClick={() => setTone(index)}>{item.title}</button>)}
+        <div className="tour-stage" ref={clockHost}>
+          <Phone className={`tour-phone at-${id}`} label={`GluSpot 新版界面：${STEPS[step].title}（网页示意）`}>
+            <div className={`layer${onPlayer ? "" : " on"}`}><HomeScreen song={song} folded={id === "bars"} /></div>
+            <div className={`layer${onPlayer ? " on" : ""}`}>
+              <PlayerScreen song={song} lyricMode={step >= 3} background={step >= 4 ? background : "solid"} seconds={seconds} />
             </div>
-            <button type="button" className="chip-toggle" aria-pressed={translated} onClick={() => setTranslated(value => !value)}><Translate size={16} />译文</button>
+          </Phone>
+          <div className="tour-progress" aria-hidden="true">{STEPS.map((item, i) => <i key={item.id} className={i === step ? "on" : ""} />)}</div>
+          <div className="tour-picks">
+            <div className="song-picks" role="group" aria-label="切换演示歌曲">
+              {SONGS.map((item, i) => <button key={item.tone} type="button" aria-pressed={i === songIndex} aria-label={`${item.artist} · ${item.title}`} onClick={() => setSongIndex(i)}><Cover song={item} /></button>)}
+            </div>
+            <small>网页示意 · 静音演示</small>
           </div>
         </div>
-        <ul className="points">
-          {LYRIC_POINTS.map((item, index) => <li key={item.title} data-rv style={{ "--d": `${index * 70}ms` }}>
-            <span className="point-icon"><item.icon size={20} /></span>
-            <div><h3>{item.title}</h3><p>{item.text}</p></div>
-          </li>)}
-        </ul>
       </div>
     </div>
   </section>;
 }
 
-/* ---------- Sea level ---------- */
-export function SeaLevel({ motion }) {
-  const [index, setIndex] = useState(0);
-  const [previous, setPrevious] = useState(0);
-  const [host, visible] = useInView();
-  const pick = next => { if (next === index) return; setPrevious(index); setIndex(next); };
-  const song = SONGS[index], before = SONGS[previous];
-  const field = pair => ({ "--a": pair[0], "--b": pair[1] });
-  return <section className="section sea-section" id="sea" aria-labelledby="sea-title">
-    <div className="shell split">
-      <div className="split-copy" data-rv>
-        <span className="eyebrow">海平面背景</span>
-        <h2 id="sea-title">颜色来自封面，<br />光随鼓点起落。</h2>
-        <p>海平面保留封面自己的色相，按色彩距离与和谐度挑出一对搭配——不再只有固定的几种拼法。</p>
-        <ul className="ticks">
-          <li><Drop size={18} />从封面取色，一首歌一种海。</li>
-          <li><Lightning size={18} />闪光以鼓点为先，人声门槛更高，光斑更小、不晃眼。</li>
-          <li><Waveform size={18} />变色在高潮落定：先缓缓铺开，再一口气扫过，颜色落下时页面暗一瞬，新颜色破光而出。</li>
-          <li><TextAa size={18} />未读的字带上背景的色调：深底是同色浅色，浅底是同色深色。</li>
-        </ul>
-      </div>
-      <div ref={host} className={`sea spot${motion && visible ? " running" : ""}`} data-rv style={{ "--glow": song.glow }}>
-        <div className="sea-field" style={field(before.sea)} />
-        <div className="sea-field next" key={index} style={field(song.sea)} />
-        <div className="sea-light" />
-        <div className="sea-vignette" />
-        <div className="sea-lyric"><LyricMedia song={song} translated motion={motion} /></div>
-        <div className="sea-bar">
-          <div className="song-picks" role="group" aria-label="切换封面，观察取色">
-            {SONGS.map((item, i) => <button key={item.tone} type="button" aria-pressed={i === index} aria-label={`${item.artist} · ${item.title}`} onClick={() => pick(i)}><Cover song={item} alt="" /></button>)}
-          </div>
-          <span className="sea-swatch" aria-hidden="true"><i style={{ background: song.sea[0] }} /><i style={{ background: song.sea[1] }} /></span>
-          <small>网页示意动画 · 取色自演示封面 · 固定节拍</small>
-        </div>
-      </div>
-    </div>
-  </section>;
-}
-
-/* ---------- Liquid Glass ---------- */
-export function Glass({ songIndex, motion, setMotion }) {
-  const [strength, setStrength] = useState(45);
-  const song = SONGS[songIndex];
-  const style = { "--g-blur": `${(4 + strength * 0.195).toFixed(1)}px`, "--g-tint": (0.15 + strength * 0.0045).toFixed(3) };
-  return <section className="section glass-section" id="glass" aria-labelledby="glass-title">
-    <div className="shell split reverse">
-      <div className="split-copy" data-rv>
-        <span className="eyebrow">Liquid Glass</span>
-        <h2 id="glass-title">透光的控件，<br />跟着画面取色。</h2>
-        <p>按钮、设备控制与“添加到歌单”等二级菜单是同一块玻璃：一个强度同时决定模糊与着色，边缘留一道亮线。</p>
-        <ul className="ticks">
-          <li><Drop size={18} />按钮底色跟随背后的画面。</li>
-          <li><Queue size={18} />二级菜单行扁平排布，文字随主题取色。</li>
-          <li><Sparkle size={18} />浅色与深色主题各自记住控件透明度。</li>
-        </ul>
-      </div>
-      <div className="glass-demo spot" data-rv style={style}>
-        <Ambience songIndex={songIndex} motion={motion} />
-        <Cover song={song} className="glass-cover" alt="" />
-        <div className="glass-menu lg" aria-hidden="true">
-          <span><PlayCircle size={17} />下一首播放</span>
-          <span><Lightning size={17} />插播</span>
-          <span><ListPlus size={17} />添加到歌单</span>
-        </div>
-        <div className="glass-bar lg" aria-hidden="true"><SkipBack weight="fill" /><Pause weight="fill" /><SkipForward weight="fill" /></div>
-        <div className="glass-window lg" role="group" aria-label="外观设置演示">
-          <div className="glass-title"><span className="lights" aria-hidden="true"><i /><i /><i /></span><strong>外观设置</strong><small>交互演示</small></div>
-          <label className="range-label" htmlFor="glass-strength"><span>玻璃材质强度</span><output>{strength}%</output></label>
-          <input id="glass-strength" type="range" min="0" max="100" value={strength} style={{ "--fill": `${strength}%` }} onChange={event => setStrength(Number(event.target.value))} />
-          <p>强度越高，模糊越强、着色越实。</p>
-          <label className="switch-row">
-            <span>动态效果<small>本页背景流动与歌词动画</small></span>
-            <input type="checkbox" role="switch" checked={motion} onChange={event => setMotion(event.target.checked)} />
-            <i aria-hidden="true" />
-          </label>
-        </div>
-      </div>
-    </div>
-  </section>;
-}
-
-/* ---------- Multi-device room ---------- */
-const DEVICES = [
-  { id: "small", name: "Wi-Fi 音箱 · 01", icon: "wifi-small.svg" },
-  { id: "large", name: "Wi-Fi 音箱 · 02", icon: "wifi-large.svg" },
-  { id: "headphones", name: "耳机" },
-];
-export function Room({ motion }) {
-  const [selected, setSelected] = useState(["small", "large"]);
-  const [volumes, setVolumes] = useState({ small: 65, large: 45, headphones: 60 });
-  const [host, visible] = useInView();
-  const lit = id => selected.includes(id) && volumes[id] > 0;
-  const toggle = id => setSelected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
-  return <section ref={host} className={`section room${motion && visible ? " running" : ""}`} id="devices" aria-labelledby="room-title">
+/* ---------- Feature sections around their demos ---------- */
+function Feature({ id, eyebrow, title, text, points, children }) {
+  return <section className={`section feature-section ${id}-section`} id={id} aria-labelledby={`${id}-title`}>
     <div className="shell">
-      <div className="room-card">
-        <div className="room-visual" aria-hidden="true">
-          <div className="room-scene">
-            <img className="room-image" src={`${ASSET}room-devices-off.webp`} alt="" width="1774" height="887" loading="lazy" decoding="async" />
-            {DEVICES.map(({ id }) => <div key={id} className={`device-sound sound-${id}${lit(id) ? " active" : ""}`} style={{ "--gain": volumes[id] / 100 }}>
-              <img className="soundwave" src={`${ASSET}speaker-waves.webp`} alt="" loading="lazy" />
-              <img className="soundwave second" src={`${ASSET}speaker-waves.webp`} alt="" loading="lazy" />
-            </div>)}
-            {["small", "large"].map(id => <img key={id} className={`playback-light light-${id}${lit(id) ? " active" : ""}`} src={`${ASSET}speaker-playback-light.webp`} alt="" loading="lazy" style={{ "--gain": volumes[id] / 100 }} />)}
-          </div>
+      <div className="feature-head" data-rv>
+        <div className="head">
+          <span className="eyebrow">{eyebrow}</span>
+          <h2 id={`${id}-title`}>{title}</h2>
+          <p>{text}</p>
         </div>
-        <div className="room-copy" data-rv>
-          <span className="eyebrow">多设备播放</span>
-          <h2 id="room-title">从耳机，<br />到整个房间。</h2>
-          <p>本机、有线与蓝牙耳机、HomePod 和其他兼容 AirPlay 的 Wi-Fi 音箱，可以单独响起，也可以一起合唱——每一台各有自己的音量。</p>
-          <div className="tags"><span><Headphones size={16} />本机 / 有线 / 蓝牙</span><span><SpeakerHigh size={16} />兼容 AirPlay 的 Wi-Fi 音箱</span></div>
-          <p className="fine">单设备播放时，新连上的蓝牙耳机会自动接管。HomePod 投放组件随安装包与便携包提供；同步效果因设备组合与网络环境而异。</p>
-        </div>
-        <div className="device-panel lg" data-rv>
-          <div className="device-head"><strong>一起播放</strong><small>交互演示 · 无音频</small></div>
-          {DEVICES.map(device => {
-            const on = selected.includes(device.id);
-            return <div key={device.id} className={`device-row${on ? " on" : ""}`}>
-              <button type="button" aria-pressed={on} aria-label={`${on ? "移出" : "加入"}同步：${device.name}`} onClick={() => toggle(device.id)}>
-                {device.icon ? <img src={`${ASSET}${device.icon}`} alt="" width="24" height="24" /> : <Headphones size={24} />}
-                <span>{device.name}</span>
-                <i aria-hidden="true">{on && <Check size={13} weight="bold" />}</i>
-              </button>
-              <input type="range" min="0" max="100" value={volumes[device.id]} disabled={!on} aria-label={`${device.name}音量`} style={{ "--fill": `${volumes[device.id]}%` }}
-                onChange={event => setVolumes(current => ({ ...current, [device.id]: Number(event.target.value) }))} />
-            </div>;
-          })}
-          <p role="status">{selected.length > 1 ? `${selected.length} 台设备，正在一起播放` : selected.length === 1 ? "1 台设备已选择" : "选择设备，加入同步演示"}</p>
-        </div>
+        {points && <ul className="points">{points.map(point => <li key={point}>{point}</li>)}</ul>}
       </div>
+      <div data-rv>{children}</div>
     </div>
   </section>;
 }
 
-/* ---------- Sources: library, system capture, Personal DJ ---------- */
-function fuzzy(query, text) {
-  const needle = query.trim().toLowerCase().replace(/\s+/g, "");
-  if (!needle) return true;
-  let at = 0;
-  for (const char of text.toLowerCase()) if (char === needle[at]) at += 1;
-  return at >= needle.length;
-}
-function LibraryDemo({ onPlay }) {
-  const [query, setQuery] = useState("");
-  const [history, setHistory] = useState(["rain", "alks", "airport"]);
-  const [note, setNote] = useState("试试漏打几个字母，例如 “alks”");
-  const results = useMemo(() => SONGS.filter(song => fuzzy(query, `${song.title}${song.artist}${song.album}`)), [query]);
-  const remember = () => { const value = query.trim(); if (value) setHistory(items => [value, ...items.filter(item => item !== value)].slice(0, 4)); };
-  return <div className="library" role="group" aria-label="音乐库搜索演示">
-    <form className="search" role="search" onSubmit={event => { event.preventDefault(); remember(); }}>
-      <MagnifyingGlass size={18} aria-hidden="true" />
-      <input type="search" value={query} placeholder="搜索三首演示曲目" aria-label="搜索演示曲目" autoComplete="off" onChange={event => setQuery(event.target.value)} onBlur={remember} />
-    </form>
-    <div className="history" aria-label="搜索历史">
-      <ClockCounterClockwise size={15} aria-hidden="true" />
-      {history.map(item => <button key={item} type="button" onClick={() => setQuery(item)}>{item}</button>)}
-    </div>
-    <ul className="results">
-      {results.map(song => <li key={song.tone}>
-        <Cover song={song} alt="" />
-        <span><strong>{song.title}</strong><small>{song.artist} · {song.album}</small></span>
-        <button type="button" aria-label={`插播 ${song.title}`} title="插播" onClick={() => { onPlay(SONGS.indexOf(song)); setNote(`已插播《${song.title}》（演示）`); }}><Lightning size={17} /></button>
-        <button type="button" aria-label={`下一首播放 ${song.title}`} title="下一首播放" onClick={() => setNote(`《${song.title}》将在下一首播放（演示）`)}><PlayCircle size={17} /></button>
-        <button type="button" aria-label={`把 ${song.title} 加入歌单`} title="加入歌单" onClick={() => setNote(`《${song.title}》已加入歌单（演示）`)}><ListPlus size={17} /></button>
-      </li>)}
-      {!results.length && <li className="empty">演示曲库里没有匹配的歌</li>}
-    </ul>
-    <p className="library-note" role="status">{note}</p>
-  </div>;
-}
-const DEMO_SECONDS = 180;
-const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-function SyncDemo({ motion }) {
-  const [position, setPosition] = useState(42);
-  const [source, setSource] = useState("external");
-  const [host, visible] = useInView();
-  useEffect(() => {
-    if (!motion || !visible) return;
-    const timer = setInterval(() => setPosition(value => (value + 1) % DEMO_SECONDS), 1000);
-    return () => clearInterval(timer);
-  }, [motion, visible]);
-  const bar = (id, label) => <label className={`sync-row${source === id ? " lead" : ""}`}>
-    <span>{label}<small>{clock(position)} / {clock(DEMO_SECONDS)}</small></span>
-    <input type="range" min="0" max={DEMO_SECONDS} value={position} aria-label={`${label}进度`} style={{ "--fill": `${position / DEMO_SECONDS * 100}%` }}
-      onChange={event => { setSource(id); setPosition(Number(event.target.value)); }} />
-  </label>;
-  return <div ref={host} className="sync" role="group" aria-label="双向进度跟随演示">
-    {bar("external", "外部播放器")}
-    <span className="sync-link" aria-hidden="true"><ArrowsLeftRight size={18} /></span>
-    {bar("gluspot", "GluSpot")}
-    <p role="status">拖动任意一条，另一条随之跟上 · 演示时长</p>
-  </div>;
-}
-function DjDemo({ song, motion, onNext }) {
-  const [speaking, setSpeaking] = useState(false);
-  const [host, visible] = useInView();
-  useEffect(() => {
-    if (!speaking) return;
-    const timer = setTimeout(() => setSpeaking(false), 6500);
-    return () => clearTimeout(timer);
-  }, [speaking, song.tone]);
-  const state = speaking ? "speaking" : "ready";
-  return <div ref={host} className={`dj dj-is-${state}`}>
-    <div className="dj-art">
-      <Cover song={song} />
-      <button type="button" className="dj-rings" aria-pressed={speaking} aria-label={speaking ? "暂停私人 DJ 播报演示" : "开始私人 DJ 播报演示"} onClick={() => setSpeaking(value => !value)}>
-        <img src={`${ASSET}dj/${song.tone}-${state}${motion && visible ? "" : "-still"}.webp`} alt="GluSpot 原生私人 DJ 五环动画" width="240" height="240" loading="lazy" />
-      </button>
-    </div>
-    <div className="dj-side">
-      <div className="dj-track"><strong>{song.title}</strong><span>{song.artist}</span></div>
-      <div className="dj-actions">
-        <button type="button" className="btn small" aria-pressed={speaking} onClick={() => setSpeaking(value => !value)}>{speaking ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}{speaking ? "暂停播报" : "体验播报"}</button>
-        <button type="button" className="btn small ghost" onClick={() => { onNext(); setSpeaking(true); }}><SkipForward size={16} weight="fill" />下一首</button>
-      </div>
-      <p className="dj-status" role="status"><CheckCircle size={15} weight="fill" />{speaking ? "正在播报" : "下一首播报已准备好"}</p>
-    </div>
-  </div>;
-}
-export function Sources({ songIndex, setSongIndex, motion }) {
-  const song = SONGS[songIndex];
-  return <section className="section sources" id="sources" aria-labelledby="sources-title">
-    <div className="shell">
-      <Head eyebrow="音乐源" id="sources-title" title={<>在岛上听，<br />也听你习惯的播放器。</>}>登录在线音乐，浏览、搜索、收藏与播放；或者什么都不改，让小岛跟随系统里正在响的那首歌。</Head>
-      <div className="bento">
-        <article className="card spot span-7" data-rv data-tilt>
-          <div className="card-text"><span className="kicker"><MusicNotes size={16} />在线音乐库</span><h3>歌单、模糊搜索与搜索历史</h3>
-            <p>歌单详情页可以插播、下一首播放、加入歌单；搜索容得下错字，结果有缓存，历史随手再搜。</p></div>
-          <LibraryDemo onPlay={setSongIndex} />
-        </article>
-        <article className="card spot span-5" data-rv data-tilt style={{ "--d": "80ms" }}>
-          <div className="card-text"><span className="kicker"><Waveform size={16} />系统媒体</span><h3>外部播放器，也有封面、歌词与进度</h3>
-            <p>GluSpot 跟随系统媒体会话。支持精确进度的播放器，还能按歌曲 ID 取到官方歌词与原图封面，两边拖动进度互相跟随。</p></div>
-          <SyncDemo motion={motion} />
-          <p className="fine">系统抓取依赖外部播放器的媒体支持，体验略逊于程序内播放；精确进度仅部分播放器可用。</p>
-        </article>
-        <article className="card spot span-12 dj-card" id="dj" data-rv>
-          <div className="card-text"><span className="kicker"><img src={`${ASSET}personal-fm.svg`} alt="" width="18" height="18" />私人 DJ</span><h3>歌与歌之间，有人轻声说话。</h3>
-            <p>私人漫游里，播报在两首歌之间自然衔接。播报样式可选小脸表情或五环；这里展示的是原生五环动画，环色取自封面。</p>
-            <p className="fine">原生动效 · 静音演示，不播放语音。</p></div>
-          <DjDemo song={song} motion={motion} onNext={() => setSongIndex((songIndex + 1) % SONGS.length)} />
-        </article>
-      </div>
-    </div>
-  </section>;
+export function SourcesSection() {
+  return <Feature id="sources" eyebrow="源 · 搜索与播放" title={<>一次搜索，<br />多个平台一起查。</>}
+    text="搜索同时查多个在线音乐平台（其中一个香港区曲库会自动转成简体），同一首歌合并成一行。点开播放时，GluSpot 按固定的顺序决定从哪里放。"
+    points={["不登录也能搜；登录后可以播放、收藏和同步平台歌单", "补全音源只放歌手对得上的同一首，拿不准就不放", "实际音质与来源写在播放页上，可随时切换"]}>
+    <SourcesDemo />
+  </Feature>;
 }
 
-/* ---------- Everything else ---------- */
+export function PlayerSection({ motion, songIndex, setSongIndex }) {
+  return <Feature id="player" eyebrow="海 · 播放页" title={<>颜色取自封面，<br />歌词逐字亮起。</>}
+    text="下面是横屏与平板上的播放页：左边整块封面，右边歌词，控制收成歌词下沿的一条玻璃。下方的设置对应应用里「歌词字体」等选项，改动立刻生效。"
+    points={["背景：纯色 / 灵动；纯色可开「随副歌变色」", "歌词：字重、字号、左对齐或居中、远处模糊", "译文可开关，字号单独调"]}>
+    <PlayerDemo motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
+  </Feature>;
+}
+
+export function HomeSection() {
+  return <Feature id="home" eyebrow="库 · 首页卡片（6.53）" title={<>卡片想多大，<br />就拉多大。</>}
+    text="首页和歌单页都能像控制中心一样编辑。点下面的「编辑首页」试试：换列数、换卡片大小、移除再撤回。"
+    points={["卡片宽度可拉满所有列，高度最高 4 格；只占一列的卡片最高 2 格", "加、删、改大小、换列数时，其余卡片滑到空位", "撤回删除时，封面一张张从垃圾桶飞回原位（可关）"]}>
+    <HomeGrid />
+  </Feature>;
+}
+
+export function MacSection({ motion }) {
+  return <Feature id="mac" eyebrow="岛 · macOS" title={<>Mac 的顶上，<br />有一座岛。</>}
+    text="岛贴在屏幕顶端，收起时只露出封面和一行歌词；点一下展开成卡片：歌名、两颗玻璃方键和上下三行歌词。Windows 版的岛则可以自由悬浮、贴顶，或嵌进任务栏。"
+    points={["外观：玻璃或纯色；纯色跟着副歌变色，文字颜色随底色深浅变", "每次启动识别这台 Mac 有没有刘海，也可以手动改", "切歌时从封面扩散涟漪光，按播放键有按压光环"]}>
+    <MacIsland motion={motion} />
+  </Feature>;
+}
+
+/* ---------- More ---------- */
 const MORE = [
-  { icon: CornersIn, title: "窄版窗口", text: "更大的平滑圆角，自带进度条；隐藏控件时封面与歌名缩小而不消失。" },
-  { icon: Waveform, title: "顺滑形变", text: "岛、窗口与全屏在固定画布内变形，不再逐帧缩放原生窗口。" },
-  { icon: Magnet, title: "吸附有分寸", text: "岛体至少一半与吸附位重合才吸附；按住一秒，就停在当前位置。" },
-  { icon: EyeSlash, title: "自动隐藏的栏", text: "任务栏或 Finder 栏自动隐藏、且处于全屏时，自动切换为超矮 Top。" },
-  { icon: SpeakerHigh, title: "输出状态一目了然", text: "设置 → 播放 → 音频输出可查看 HomePod 投放组件的状态。" },
-  { icon: Translate, title: "粤语歌更贴心", text: "可选“显示粤拼”或“跟随次行内容”，缺哪项自动补另一项。" },
-  { icon: Package, title: "安装版与便携版", text: "安装版原目录覆盖升级；便携版解压即用，配置留在程序旁。" },
-  { icon: Code, title: "MIT 开源", text: "自有代码与文档以 MIT 许可公开，欢迎查看、提问与参与。" },
+  { icon: UserFocus, title: "歌手主页", text: "多个平台的歌合并展示，可加载全部歌曲；专辑、简介与 MV，配色取自歌手头像。" },
+  { icon: ChartBar, title: "排行榜", text: "歌曲榜与歌手榜由多个平台合并排名，每行标出在各平台的名次，也能放到首页做卡片。" },
+  { icon: Microphone, title: "私人 DJ", text: "漫游时，歌与歌之间有人轻声播报；音色可以在播放页选择并试听。" },
+  { icon: Broadcast, title: "投放", text: "AirPlay 2（HomePod、Apple TV、Mac）与 DLNA。" },
+  { icon: CloudArrowUp, title: "GluSpot 自己的歌单", text: "跨平台收藏，可用 WebDAV（如坚果云）在设备之间同步。" },
+  { icon: Columns, title: "横屏与平板两栏", text: "左边是来时的页面，右边是点开的内容；标签栏与播放条并排。" },
 ];
+
 export function More() {
   return <section className="section more" id="more" aria-labelledby="more-title">
     <div className="shell">
-      <Head eyebrow="还有这些" id="more-title" title="细节，都为听歌而生。" />
-      <ul className="more-grid">
-        {MORE.map((item, index) => <li key={item.title} className="spot" data-rv style={{ "--d": `${(index % 4) * 60}ms` }}>
+      <div className="head" data-rv>
+        <span className="eyebrow">声 · 还有这些</span>
+        <h2 id="more-title">听歌之外的小事，也想好了。</h2>
+      </div>
+      <div className="more-grid">
+        <article className="card sleep-card spot" data-rv>
+          <span className="point-icon"><MoonStars size={20} /></span>
+          <h3>睡眠定时</h3>
+          <p>和应用里同一根滑条：1 分钟到 6 小时 41 分，越往右走得越快。可暂停、取消，或播完本首再停。</p>
+          <SleepDemo />
+        </article>
+        {MORE.map((item, i) => <article key={item.title} className="card spot" data-rv style={{ "--d": `${(i % 3) * 60}ms` }}>
           <span className="point-icon"><item.icon size={20} /></span><h3>{item.title}</h3><p>{item.text}</p>
-        </li>)}
-      </ul>
+        </article>)}
+      </div>
+      <p className="fine more-note">以上为 iOS、Android 与 macOS 新版界面的功能，个别功能因平台而异（例如桌面小组件、入睡检测仅安卓），以各版本发行说明为准。</p>
     </div>
   </section>;
 }
 
 /* ---------- Download ---------- */
-export function Download({ release, motion }) {
-  const button = useMagnetic();
-  const [host, visible] = useInView({ rootMargin: "200px" });
-  return <section ref={host} className="section download" id="download" aria-labelledby="download-title">
+function bytes(size) {
+  return size ? `${(size / 1048576).toFixed(size > 10485760 ? 0 : 1)} MB` : "";
+}
+
+export function Download({ releases, loading, motion }) {
+  return <section className="section download" id="download" aria-labelledby="download-title">
     <div className="shell">
-      <div className="download-card" data-rv>
-        <div className="aurora small" aria-hidden="true"><i /><i /></div>
-        <img className="installer" src={`${ASSET}${motion && visible ? "installer-loop.gif" : "gluspot.svg"}`} width="700" height="112" alt="GluSpot 安装循环动画" loading="lazy" />
-        <span className="eyebrow">This is true music</span>
-        <h2 id="download-title">音乐，随心而动。</h2>
-        <p>一座岛，一整个音乐世界。</p>
-        <a ref={button} className="btn primary large" href={release.url} target="_blank" rel="noreferrer"><WindowsLogo size={22} weight="fill" />下载 GluSpot{release.version ? ` ${release.version}` : ""}<ArrowUpRight size={19} /></a>
-        <ul className="release-facts">
-          <li>安装版 &amp; 便携版</li><li>Windows 10 1809+ / 11 x64</li><li>开源 · MIT</li>
-        </ul>
-        <p className="fine">当前为未签名测试版，首次运行可能需要在 SmartScreen 中选择“仍要运行”。下载将前往 GitHub Release 页面。</p>
+      <div className="head center" data-rv>
+        <AppIcon size={88} className="download-icon" />
+        <span className="eyebrow">下载</span>
+        <h2 id="download-title">选择你的平台。</h2>
+        <p>四个平台共用同一个图标。每个平台跟随各自最新公开的发行版（包含测试版），文件直接来自 GitHub Release。</p>
+      </div>
+      <div className="platforms">
+        {Object.entries(PLATFORM_INFO).map(([id, info], i) => {
+          const release = releases[id];
+          return <article key={id} className="platform card spot" data-rv style={{ "--d": `${i * 70}ms` }}>
+            <header><AppIcon size={52} /><span><b>{info.name}</b><small>{info.req}</small></span><info.Icon size={22} weight="fill" className="os" /></header>
+            <div className="version">
+              {loading
+                ? <><CatLoader running={motion} label="正在获取最新版本" /><span>正在获取最新版本…</span></>
+                : release.version ? <><b>{release.version}</b><span>{info.kind}{release.file?.size ? ` · ${bytes(release.file.size)}` : ""}</span></>
+                  : <span>暂时无法读取版本，请前往发行列表</span>}
+            </div>
+            <p className="fine">{info.note}</p>
+            <div className="platform-actions">
+              <a className="btn small" href={release.file?.url ?? release.url} target="_blank" rel="noreferrer" aria-label={`下载 ${info.name} 版 GluSpot${release.version ? ` ${release.version}` : ""}`}>
+                下载{release.version ? ` ${release.version}` : ""}<ArrowUpRight size={15} />
+              </a>
+              <a className="text-link" href={release.url} target="_blank" rel="noreferrer">发行说明</a>
+            </div>
+          </article>;
+        })}
       </div>
     </div>
   </section>;

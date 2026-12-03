@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { RELEASE_FALLBACK, REPO, loadLatestRelease, selectLatestRelease } from "../src/releases.js";
+import {
+  RELEASES_FALLBACK, RELEASE_FALLBACK, REPO, loadLatestReleases, selectLatestRelease, selectLatestReleases,
+} from "../src/releases.js";
+
+const file = (name, size = 100) => ({ name, state: "uploaded", size, browser_download_url: `${REPO}/releases/download/x/${name}` });
+const WINDOWS = version => [file(`GluSpot-${version}-test-Setup-x64.exe`), file(`GluSpot-${version}-test-windows-x64.zip`, 200)];
+const APPLE_ANDROID = version => [file(`GluSpot-${version}-macos-arm64-ad73d3e.dmg`), file(`GluSpot-${version}-ios-unsigned-ad73d3e.ipa`),
+  file(`GluSpot-${version}-ios-unsigned-ad73d3e.ipa.sha256`), file(`GluSpot-${version}-android-arm64.apk`)];
 
 function release(version, overrides = {}) {
   return {
     tag_name: `v${version}`, draft: false, prerelease: true,
     published_at: "2026-10-23T13:24:29Z",
-    assets: [
-      { name: `GluSpot-${version}-test-Setup-x64.exe`, state: "uploaded", size: 100 },
-      { name: `GluSpot-${version}-test-windows-x64.zip`, state: "uploaded", size: 200 },
-    ], ...overrides,
+    assets: WINDOWS(version), ...overrides,
   };
 }
 
@@ -18,7 +22,9 @@ test("selects the highest published Windows version, including prereleases", () 
     release("6.417", { published_at: "2026-12-01T00:00:00Z", prerelease: false }),
     release("6.419"), release("6.418"), release("6.09"),
   ]);
-  assert.deepEqual(selected, { version: "6.419", url: `${REPO}/releases/tag/v6.419` });
+  assert.equal(selected.version, "6.419");
+  assert.equal(selected.url, `${REPO}/releases/tag/v6.419`);
+  assert.deepEqual(selected.file, { name: "GluSpot-6.419-test-Setup-x64.exe", size: 100, url: `${REPO}/releases/download/x/GluSpot-6.419-test-Setup-x64.exe` });
 });
 
 test("reads a short minor as thousandths, like the Windows file version", () => {
@@ -47,9 +53,33 @@ test("supports subsequent patch versions and ignores malformed responses", () =>
   }
 });
 
+test("each platform follows its own newest release", () => {
+  // As published: 6.52 carried Windows and Android, 6.53 only macOS, iOS and Android,
+  // and the iOS beta tag is not a numeric version.
+  const releases = [
+    release("6.53", { assets: APPLE_ANDROID("6.53") }),
+    release("6.52-ios-beta.1", { assets: APPLE_ANDROID("6.52") }),
+    release("6.52", { assets: [...WINDOWS("6.52"), file("GluSpot-6.52-android-arm64.apk"), file("GluSpot-6.52-source.zip")] }),
+    release("6.51"),
+  ];
+  const selected = selectLatestReleases(releases);
+  assert.deepEqual(Object.fromEntries(Object.entries(selected).map(([k, v]) => [k, v.version])),
+    { windows: "6.52", macos: "6.53", ios: "6.53", android: "6.53" });
+  assert.equal(selected.macos.file.name, "GluSpot-6.53-macos-arm64-ad73d3e.dmg");
+  assert.equal(selected.ios.file.name, "GluSpot-6.53-ios-unsigned-ad73d3e.ipa");
+  assert.equal(selected.android.url, `${REPO}/releases/tag/v6.53`);
+});
+
+test("direct links stay on this repository's release downloads", () => {
+  const foreign = release("6.60", { assets: WINDOWS("6.60").map(a => ({ ...a, browser_download_url: "https://example.test/evil.exe" })) });
+  const selected = selectLatestRelease([foreign]);
+  assert.equal(selected.file.url, `${REPO}/releases/tag/v6.60`);
+  assert.equal(selectLatestRelease([release("6.53")], "unknown"), RELEASE_FALLBACK);
+});
+
 test("loads public releases without using the stable-only latest endpoint", async () => {
   const controller = new AbortController();
-  const selected = await loadLatestRelease({
+  const selected = await loadLatestReleases({
     signal: controller.signal,
     fetchImpl: async (url, options) => {
       assert.match(url, /\/releases\?per_page=100$/);
@@ -58,7 +88,8 @@ test("loads public releases without using the stable-only latest endpoint", asyn
       return { ok: true, json: async () => [release("6.418")] };
     },
   });
-  assert.equal(selected.url, `${REPO}/releases/tag/v6.418`);
+  assert.equal(selected.windows.url, `${REPO}/releases/tag/v6.418`);
+  assert.deepEqual(selected.android, RELEASE_FALLBACK);
 });
 
 test("API errors keep downloads on the release list instead of an old pinned build", async () => {
@@ -67,6 +98,6 @@ test("API errors keep downloads on the release list instead of an old pinned bui
     async () => ({ ok: false, status: 403 }),
     async () => ({ ok: true, json: async () => { throw new Error("invalid JSON"); } }),
   ]) {
-    assert.deepEqual(await loadLatestRelease({ fetchImpl }), RELEASE_FALLBACK);
+    assert.deepEqual(await loadLatestReleases({ fetchImpl }), RELEASES_FALLBACK);
   }
 });
