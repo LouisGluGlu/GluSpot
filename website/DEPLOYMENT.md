@@ -2,6 +2,7 @@
 
 - 当前产品版本：macOS / iOS / Android 6.53，Windows 6.52；网站包版本：6.53.0（2026-12-03 新版界面：共用应用图标、功能讲解与交互演示、四平台下载卡片）。
 - 下载规则：通过公开 GitHub Releases API 为 Windows、macOS、iOS、Android 分别选择含该平台附件的最高数字版本，包含测试版，跳过草稿与未上传完整的版本；链接与版本文字同步。API 不可用时转到发行列表，不固定旧版。
+- 新版界面部署（2026-12-03）：源码 `9a7d3b6ec9cdee65dc3e5e87ee19cf8432a33fc7` 快进推送到 `main`；[Cloudflare Pages 部署检查](https://github.com/LouisGluGlu/GluSpot/runs/144179083842) 成功。线上 `https://gluspot.top/` 加载 `index-DQzrt14T.js` 与 `index-CG3daovA.css`，与本地正式构建一致；`/assets/icon.png`、`favicon.png` 返回 200；浏览器中下载区解析为 Windows 6.52、macOS / iOS / Android 6.53。正式构建、29 项网站测试（8 项发行选择、17 项时间线、4 项路由／打包）及 Wrangler dry-run 通过。
 - 本轮下载修复验证（2026-10-23）：正式构建、23 项网站测试（5 项发行选择、14 项时间线、4 项路由／打包）及 Wrangler dry-run 通过。公开 API 实测选出 `v6.418`；本地正式构建在浏览器中确认两个下载入口均为 `v6.418`，版本文字同步显示 `6.418`。未改动桌面程序及既有发行附件。
 - 下载修复源码：`d80ade6a32e3df4f00814ceba1be848f85b4911c`；[Cloudflare Pages 部署检查](https://github.com/LouisGluGlu/GluSpot/runs/120444690682) 于 2026-10-23 13:38:02 UTC 成功。部署后刷新 `https://gluspot.top/#download`，线上加载 `index-BgeHY898.js`，两个入口均解析为 `https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.418`，版本文字为 `6.418 · 未签名测试版`；已检查并本地保存下载区截图。
 - 目标仓库：LouisGluGlu/GluSpot，`main`，目录 `website/`。
