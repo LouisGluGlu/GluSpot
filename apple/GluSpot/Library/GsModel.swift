@@ -58,7 +58,16 @@ extension AppModel {
     /// Takes back the newest `n` changes.
     @discardableResult func takeBack(_ n: Int = 1) -> [UndoStep] {
         var out: [UndoStep] = []
+        let had = Set(gsLists.map(\.id))
         for _ in 0..<n { guard let st = undo.pop() else { break }; if let o = st.order { plOrder = o } else { gs.revert(st) }; out.append(st) }
+        // The lists that came back keep their place empty until the page has flown them in.
+        let back = gsLists.map(\.id).filter { !had.contains($0) }
+        if !back.isEmpty {
+            let r = Returning(ids: back)
+            returning = r
+            // Nobody to fly them (the page was gone): they just show.
+            Task { try? await Task.sleep(for: .seconds(5)); if returning?.id == r.id { returning = nil } }
+        }
         return out
     }
 

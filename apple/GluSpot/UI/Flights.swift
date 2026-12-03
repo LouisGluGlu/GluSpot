@@ -6,7 +6,15 @@ struct PieceTrip: Identifiable {
     let arts: [String]
     let from: CGRect
     let to: CGRect
+    /// Taken back: the covers leave the bin (`from`) and settle into the list's place (`to`).
+    var back = false
     let done: () -> Void
+}
+
+/// Lists 撤回 brought back, by id; each 撤回 is a new one.
+struct Returning: Equatable {
+    let id = UUID()
+    let ids: [String]
 }
 
 /// A playlist taken apart: its covers leave one by one from where it was, each on its own arc, turning and
@@ -35,17 +43,20 @@ struct PieceFlight: View {
                 let t = min(1, tl.date.timeIntervalSince(start) / Self.duration)
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(arts.enumerated()), id: \.offset) { i, a in
-                        let p = min(1, max(0, (t - 0.55 * Double(i) / Double(arts.count)) / 0.45)), e = p * p * (3 - 2 * p)
-                        let sx = trip.from.minX + trip.from.width * (0.22 + 0.56 * Double((i * 37) % 100) / 100)
-                        let sy = trip.from.minY + trip.from.height * (0.18 + 0.5 * Double((i * 61) % 100) / 100)
+                        let p = min(1, max(0, (t - 0.55 * Double(i) / Double(arts.count)) / 0.45))
+                        // Taken back, the same path is flown the other way: out of the bin, into the list's place.
+                        let q = trip.back ? 1 - p : p, e = q * q * (3 - 2 * q)
+                        let home = trip.back ? trip.to : trip.from, away = trip.back ? trip.from : trip.to
+                        let sx = home.minX + home.width * (0.22 + 0.56 * Double((i * 37) % 100) / 100)
+                        let sy = home.minY + home.height * (0.18 + 0.5 * Double((i * 61) % 100) / 100)
                         let side: Double = i % 2 == 0 ? 1 : -1, lift = sin(p * .pi) * (70 + Double(i * 29 % 60))
-                        let x = sx + (trip.to.midX - sx) * e + side * lift * 0.45 - origin.x, y = sy + (trip.to.midY - sy) * e - lift - origin.y
+                        let x = sx + (away.midX - sx) * e + side * lift * 0.45 - origin.x, y = sy + (away.midY - sy) * e - lift - origin.y
                         Cover(url: a, px: 200, radius: 14).frame(width: 72, height: 72)
                             .scaleEffect(1 + 0.12 * sin(p * .pi) - 0.82 * e)
                             .rotation3DEffect(.degrees(40 * sin(p * .pi)), axis: (1, 0, 0), perspective: 0.6)
                             .rotationEffect(.degrees(side * (14 + 260 * e)))
                             .shadow(color: .black.opacity(0.3 * (1 - e)), radius: 10 * (1 - e))
-                            .opacity(p >= 1 ? 0 : 1 - 0.5 * max(0, e - 0.6) / 0.4)
+                            .opacity(p >= 1 ? 0 : trip.back ? min(1, (1 - p) / 0.12) : 1 - 0.5 * max(0, e - 0.6) / 0.4)
                             .position(x: x, y: y)
                     }
                 }

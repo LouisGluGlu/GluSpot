@@ -71,6 +71,10 @@ final class AppModel {
         didSet { if let d = try? JSONEncoder().encode(sections) { UserDefaults.standard.set(d, forKey: "home.sections") } }
     }
     var homeCols = UserDefaults.standard.object(forKey: "home.cols") as? Int ?? 4 { didSet { UserDefaults.standard.set(homeCols, forKey: "home.cols") } }
+    /// 撤回动画: a list taken back flies out of the bin into its place. On unless turned off.
+    var undoMotion = UserDefaults.standard.object(forKey: "undo.motion") as? Bool ?? true { didSet { UserDefaults.standard.set(undoMotion, forKey: "undo.motion") } }
+    /// Lists that 撤回 just brought back, waiting for the playlists page to fly them home.
+    var returning: Returning?
     var roamMode = RoamMode.of(UserDefaults.standard.string(forKey: "roam.netease") ?? "") {
         didSet { UserDefaults.standard.set(roamMode.id, forKey: "roam.netease"); roamNext = [] }
     }

@@ -222,12 +222,23 @@ struct UndoSheet: View {
                     }
                 } footer: { Text("点一步，会从最新的一直撤回到它。只撤回本地的改动，已同步到平台的不会撤回。") }
                 Section { Picker("保留步数", selection: $undo.limit) { ForEach(1...UndoLog.most, id: \.self) { Text("\($0)").tag($0) } }.pickerStyle(.segmented) } header: { Text("保留步数") }
+                Section {
+                    @Bindable var model = model
+                    Toggle("撤回动画", isOn: $model.undoMotion)
+                } footer: { Text("撤回删除的歌单时，封面从垃圾桶飞回它原来的位置。") }
             }
             .navigationTitle("撤回")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #else
+            .listStyle(.inset)
             #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
+        #if os(macOS)
+        // A Mac sheet is only as big as its content asks; a list asks for nothing.
+        .frame(width: 480, height: 560)
+        #endif
         .presentationDetents([.medium, .large])
     }
 }

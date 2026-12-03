@@ -96,7 +96,17 @@ struct MacListsPage: View {
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .overlay { if let trip { PieceFlight(trip: trip) { jumps += 1; Haptics.nudge() }.id(trip.id) } }
+        .overlay {
+            if let trip {
+                PieceFlight(trip: trip) {
+                    Haptics.nudge()
+                    // Taken back: the first cover home shows the list again, and the rest settle onto it.
+                    if !trip.back { jumps += 1 } else if model.returning != nil { withAnimation(.compose(0.6, 420)) { model.returning = nil } }
+                }
+                .id(trip.id)
+            }
+        }
+        .onChange(of: model.returning?.id) { _, now in if now != nil { welcome() } }
         .animation(.appleBouncy, value: dragging || showBin)
         .sideSheet(isPresented: $undoOpen) { UndoSheet() }
         .alert("新建歌单", isPresented: $making) {
@@ -214,13 +224,37 @@ struct MacListsPage: View {
         }
     }
 
+    private func waiting(_ id: String) -> Bool { model.undoMotion && model.returning?.ids.contains(id) == true }
+
+    /// 撤回 brought a list back: the bin comes up, then its covers fly out of it into the list's kept place.
+    private func welcome() {
+        guard let r = model.returning else { return }
+        guard model.undoMotion, let id = r.ids.first, let l = model.gs.list(id) else { model.returning = nil; return }
+        showBin = true
+        Task {
+            // The sheet goes and the bin comes up first.
+            try? await Task.sleep(for: .milliseconds(480))
+            guard model.returning?.id == r.id, let to = frames[id], binFrame != .zero else {
+                withAnimation(.compose(0.82, 300)) { model.returning = nil; showBin = false }
+                return
+            }
+            jumps += 1
+            trip = PieceTrip(arts: arts(l), from: binFrame, to: to, back: true) {
+                withAnimation(.compose(0.82, 300)) { trip = nil; showBin = false; model.returning = nil }
+            }
+        }
+    }
+
     private func tile(_ l: GsPlaylist) -> some View {
         var seen: Set<String> = []
         let arts = Array(l.liveSongs.map(\.art).filter { !$0.isEmpty && seen.insert($0).inserted }.prefix(4))
         return Button { model.open(.gs(l.id)) } label: {
             face(l.name, "\(l.count) 首", l.sourceArt, arts, l.platforms, style: model.plCover)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[l.id] = $0 }
-                .opacity(hidden.contains(l.id) ? 0 : 1)
+                .scaleEffect(waiting(l.id) ? 0.86 : 1)
+                .opacity(hidden.contains(l.id) || waiting(l.id) ? 0 : 1)
+                // Its place, kept while the covers fly back to it.
+                .overlay { if waiting(l.id) { RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 2, dash: [7, 6])).transition(.opacity) } }
                 .overlay { if target == l.id { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.tint, lineWidth: 3).padding(-4) } }
                 .scaleEffect(target == l.id ? 1.06 : 1).animation(.appleBouncy, value: target)
         }
