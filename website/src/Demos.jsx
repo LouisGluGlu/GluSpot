@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight, CheckCircle, DotsThree, Heart, MagnifyingGlass, Pause, Play, Queue, SkipBack, SkipForward, Translate, XCircle,
+  ArrowRight, CheckCircle, DotsThree, Heart, MagnifyingGlass, MusicNotes, Pause, Play,
+  Queue, SkipBack, SkipForward, Sparkle, Translate, XCircle,
 } from "@phosphor-icons/react";
 import { SONGS, coverAlt } from "./data.js";
 import { Backdrop, Cover, Fit, Lyrics } from "./Phone.jsx";
@@ -12,6 +13,11 @@ import { useClock } from "./lib/motion.js";
 const LANES = 4;
 const FOUND = { chace: [1, 1, 1, 0], alicks: [1, 0, 1, 1], noah: [1, 1, 0, 1] };
 const SUGGEST = ["rain", "alicks", "airport", "noah"];
+const SCENARIOS = [
+  ["full", "已登录 · 完整可放"],
+  ["trial", "仅限试听片段"],
+  ["guest", "未登录体验"],
+];
 
 function fuzzy(query, text) {
   const needle = query.trim().toLowerCase().replace(/\s+/g, "");
@@ -24,16 +30,15 @@ function fuzzy(query, text) {
 export function SourcesDemo() {
   const [query, setQuery] = useState("rain");
   const [pick, setPick] = useState("chace");
-  const [signedIn, setSignedIn] = useState(true);
-  const [trial, setTrial] = useState(false);
+  const [scenario, setScenario] = useState("full");
   const [round, setRound] = useState(0);
   const results = useMemo(() => SONGS.filter(song => fuzzy(query, `${song.title}${song.artist}${song.album}`)), [query]);
   useEffect(() => { setRound(r => r + 1); if (results.length && !results.some(s => s.tone === pick)) setPick(results[0].tone); }, [query]);
   const song = SONGS.find(s => s.tone === pick) ?? results[0];
-  const direct = signedIn && !trial;
+  const direct = scenario === "full";
   const steps = [
     { title: "已登录平台里能放的版本", text: "优先用你登录过的在线音乐平台，整首可放就直接播放。", state: direct ? "used" : "skipped",
-      why: !signedIn ? "没有登录任何平台" : trial ? "这首只有试听片段" : "整首可放" },
+      why: scenario === "guest" ? "未登录任何平台" : scenario === "trial" ? "这首只有试听片段" : "整首可放" },
     { title: "补全音源", text: "放不了或只有试听时，到补全音源里找同一首：歌手必须对得上，拿不准就不放。", state: direct ? "idle" : "used",
       why: direct ? "不需要" : "找到同一首，歌手一致" },
     { title: "挑音质最高的音轨", text: "同一首有多个音轨时选最好的那条；播放页里随时可以换。", state: "used", why: "已选" },
@@ -66,9 +71,8 @@ export function SourcesDemo() {
       <div className="order-head">
         <span><b>播放顺序</b><small>{song ? `${song.title} · ${song.artist}` : "先选一首"}</small></span>
       </div>
-      <div className="order-toggles">
-        <label className="switch"><input type="checkbox" checked={signedIn} onChange={event => setSignedIn(event.target.checked)} /><span />已登录音乐平台</label>
-        <label className="switch"><input type="checkbox" checked={trial} onChange={event => setTrial(event.target.checked)} /><span />这首只有试听片段</label>
+      <div className="seg small scenario-seg" role="group" aria-label="切换播放条件">
+        {SCENARIOS.map(([value, label]) => <button key={value} type="button" aria-pressed={scenario === value} onClick={() => setScenario(value)}>{label}</button>)}
       </div>
       <ol className="steps">
         {steps.map((step, i) => <li key={step.title} className={step.state}>
@@ -83,6 +87,7 @@ export function SourcesDemo() {
 
 /* ============ 海 · the player, landscape, with the app's lyric settings ============ */
 const WEIGHTS = [["常规", 400], ["中等", 500], ["粗", 700], ["特粗", 900]];
+const SIZES = [["偏小", 85], ["标准", 100], ["偏大", 115], ["特大", 130]];
 const BACKGROUNDS = [["sea", "纯色 · 随副歌变色"], ["solid", "纯色"], ["flow", "灵动"]];
 
 export function PlayerDemo({ motion, songIndex, setSongIndex }) {
@@ -102,7 +107,11 @@ export function PlayerDemo({ motion, songIndex, setSongIndex }) {
         <Backdrop song={song} mode={background} seconds={seconds} />
         <Cover song={song} className="land-cover" alt={coverAlt(song)} />
         <div className="land-right">
-          <div className="land-head"><span><b>{song.title}</b><small>{song.artist}</small></span><Translate size={22} /><Queue size={22} /><Heart size={22} weight="fill" /><DotsThree size={26} weight="bold" /></div>
+          <div className="land-head">
+            <span><b>{song.title}</b><small>{song.artist}</small></span>
+            <button type="button" className={`land-icon-btn${translated ? " on" : ""}`} aria-pressed={translated} aria-label="切换译文显示" onClick={() => setTranslated(v => !v)}><Translate size={22} /></button>
+            <Queue size={22} /><Heart size={22} weight="fill" /><DotsThree size={26} weight="bold" />
+          </div>
           <Lyrics song={song} seconds={seconds} translated={translated} className="land-lyrics"
             look={{ weight, scale: scale / 100, center, blur }} />
           <div className="land-bar glass">
@@ -124,36 +133,81 @@ export function PlayerDemo({ motion, songIndex, setSongIndex }) {
       <div className="setting"><span>字重</span>
         <div className="seg small" role="group" aria-label="歌词字重">{WEIGHTS.map(([label, value]) => <button key={value} type="button" aria-pressed={weight === value} onClick={() => setWeight(value)}>{label}</button>)}</div>
       </div>
-      <div className="setting"><span>字号 {scale}%</span>
-        <input type="range" min="80" max="130" step="5" value={scale} style={{ "--fill": `${(scale - 80) / 50 * 100}%` }} onChange={event => setScale(Number(event.target.value))} aria-label="歌词字号" />
+      <div className="setting"><span>字号</span>
+        <div className="seg small" role="group" aria-label="歌词字号">{SIZES.map(([label, value]) => <button key={value} type="button" aria-pressed={scale === value} onClick={() => setScale(value)}>{label}</button>)}</div>
       </div>
       <div className="setting"><span>对齐</span>
         <div className="seg small" role="group" aria-label="对齐"><button type="button" aria-pressed={!center} onClick={() => setCenter(false)}>左对齐</button><button type="button" aria-pressed={center} onClick={() => setCenter(true)}>居中</button></div>
       </div>
-      <div className="setting toggles">
-        <label className="switch"><input type="checkbox" checked={blur} onChange={event => setBlur(event.target.checked)} /><span />模糊</label>
-        <label className="switch"><input type="checkbox" checked={translated} onChange={event => setTranslated(event.target.checked)} /><span />显示翻译</label>
+      <div className="setting"><span>画面细节</span>
+        <div className="pill-row">
+          <button type="button" className="action-pill" aria-pressed={blur} onClick={() => setBlur(v => !v)}><Sparkle size={15} weight={blur ? "fill" : "regular"} />景深模糊</button>
+          <button type="button" className="action-pill" aria-pressed={translated} onClick={() => setTranslated(v => !v)}><Translate size={15} weight={translated ? "bold" : "regular"} />双语译文</button>
+        </div>
       </div>
     </div>
     <p className="demo-note">横屏布局：左边是封面，右边是歌词，控制是压在歌词下沿的一条玻璃。网页示意，歌词为用户提供的片段，静音演示。</p>
   </div>;
 }
 
-/* ============ 睡眠定时: the same slider as the app (1 + 400·p² minutes) ============ */
+/* ============ 睡眠定时: the same nonlinear curve as the app (1 + 400·p² minutes) ============ */
 const MAX_MINUTES = 401;
 const minutesAt = p => Math.min(MAX_MINUTES, Math.max(1, Math.floor(1 + (MAX_MINUTES - 1) * p * p + 1e-6)));
+const posForMinutes = m => Math.sqrt(Math.max(0, m - 1) / (MAX_MINUTES - 1));
 const lengthLabel = m => m < 60 ? `${m} 分钟` : m % 60 === 0 ? `${m / 60} 小时` : `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+const SLEEP_PRESETS = [[15, "15 分"], [30, "30 分"], [60, "1 小时"], [120, "2 小时"]];
+const EGG_SPARKS = [
+  { x: "14%", d: "0ms", s: "14px", ch: "❤️" },
+  { x: "32%", d: "90ms", s: "11px", ch: "✨" },
+  { x: "52%", d: "40ms", s: "17px", ch: "❤️" },
+  { x: "70%", d: "130ms", s: "12px", ch: "✨" },
+  { x: "86%", d: "60ms", s: "15px", ch: "❤️" },
+];
 
 export function SleepDemo() {
-  const [position, setPosition] = useState(Math.sqrt(29 / 400));
+  const hostRef = useRef(null);
+  const [position, setPosition] = useState(() => posForMinutes(30));
   const [finish, setFinish] = useState(false);
   const minutes = minutesAt(position);
+  const easterEgg = minutes >= MAX_MINUTES;
   const end = new Date(Date.now() + minutes * 60000);
-  return <div className="sleep-demo">
-    <div className="sleep-head"><span>定时停止</span><b>{lengthLabel(minutes)}</b></div>
-    <input type="range" min="0" max="1" step="0.001" value={position} style={{ "--fill": `${position * 100}%` }} onChange={event => setPosition(Number(event.target.value))} aria-label="睡眠定时长度" />
+
+  // Restore to default 30 min once the user scrolls away from the easter egg.
+  useEffect(() => {
+    if (!easterEgg) return;
+    const node = hostRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) setPosition(posForMinutes(30));
+    }, { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [easterEgg]);
+
+  return <div ref={hostRef} className={`sleep-demo${easterEgg ? " egg-on" : ""}`}>
+    {easterEgg && <div className="egg-burst" aria-hidden="true">
+      {EGG_SPARKS.map((sp, i) => <span key={i} style={{ "--x": sp.x, "--d": sp.d, "--s": sp.s }}>{sp.ch}</span>)}
+    </div>}
+    <div className="sleep-head">
+      <span>定时停止</span>
+      <b className={easterEgg ? "egg-time" : ""}>
+        {easterEgg ? <><span className="egg-letters">LSY</span><span className="egg-heart">❤️</span></> : lengthLabel(minutes)}
+      </b>
+    </div>
+    <div className="sleep-presets" role="group" aria-label="快捷时长">
+      {SLEEP_PRESETS.map(([m, label]) => <button key={m} type="button" className="preset-pill" aria-pressed={minutes === m} onClick={() => setPosition(posForMinutes(m))}>{label}</button>)}
+    </div>
+    <div className="scrub-track" style={{ "--fill": `${(position * 100).toFixed(2)}%` }}>
+      <span className="scrub-fill" aria-hidden="true" />
+      <span className="scrub-knob" aria-hidden="true" />
+      <input type="range" min="0" max="1" step="0.001" value={position} onChange={event => setPosition(Number(event.target.value))} aria-label="睡眠定时长度" />
+    </div>
     <div className="sleep-scale"><small>1 分钟</small><small>6 小时 41 分</small></div>
-    <label className="switch"><input type="checkbox" checked={finish} onChange={event => setFinish(event.target.checked)} /><span />播完本首再停止</label>
+    <button type="button" className="action-pill full" aria-pressed={finish} onClick={() => setFinish(v => !v)}>
+      <MusicNotes size={15} weight={finish ? "fill" : "regular"} />
+      <span>播完本首再停止</span>
+      <em>{finish ? "已开启" : "到点即停"}</em>
+    </button>
     <p className="fine">{finish ? "到点后播完当前这首再停" : `约 ${end.getHours()}:${String(end.getMinutes()).padStart(2, "0")} 停止`}，结束前音量渐弱。</p>
   </div>;
 }

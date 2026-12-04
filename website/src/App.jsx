@@ -147,12 +147,12 @@ export function App() {
           <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT 开源</a>
         </div>
         <div className="credits">
-          <p>演示音乐：
+          <p><strong>官方与法律声明</strong>：GluSpot 为基于 <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT 协议</a> 发布的自由开源客户端项目，仅提供本地播放界面与交互能力，不自建、存储、托管、分发或转码任何音频、歌词及视听内容，亦不提供任何付费内容破解或权限绕过服务。所有在线曲库与媒体资源均由用户依自身合法账号权限直接访问并受对应服务条款约束；用户使用本软件所产生的全部行为及合规责任均由用户自行承担。本软件按「现状（AS IS）」提供，开发者不对第三方接口变更、服务可用性及任何直接或间接损失承担担保或连带责任。</p>
+          <p><strong>版权与展示声明</strong>：本页演示所用曲目（
             <a href="https://chace.lnk.to/BelatedSuffocation" target="_blank" rel="noreferrer">Chace · The Rain Song</a> /{" "}
             <a href="https://alicks14.bandcamp.com/track/ibuprofen" target="_blank" rel="noreferrer">Alicks · Ibuprofen</a> /{" "}
             <a href="https://soundcloud.com/goodboynoah/airport-bar-prod-by-evil-needle" target="_blank" rel="noreferrer">goodboy noah · Airport Bar</a>
-            。专辑封面与歌词版权归各自权利人所有；网页演示不播放音频。</p>
-          <p>页面中的手机、播放页、搜索、首页卡片与 Mac 岛均为依据应用界面重绘的网页示意，不是应用截图；搜索结果中的曲库分布为示意数据，模拟桌面为生成插画。图标来自 GluSpot 应用。</p>
+            ）之封面与歌词节选仅作静默界面功能示意，不提供音频流播放或下载，相关著作权归原权利人所有。若涉及版权主张或安全问题，请通过 <a href={`${REPO}/issues`} target="_blank" rel="noreferrer">GitHub Issues</a> 或 <a href={`${REPO}/blob/main/SECURITY.md`} target="_blank" rel="noreferrer">SECURITY.md</a> 联系，我们将在核实后及时处理。</p>
         </div>
       </div>
     </footer>

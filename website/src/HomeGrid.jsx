@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, ArrowsOutSimple, Minus, Trash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowsOutSimple, Check, Minus, SlidersHorizontal, Sparkle, Trash } from "@phosphor-icons/react";
 import { ASSET, SONGS } from "./data.js";
 import { Cover } from "./Phone.jsx";
 
@@ -133,8 +133,14 @@ export function HomeGrid() {
       <div className="seg small" role="group" aria-label="列数">
         {[4, 3, 2].map(n => <button key={n} type="button" aria-pressed={cols === n} onClick={() => pickCols(n)}>{n} 列</button>)}
       </div>
-      <button type="button" className="chip-toggle" aria-pressed={editing} onClick={() => setEditing(v => !v)}>{editing ? "完成" : "编辑首页"}</button>
-      <label className="switch"><input type="checkbox" checked={flight} onChange={event => setFlight(event.target.checked)} /><span />撤回动画</label>
+      <button type="button" className="action-pill" aria-pressed={editing} onClick={() => setEditing(v => !v)}>
+        {editing ? <Check size={15} weight="bold" /> : <SlidersHorizontal size={15} />}
+        <span>{editing ? "完成编辑" : "编辑首页"}</span>
+      </button>
+      <button type="button" className="action-pill push-right" aria-pressed={flight} onClick={() => setFlight(v => !v)}>
+        <Sparkle size={15} weight={flight ? "fill" : "regular"} />
+        <span>撤回飞回动画</span>
+      </button>
     </div>
     <div ref={host} className="home-cards" style={{ "--cols": cols }}>
       {cards.map(card => <Card key={card.id} card={card} cols={cols} editing={editing} returning={returning === card.id} onResize={resize} onRemove={remove} />)}
