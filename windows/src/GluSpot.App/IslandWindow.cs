@@ -398,7 +398,7 @@ public sealed partial class IslandWindow : Window
             // Follow a bar that slides 1:1 (§ 5.1): the live rectangle against the resting one.
             var (finder, taskbar) = _probe.Live();
             if (place == IslandPlacement.Finder && finder is { } f && d.FinderBar is { } fr) compact = compact.Offset(0, f.Top - fr.Top);
-            if (place == IslandPlacement.Tasker && taskbar is { } t && d.Taskbar is { } tr) compact = compact.Offset(0, t.Top - tr.Top);
+            if (place == IslandPlacement.Tasker && taskbar is { } lt && d.Taskbar is { } tr) compact = compact.Offset(0, lt.Top - tr.Top);
             if (_expanded && Math.Abs(compact.Top - IslandGeometry.Compact(place, d, _measure, Stored).Top) > 2) _expanded = false;
         }
         var open = IslandGeometry.Open(place, compact, d, _measure);
