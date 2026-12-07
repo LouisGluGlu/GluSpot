@@ -804,6 +804,7 @@ public sealed partial class IslandWindow : Window
                 Paint();
                 await Task.Delay(400);
                 Shot($"{p}-{look}-compact".ToLowerInvariant());
+                CrashLog.Write("smoke", $"sizes {p}: drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}; window {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}; client {AppWindow.ClientSize.Width}x{AppWindow.ClientSize.Height}; xaml {_root.ActualWidth:0.#}x{_root.ActualHeight:0.#} @ {_root.XamlRoot?.RasterizationScale}; shell {_shell.Margin.Left:0.#},{_shell.Margin.Top:0.#} {_shell.ActualWidth:0.#}x{_shell.ActualHeight:0.#}");
                 Toggle();
                 Paint();
                 await Task.Delay(400);
