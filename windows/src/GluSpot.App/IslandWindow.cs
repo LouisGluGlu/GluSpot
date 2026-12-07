@@ -47,28 +47,36 @@ public sealed partial class IslandWindow : Window
     private Box _grabRect, _dragRect;
     private IslandPlacement _preview;
 
-    // Visual tree.
-    // Alpha 1/255, not 0: XAML then repaints the whole window on every resize, so no stale pixels from the
-    // previous size stay in the corners the island leaves empty.
-    private readonly Grid _root = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
-    private readonly Grid _shell = new();
-    private readonly Border _glass = new() { BorderThickness = new Thickness(1) };
+    // Visual tree: the shadow rings, then the island (glass, inner glow, face, compact and open content).
+    private readonly Grid _root = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    private readonly Grid _shadow = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+    private readonly Grid _shell = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Border _glass = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };
+    private readonly Border _glow = new() { BorderThickness = new Thickness(3), IsHitTestVisible = false };
     private readonly Border _face = new();
     private readonly Grid _compact = new();
-    private readonly Border _cover = new() { CornerRadius = new CornerRadius(4) };
-    private readonly ImageBrush _coverBrush = new() { Stretch = Stretch.UniformToFill };
-    private readonly TextBlock _line = Text(15, FontWeights.Bold);
+    private readonly IslandCover _cover = new();
+    private readonly IslandLyric _line = new();
     private readonly TextBlock _trans = Text(11, FontWeights.SemiBold);
-    private readonly Grid _open = new() { Visibility = Visibility.Collapsed };
-    private readonly Border _openCover = new() { Width = 30, Height = 30, CornerRadius = new CornerRadius(7) };
-    private readonly ImageBrush _openCoverBrush = new() { Stretch = Stretch.UniformToFill };
+    private readonly Grid _open = new() { Opacity = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private readonly IslandCover _openCover = new();
     private readonly TextBlock _title = Text(13, FontWeights.Bold);
     private readonly TextBlock _artist = Text(10, FontWeights.SemiBold);
-    private readonly Button _pause = Transport("");
-    private readonly Button _next = Transport("");
-    private readonly TextBlock[] _rows = [Text(13, FontWeights.SemiBold), Text(16, FontWeights.Bold), Text(13, FontWeights.SemiBold)];
-    private string _coverUrl = "";
+    private readonly IslandKey _prev = new(IslandGlyphs.Kind.Previous, 24);
+    private readonly IslandKey _play = new(IslandGlyphs.Kind.Play, 36);
+    private readonly IslandKey _next = new(IslandGlyphs.Kind.Next, 24);
+    private readonly TextBlock _rowPrev = Text(11, FontWeights.SemiBold);
+    private readonly IslandLyric _rowLine = new();
+    private readonly TextBlock _rowNext = Text(11, FontWeights.SemiBold);
+    private Color _ink = Colors.White;
+    private Color? _edge;
     private int _lineIndex = -2;
+
+    // The outline's spring between folded and open (MacIsland.spring: response 0.34 s, damping 0.76).
+    private Box _shownRect, _from, _to;
+    private DateTime _morphAt = DateTime.MinValue;
+    private bool _morphWanted;
+    private const double MorphSeconds = 0.7;
 
     public IslandWindow()
     {
@@ -145,71 +153,63 @@ public sealed partial class IslandWindow : Window
         IsHitTestVisible = false,
     };
 
-    private static Button Transport(string glyph) => new()
-    {
-        Content = new FontIcon { Glyph = glyph, FontSize = 16 },
-        Width = 36,
-        Height = 36,
-        Padding = new Thickness(0),
-        CornerRadius = new CornerRadius(18),
-        Background = new SolidColorBrush(Colors.Transparent),
-        BorderThickness = new Thickness(0),
-    };
-
     private void BuildTree()
     {
-        _cover.Background = _coverBrush;
-        _openCover.Background = _openCoverBrush;
-
-        // Compact: cover, then the line centred in the rest (the translation under it on top).
+        // Compact: cover, then the line in the rest (the translation under it on top).
         _compact.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _compact.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1, Margin = new Thickness(10, 0, 10, 0) };
-        _line.HorizontalAlignment = HorizontalAlignment.Center;
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 1, Margin = new Thickness(10, 0, 0, 0) };
         _trans.HorizontalAlignment = HorizontalAlignment.Center;
-        _trans.Opacity = 0.7;
+        _trans.TextAlignment = TextAlignment.Center;
         words.Children.Add(_line);
         words.Children.Add(_trans);
         Grid.SetColumn(words, 1);
+        _cover.VerticalAlignment = VerticalAlignment.Center;
         _compact.Children.Add(_cover);
         _compact.Children.Add(words);
 
-        // Expanded: cover, title and artist, pause and next; three lyric rows.
-        _open.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _open.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        _open.Padding = new Thickness(12, 11, 12, 8);
+        // Open (MacIslandView.expanded): cover 30 (corner 7), title 13 bold and artist 10 semibold 9 apart,
+        // the transport at the right; under it the previous line, the sung line at 18 and the next line.
+        _open.Padding = new Thickness(12, 11, 12, 0);
+        var stack = new StackPanel();
         var head = new Grid { ColumnSpacing = 12 };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var names = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+        _openCover.Size(30, 7);
+        var names = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(_title);
         names.Children.Add(_artist);
-        _artist.Opacity = 0.55;
         Grid.SetColumn(names, 1);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Margin = new Thickness(0, 0, 4, 0) };
-        buttons.Children.Add(_pause);
-        buttons.Children.Add(_next);
-        Grid.SetColumn(buttons, 2);
-        _pause.Click += (_, _) => App.Playback.TogglePause();
+        var keys = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 * 0.75, Margin = new Thickness(0, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        keys.Children.Add(_prev);
+        keys.Children.Add(_play);
+        keys.Children.Add(_next);
+        Grid.SetColumn(keys, 2);
+        _prev.Click += (_, _) => _ = App.Playback.PreviousAsync();
+        _play.Click += (_, _) => App.Playback.TogglePause();
         _next.Click += (_, _) => _ = App.Playback.NextAsync();
         head.Children.Add(_openCover);
         head.Children.Add(names);
-        head.Children.Add(buttons);
-        var rows = new StackPanel { Spacing = 4, Margin = new Thickness(2, 8, 2, 0) };
-        foreach (var r in _rows) rows.Children.Add(r);
-        _rows[0].Opacity = 0.45;
-        _rows[2].Opacity = 0.45;
-        Grid.SetRow(rows, 1);
-        _open.Children.Add(head);
-        _open.Children.Add(rows);
+        head.Children.Add(keys);
+        var rows = new StackPanel { Spacing = 10, Margin = new Thickness(2, 8, 2, 0) };
+        _rowPrev.HorizontalAlignment = HorizontalAlignment.Center;
+        _rowNext.HorizontalAlignment = HorizontalAlignment.Center;
+        _rowPrev.Opacity = 0.22;
+        _rowNext.Opacity = 0.22;
+        rows.Children.Add(_rowPrev);
+        rows.Children.Add(_rowLine);
+        rows.Children.Add(_rowNext);
+        stack.Children.Add(head);
+        stack.Children.Add(rows);
+        _open.Children.Add(stack);
 
-        _shell.HorizontalAlignment = HorizontalAlignment.Left;
-        _shell.VerticalAlignment = VerticalAlignment.Top;
         _shell.Children.Add(_glass);
         _shell.Children.Add(_face);
+        _shell.Children.Add(_glow);
         _shell.Children.Add(_compact);
         _shell.Children.Add(_open);
+        _root.Children.Add(_shadow);
         _root.Children.Add(_shell);
 
         _shell.PointerPressed += OnPressed;
@@ -273,19 +273,12 @@ public sealed partial class IslandWindow : Window
             _measure = IslandMeasure.Of(song, Sheet, App.Settings.ShowTranslation);
             _lineIndex = -2;
         }
-        if (song is { } s && s.ArtworkUrl != _coverUrl)
-        {
-            _coverUrl = s.ArtworkUrl;
-            var img = Format.Cover(s.ArtworkUrl, 96);
-            _coverBrush.ImageSource = img;
-            _openCoverBrush.ImageSource = img;
-        }
-        // No cover yet: a quiet grey square where it will be.
-        _cover.Background = _coverBrush.ImageSource is null ? new SolidColorBrush(Color.FromArgb(90, 128, 128, 128)) : _coverBrush;
-        _openCover.Background = _openCoverBrush.ImageSource is null ? new SolidColorBrush(Color.FromArgb(90, 128, 128, 128)) : _openCoverBrush;
+        _cover.SetCover(song?.ArtworkUrl ?? "");
+        _openCover.SetCover(song?.ArtworkUrl ?? "");
         _title.Text = song?.Title ?? "";
         _artist.Text = song?.Artist ?? "";
-        ((FontIcon)_pause.Content).Glyph = p.IsPlaying ? "" : "";
+        var kind = p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play;
+        if (_play.Kind != kind) _play.SetKind(kind);
         Layout();
     }
 
@@ -296,6 +289,7 @@ public sealed partial class IslandWindow : Window
         App.Settings.Save();
         _fullscreen.ManualChange();
         _place = place;
+        _expanded = false;
         Layout();
     }
 
@@ -311,14 +305,18 @@ public sealed partial class IslandWindow : Window
         FollowPress();
         UpdateLyric();
         Layout();
+        _cover.Tick();
+        _openCover.Tick();
+        _prev.Tick();
+        _play.Tick();
+        _next.Tick();
         if (IsBar(_place) && now - _sampledAt > TimeSpan.FromMilliseconds(400) && !_dragging)
         {
             _sampledAt = now;
             var bar = _place == IslandPlacement.Finder ? _desk?.Desk.StatusStrip : _desk?.Desk.Taskbar;
             if (bar is { } b)
             {
-                var r = new Box(_drawn.X, _drawn.Y, _drawn.X + _drawn.Width, _drawn.Y + _drawn.Height);
-                var m = ScreenSampler.Sample(b, r, _place == IslandPlacement.Finder);
+                var m = ScreenSampler.Sample(b, _shownRect, _place == IslandPlacement.Finder);
                 if (m is not null && m != _material) { _material = m; Paint(); }
             }
         }
@@ -371,6 +369,24 @@ public sealed partial class IslandWindow : Window
 
     // Layout
 
+    /// <summary>Spring step response (response 0.34 s, damping 0.76): 0 → 1 with a slight overshoot.</summary>
+    private static double Spring(double t)
+    {
+        if (t <= 0) return 0;
+        const double zeta = 0.76;
+        var w = 2 * Math.PI / 0.34;
+        var wd = w * Math.Sqrt(1 - zeta * zeta);
+        return 1 - Math.Exp(-zeta * w * t) * (Math.Cos(wd * t) + zeta * w / wd * Math.Sin(wd * t));
+    }
+
+    private static Box Lerp(Box a, Box b, double k) => new(a.Left + (b.Left - a.Left) * k, a.Top + (b.Top - a.Top) * k,
+        a.Right + (b.Right - a.Right) * k, a.Bottom + (b.Bottom - a.Bottom) * k);
+
+    /// <summary>Room for the shadow around a floating island; none at the screen edge or bare in a bar.</summary>
+    private double ShadowMargin(IslandPlacement place) =>
+        place == IslandPlacement.Top || (IsBar(place) && !_expanded) || App.Settings.IslandAppearance == IslandAppearance.Solid && place == IslandPlacement.Top
+            ? 0 : Math.Ceiling(14 * Scale);
+
     private void Layout()
     {
         if (_hidden || _desk is null) return;
@@ -386,52 +402,120 @@ public sealed partial class IslandWindow : Window
             if (_expanded && Math.Abs(compact.Top - IslandGeometry.Compact(place, d, _measure, Stored).Top) > 2) _expanded = false;
         }
         var open = IslandGeometry.Open(place, compact, d, _measure);
-        var shown = _expanded ? open : compact;
-        var frame = _expanded && IsBar(place) ? open.Union(compact) : shown;
-        var rect = new RectInt32((int)Math.Round(frame.Left), (int)Math.Round(frame.Top),
-            Math.Max(1, (int)Math.Round(frame.Width)), Math.Max(1, (int)Math.Round(frame.Height)));
+        var target = _expanded ? open : compact;
+
+        // A click springs the outline from where it is drawn to the new shape.
+        if (_morphWanted)
+        {
+            _morphWanted = false;
+            _from = _shownRect.Width > 0 ? _shownRect : target;
+            _to = target;
+            _morphAt = DateTime.UtcNow;
+        }
+        var t = (DateTime.UtcNow - _morphAt).TotalSeconds;
+        var morphing = t < MorphSeconds && !_dragging;
+        if (morphing) _to = target;
+        var shown = morphing ? Lerp(_from, _to, Spring(t)) : target;
+        _shownRect = shown;
+
+        var m = ShadowMargin(place);
+        var span = morphing ? _from.Union(_to) : shown;
+        if (_expanded && IsBar(place)) span = span.Union(compact);
+        var sc = d.Screen;
+        var frame = span.Inflate(m);
+        frame = new Box(Math.Max(sc.Left, frame.Left), Math.Max(sc.Top, frame.Top), Math.Min(sc.Right, frame.Right), Math.Min(sc.Bottom, frame.Bottom));
+        var rect = new RectInt32((int)Math.Floor(frame.Left), (int)Math.Floor(frame.Top),
+            Math.Max(1, (int)Math.Ceiling(frame.Right) - (int)Math.Floor(frame.Left)), Math.Max(1, (int)Math.Ceiling(frame.Bottom) - (int)Math.Floor(frame.Top)));
         if (!rect.Equals(_drawn))
         {
             _drawn = rect;
             AppWindow.MoveAndResize(rect);
         }
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
-        _shell.Margin = new Thickness((shown.Left - frame.Left) / k, (shown.Top - frame.Top) / k, 0, 0);
-        _shell.Width = Math.Round(shown.Width) / k;
-        _shell.Height = Math.Round(shown.Height) / k;
-        Shape(place, shown.Height / k);
+        double x = (shown.Left - rect.X) / k, y = (shown.Top - rect.Y) / k, w = shown.Width / k, h = shown.Height / k;
+        _shell.Margin = new Thickness(x, y, 0, 0);
+        _shell.Width = Math.Max(1, w);
+        _shell.Height = Math.Max(1, h);
+        _shell.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, Math.Max(1, w), Math.Max(1, h)) };
+
+        // Folded and open content cross-fade while the outline springs; the open card is laid out at its full
+        // size at once and held inside the outline.
+        var openness = morphing ? (_expanded ? Math.Clamp((t - 0.06) / 0.25, 0, 1) : 1 - Math.Clamp(t / 0.18, 0, 1)) : _expanded ? 1 : 0;
+        _open.Opacity = openness;
+        _compact.Opacity = 1 - Math.Clamp(openness * 1.6, 0, 1);
+        _open.IsHitTestVisible = _expanded;
+        _compact.Visibility = openness >= 1 ? Visibility.Collapsed : Visibility.Visible;
+        _open.Visibility = openness <= 0 ? Visibility.Collapsed : Visibility.Visible;
+        _open.Width = open.Width / k;
+        _open.Height = open.Height / k;
+        _compact.Width = compact.Width / k;
+        _compact.Height = compact.Height / k;
+        _compact.HorizontalAlignment = HorizontalAlignment.Left;
+        _compact.VerticalAlignment = VerticalAlignment.Top;
+        Shape(place, compact.Height / k, w, h, m > 0 ? m / k : 0);
     }
 
     private IslandPlacement _shapedPlace = (IslandPlacement)(-1);
     private bool _shapedOpen;
     private double _shapedHeight;
 
-    /// <summary>Corners, the compact layout and the face, when the place or state changed.</summary>
-    private void Shape(IslandPlacement place, double h)
+    /// <summary>Corners, shadow, the compact layout and the face, as the outline changes.</summary>
+    private void Shape(IslandPlacement place, double compactH, double w, double h, double margin)
     {
-        if (place == _shapedPlace && _expanded == _shapedOpen && Math.Abs(h - _shapedHeight) < 0.5) return;
-        _shapedPlace = place;
-        _shapedOpen = _expanded;
-        _shapedHeight = h;
-        var (top, bottom) = IslandGeometry.Corners(place, _expanded, h);
+        // Corners follow the outline's height while it springs (a capsule opens into the card).
+        var openish = h > compactH + 8;
+        var (top, bottom) = IslandGeometry.Corners(place, openish, h);
+        if (!openish && place == IslandPlacement.Free) top = bottom = h / 2;
         var c = new CornerRadius(top, top, bottom, bottom);
         _glass.CornerRadius = c;
+        _glow.CornerRadius = c;
         _face.CornerRadius = c;
-        _shell.CornerRadius = c;
-        _compact.Visibility = _expanded ? Visibility.Collapsed : Visibility.Visible;
-        _open.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
-        // Cover inset 4 (6 when free); in a bar the cover is the bar's height less 8.
+        Shadow(margin, w, h, c);
+        if (place == _shapedPlace && _expanded == _shapedOpen && Math.Abs(compactH - _shapedHeight) < 0.5) return;
+        _shapedPlace = place;
+        _shapedOpen = _expanded;
+        _shapedHeight = compactH;
+        // Cover inset 4 (6 when free); in a bar the cover is the bar's height less 8 at 6 from the end.
         var inset = place == IslandPlacement.Free ? 6 : 4;
         var both = place == IslandPlacement.Top && _measure.Translated;
-        var side = Math.Max(8, (both ? h - 15 : h) - inset * 2);
-        _cover.Width = side;
-        _cover.Height = side;
-        _cover.CornerRadius = new CornerRadius(Math.Min(5, side / 5));
-        _cover.Margin = new Thickness(IsBar(place) ? 6 : inset, 0, 0, 0);
-        _line.FontSize = IsBar(place) ? 13 : 15;
-        _line.HorizontalAlignment = IsBar(place) ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        var bar = IsBar(place);
+        var side = bar ? compactH - 8 : Math.Max(8, (both ? compactH - 15 : compactH) - inset * 2);
+        _cover.Size(side, bar ? 4 : Math.Min(5, side / 5));
+        _cover.Margin = new Thickness(bar ? 6 : inset, 0, 0, 0);
+        ((FrameworkElement)_line.Parent).Margin = new Thickness(bar ? 8 : 10, 0, bar ? 6 : 10, 0);
+        _line.Centered = !bar;
         _trans.Visibility = both ? Visibility.Visible : Visibility.Collapsed;
         Paint();
+    }
+
+    private double _shadowW, _shadowH, _shadowM = -1;
+
+    /// <summary>A soft shadow (Mac: black 16 %, radius 10, 3 down) as rings outside the outline only, so the
+    /// glass inside is never darkened.</summary>
+    private void Shadow(double margin, double w, double h, CornerRadius c)
+    {
+        if (Math.Abs(w - _shadowW) < 0.5 && Math.Abs(h - _shadowH) < 0.5 && margin == _shadowM) return;
+        _shadowW = w;
+        _shadowH = h;
+        _shadowM = margin;
+        _shadow.Children.Clear();
+        _shadow.Margin = _shell.Margin;
+        _shadow.Width = w;
+        _shadow.Height = h;
+        if (margin <= 0) return;
+        const int rings = 10;
+        for (var i = 1; i <= rings; i++)
+        {
+            var a = 0.16 * 255 * Math.Exp(-(i - 1) * 0.38) * 0.42;
+            _shadow.Children.Add(new Border
+            {
+                Margin = new Thickness(-i, -i + 3, -i, -i - 3),
+                BorderThickness = new Thickness(1),
+                BorderBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(a), 0, 0, 0)),
+                CornerRadius = new CornerRadius(c.TopLeft + i, c.TopRight + i, c.BottomRight + i, c.BottomLeft + i),
+                IsHitTestVisible = false,
+            });
+        }
     }
 
     // Look
@@ -481,70 +565,88 @@ public sealed partial class IslandWindow : Window
         var field = blackTop ? null : Field();
         Rgb face = blackTop ? Rgb.Black : field ?? (Dark || solid ? Rgb.Black : new Rgb(0.957, 0.957, 0.957));
         var ink = blackTop ? Rgb.White : InkFor(face);
-        var h = Math.Max(1, _shell.Height is double v && !double.IsNaN(v) ? v : 36);
+        var h = Math.Max(1, double.IsNaN(_shell.Height) ? 36 : _shell.Height);
+        var open = _expanded;
+        var fade = open ? 15 : 12;
+        Rgb? edge = face;
 
-        if (IsBar(place) && !_expanded)
+        if (IsBar(place) && !open)
         {
             // In a bar: no face; cover and line in the bar's ink; clear glass only under the pointer,
             // fainter over a clear bar so it never reads as a grey brick (§ 6.2.4).
-            var barColor = _material is { } m ? new Rgb(m.R / 255.0, m.G / 255.0, m.B / 255.0) : Rgb.Black;
+            var barColor = _material is { } bm ? new Rgb(bm.R / 255.0, bm.G / 255.0, bm.B / 255.0) : Rgb.Black;
             ink = InkFor(barColor);
+            edge = null;
             _face.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-            _glass.Visibility = _hover || _dragging ? Visibility.Visible : Visibility.Collapsed;
+            var hover = _hover || _dragging;
+            _glass.Visibility = hover ? Visibility.Visible : Visibility.Collapsed;
+            _glow.Visibility = _glass.Visibility;
             GlassLook(atTop: false, strength: ClearBar ? 0.6 : 1);
         }
-        else if (IsBar(place))
+        else if (IsBar(place) && _material is { } m && !ClearBar)
         {
-            // The card out of a bar: over a clear bar, high-clarity glass; else the bar's own colour.
+            // The card out of a solid or translucent bar takes the bar's colour.
+            var c = new Rgb(m.R / 255.0, m.G / 255.0, m.B / 255.0);
             _glass.Visibility = Visibility.Visible;
+            _glow.Visibility = Visibility.Visible;
             GlassLook(atTop: false, strength: 1);
-            if (_material is { } m && !ClearBar)
-            {
-                var c = new Rgb(m.R / 255.0, m.G / 255.0, m.B / 255.0);
-                _face.Background = new SolidColorBrush(Ui(c, Math.Max(0.85, m.Alpha)));
-                ink = InkFor(c);
-            }
-            else if (solid) _face.Background = new SolidColorBrush(Ui(face));
-            else _face.Background = BottomFade(face, h, 15);
+            _face.Background = new SolidColorBrush(Ui(c, Math.Max(0.85, m.Alpha)));
+            ink = InkFor(c);
+            edge = c;
         }
         else if (solid)
         {
             _glass.Visibility = Visibility.Collapsed;
+            _glow.Visibility = Visibility.Collapsed;
             _face.Background = flaredTop ? Hairline(face, h) : new SolidColorBrush(Ui(face));
         }
         else
         {
             _glass.Visibility = Visibility.Visible;
+            _glow.Visibility = Visibility.Visible;
             GlassLook(atTop, strength: 1);
-            _face.Background = flaredTop ? Hairline(face, h, fadeBottom: _expanded ? 15 : 12) : BottomFade(face, h, _expanded ? 15 : 12);
+            _face.Background = flaredTop ? Hairline(face, h, fadeBottom: fade) : BottomFade(face, h, fade);
         }
 
-        var inkBrush = new SolidColorBrush(Ui(ink, ink == Rgb.White ? 1 : 0.96));
-        _line.Foreground = inkBrush;
-        _trans.Foreground = inkBrush;
+        var inkColor = Ui(ink, ink == Rgb.White ? 1 : 0.96);
+        _ink = inkColor;
+        _edge = edge is { } e ? Ui(e) : null;
+        var inkBrush = new SolidColorBrush(inkColor);
+        _trans.Foreground = new SolidColorBrush(Color.FromArgb((byte)(0.62 * 255), inkColor.R, inkColor.G, inkColor.B));
         _title.Foreground = inkBrush;
-        _artist.Foreground = inkBrush;
-        foreach (var r in _rows) r.Foreground = inkBrush;
-        ((FontIcon)_pause.Content).Foreground = inkBrush;
-        ((FontIcon)_next.Content).Foreground = inkBrush;
+        _artist.Foreground = new SolidColorBrush(Color.FromArgb((byte)(0.55 * 255), inkColor.R, inkColor.G, inkColor.B));
+        _rowPrev.Foreground = inkBrush;
+        _rowNext.Foreground = inkBrush;
+        _prev.SetInk(inkColor);
+        _play.SetInk(inkColor);
+        _next.SetInk(inkColor);
+        _lineIndex = -2;
     }
 
-    /// <summary>The clear glass layer: a faint sheen and a 1 px rim lit from above (dim at a screen edge).</summary>
+    /// <summary>The clear glass (MacClearGlass): a faint sheen, a soft inner glow and a 1 px rim lit from above
+    /// (dim at a screen edge).</summary>
     private void GlassLook(bool atTop, double strength)
     {
+        byte A(double a) => (byte)Math.Round(Math.Clamp(a * strength, 0, 1) * 255);
         var sheen = new LinearGradientBrush { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
-        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)(0.10 * 255 * strength), 255, 255, 255), Offset = 0 });
-        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)(0.03 * 255 * strength), 255, 255, 255), Offset = 0.5 });
-        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)(0.07 * 255 * strength), 255, 255, 255), Offset = 1 });
+        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.10), 255, 255, 255), Offset = 0 });
+        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.03), 255, 255, 255), Offset = 0.5 });
+        sheen.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.07), 255, 255, 255), Offset = 1 });
         var rim = new LinearGradientBrush { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
-        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)((atTop ? 0.15 : 0.8) * 255 * strength), 255, 255, 255), Offset = 0 });
-        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)(0.18 * 255 * strength), 255, 255, 255), Offset = 0.5 });
-        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb((byte)(0.5 * 255 * strength), 255, 255, 255), Offset = 1 });
+        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(atTop ? 0.15 : 0.8), 255, 255, 255), Offset = 0 });
+        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.18), 255, 255, 255), Offset = 0.5 });
+        rim.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.5), 255, 255, 255), Offset = 1 });
         _glass.Background = sheen;
         _glass.BorderBrush = rim;
+        // The inner glow: a 6 px white 22 % stroke blurred by 4, inside the outline; drawn as a soft 3 px band.
+        var glow = new LinearGradientBrush { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
+        glow.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(atTop ? 0.04 : 0.12), 255, 255, 255), Offset = 0 });
+        glow.GradientStops.Add(new GradientStop { Color = Color.FromArgb(A(0.07), 255, 255, 255), Offset = 1 });
+        _glow.BorderBrush = glow;
     }
 
-    /// <summary>The face solid down to the bottom band, then easing into the glass lip (fade × 0.6 inset, feathered).</summary>
+    /// <summary>The face over the glass (Mac's mask: the shape inset 0.6 × fade from the bottom, blurred by
+    /// 0.55 × fade): solid to the lip, then easing into clear glass along the bottom edge only.</summary>
     private static LinearGradientBrush BottomFade(Rgb face, double h, double fade)
     {
         var lip = Math.Clamp(fade * 0.6 / h, 0.02, 0.4);
@@ -552,7 +654,8 @@ public sealed partial class IslandWindow : Window
         var b = new LinearGradientBrush { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
         b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = 0 });
         b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = Math.Max(0, 1 - lip - feather) });
-        b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = 1 - lip * 0.2 });
+        b.GradientStops.Add(new GradientStop { Color = Ui(face, 0.5), Offset = Math.Max(0, 1 - lip) });
+        b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = Math.Min(1, 1 - lip + feather) });
         return b;
     }
 
@@ -567,8 +670,10 @@ public sealed partial class IslandWindow : Window
         if (fadeBottom > 0)
         {
             var lip = Math.Clamp(fadeBottom * 0.6 / h, 0.02, 0.4);
-            b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = Math.Max(0.1, 1 - lip - Math.Clamp(fadeBottom * 0.55 / h, 0.02, 0.3)) });
-            b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = 1 - lip * 0.2 });
+            var feather = Math.Clamp(fadeBottom * 0.55 / h, 0.02, 0.3);
+            b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = Math.Max(0.1, 1 - lip - feather) });
+            b.GradientStops.Add(new GradientStop { Color = Ui(face, 0.5), Offset = Math.Max(0.1, 1 - lip) });
+            b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = Math.Min(1, 1 - lip + feather) });
         }
         else b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = 1 });
         return b;
@@ -580,19 +685,25 @@ public sealed partial class IslandWindow : Window
     {
         var p = App.Playback;
         var lines = Sheet.Lines;
-        var pos = _demo is { } demo ? demo.AtMs : (int)p.Position.TotalMilliseconds + Reading.LeadMs;
-        var i = Sheet.IndexAt(pos);
-        if (i == _lineIndex) return;
-        _lineIndex = i;
-        string At(int k) => k >= 0 && k < lines.Count ? lines[k].Text : "";
-        var current = i >= 0 ? At(i) : Song?.Title ?? "";
-        if (lines.Count == 0) current = Song is { } s ? $"{s.Title} - {s.Artist}" : "";
-        _line.Text = current;
-        _trans.Text = i >= 0 && i < lines.Count ? lines[i].Translation : "";
-        _rows[0].Text = At(i - 1);
-        _rows[1].Text = string.IsNullOrEmpty(current) ? " " : current;
-        _rows[2].Text = At(i + 1);
-        if (Field() is not null) Paint();
+        var pos = _demo is { } demo ? demo.AtMs : (int)p.Position.TotalMilliseconds;
+        var i = Sheet.IndexAt(pos + Reading.LeadMs);
+        var place = _dragging ? _preview : _place;
+        var bar = IsBar(place) && !_expanded;
+        if (i != _lineIndex)
+        {
+            _lineIndex = i;
+            string At(int k) => k >= 0 && k < lines.Count ? lines[k].Text : " ";
+            var line = i >= 0 && i < lines.Count ? lines[i] : null;
+            var fallback = Song?.Title ?? "";
+            _line.Set(line, fallback, bar ? 13 : 15, _ink, bar ? null : _edge);
+            _trans.Text = line?.Translation ?? "";
+            _rowPrev.Text = i > 0 ? At(i - 1) : " ";
+            _rowNext.Text = At(i + 1);
+            _rowLine.Set(line, fallback, 18, _ink, _edge);
+        }
+        _line.Tick(pos);
+        if (_expanded) _rowLine.Tick(pos);
+        if (_demo is null && Field() is not null && App.Settings.Background == BackgroundStyle.SeaLevel && App.Playback.Plan.ChangeEndMs is { } end && Math.Abs(pos - end) < 2500) Paint();
     }
 
     // Pointer: click opens / folds, the cover becomes the window, dragging moves between places.
@@ -603,8 +714,7 @@ public sealed partial class IslandWindow : Window
         _pressed = true;
         _pressedAt = DateTime.UtcNow;
         Native.GetCursorPos(out _grab);
-        _grabRect = new Box(_drawn.X, _drawn.Y, _drawn.X + _drawn.Width, _drawn.Y + _drawn.Height);
-        if (_expanded) _grabRect = IslandGeometry.Compact(_place, _desk!.Desk, _measure, Stored);
+        _grabRect = _expanded ? IslandGeometry.Compact(_place, _desk!.Desk, _measure, Stored) : _shownRect;
         e.Handled = true;
     }
 
@@ -650,7 +760,7 @@ public sealed partial class IslandWindow : Window
         _pressed = false;
         var c = _expanded ? _openCover : _cover;
         var pt = e.GetCurrentPoint(c).Position;
-        if (c.Visibility == Visibility.Visible && pt.X >= 0 && pt.Y >= 0 && pt.X <= c.ActualWidth && pt.Y <= c.ActualHeight) OpenMain();
+        if (c.ActualWidth > 0 && pt.X >= 0 && pt.Y >= 0 && pt.X <= c.ActualWidth && pt.Y <= c.ActualHeight) OpenMain();
         else Toggle();
         e.Handled = true;
     }
@@ -689,9 +799,11 @@ public sealed partial class IslandWindow : Window
     private void Toggle()
     {
         _expanded = !_expanded;
+        _morphWanted = true;
         _shapedPlace = (IslandPlacement)(-1);
         if (_expanded) Native.SetWindowPos(Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
         Layout();
+        Paint();
     }
 
     /// <summary>The cover turns the island into the window (and the island goes, since they are one player).</summary>
@@ -817,12 +929,12 @@ public sealed partial class IslandWindow : Window
                 UpdateLyric();
                 Layout();
                 Paint();
-                await Task.Delay(400);
+                await Task.Delay(900);
                 Shot($"{p}-{look}-compact".ToLowerInvariant());
                 CrashLog.Write("smoke", $"sizes {p}: drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}; window {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}; client {AppWindow.ClientSize.Width}x{AppWindow.ClientSize.Height}; xaml {_root.ActualWidth:0.#}x{_root.ActualHeight:0.#} @ {_root.XamlRoot?.RasterizationScale}; shell {_shell.Margin.Left:0.#},{_shell.Margin.Top:0.#} {_shell.ActualWidth:0.#}x{_shell.ActualHeight:0.#}");
                 Toggle();
                 Paint();
-                await Task.Delay(400);
+                await Task.Delay(900);
                 Shot($"{p}-{look}-open".ToLowerInvariant());
                 Toggle();
             }
@@ -844,7 +956,7 @@ public sealed partial class IslandWindow : Window
         };
         foreach (var (name, tx, ty) in targets)
         {
-            int sx = _drawn.X + 30, sy = _drawn.Y + _drawn.Height / 2;
+            int sx = (int)_shownRect.Left + 30, sy = (int)_shownRect.CenterY;
             Native.SetCursorPos(sx, sy);
             await Task.Delay(120);
             Native.mouse_event(Native.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);

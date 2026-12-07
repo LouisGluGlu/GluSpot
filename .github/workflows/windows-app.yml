@@ -38,7 +38,7 @@ jobs:
           $bytes = (Get-ChildItem ../artifacts/GluSpot-win-x64 -Recurse -File | Measure-Object Length -Sum).Sum
           "Published folder: {0:N1} MB" -f ($bytes / 1MB) | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
-      - name: Smoke test (start the app, keep it 30 s)
+      - name: Smoke test (start the app, keep it 45 s)
         shell: pwsh
         run: |
           function Note($t) { $one = ($t -replace "`r?`n", ' | '); if ($one.Length -gt 3000) { $one = $one.Substring(0, 3000) }; "::warning::$one" }
@@ -46,9 +46,9 @@ jobs:
           Note ("Files: " + ((Get-ChildItem $dir -Filter *.pri | ForEach-Object Name) -join ', ') + " / xbf: " + (Get-ChildItem $dir -Recurse -Filter *.xbf).Count)
           $start = Get-Date
           $p = Start-Process "$dir/GluSpot.exe" -ArgumentList '--smoke' -PassThru
-          Start-Sleep -Seconds 30
+          Start-Sleep -Seconds 45
           $alive = -not $p.HasExited
-          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 30 s." }
+          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 45 s." }
           else { Note ("App exited early with code {0} (0x{0:X8})." -f $p.ExitCode) }
           $log = Join-Path $env:LOCALAPPDATA 'GluSpot\crash.log'
           if (Test-Path $log) { Note ("crash.log: " + (Get-Content $log -Raw)) }
