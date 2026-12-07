@@ -47,7 +47,35 @@ public sealed partial class MainWindow : Window
             BarProgress.Value = d > TimeSpan.Zero ? Math.Clamp(App.Playback.Position / d, 0, 1) : 0;
         };
         _clock.Start();
-        Root.Loaded += async (_, _) => await RefreshAccountAsync();
+        Root.Loaded += async (_, _) =>
+        {
+            if (Environment.GetCommandLineArgs().Contains("--smoke")) await SmokeAsync();
+            await RefreshAccountAsync();
+        };
+    }
+
+    /// <summary>CI's walk-through: every tab, the pane, the player page and its layouts. A crash fails the run.</summary>
+    private async Task SmokeAsync()
+    {
+        for (var i = 0; i < 4; i++) { SelectTab(i); await Task.Delay(150); }
+        SelectTab(0);
+        TabColumn.Width = new GridLength(44, GridUnitType.Star);
+        PaneColumn.Width = new GridLength(56, GridUnitType.Star);
+        Pane.Visibility = Visibility.Visible;
+        await Task.Delay(200);
+        ClosePane();
+        OpenPlayer();
+        await Task.Delay(500);
+        await Player.SmokeAsync();
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(700, 700));
+        await Task.Delay(300);
+        Player.NextLayout();
+        Player.NextLayout();
+        await Task.Delay(300);
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1200, 780));
+        ClosePlayer();
+        await Task.Delay(500);
+        CrashLog.Write("smoke", "walk-through finished");
     }
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.

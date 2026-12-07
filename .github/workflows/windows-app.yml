@@ -43,7 +43,7 @@ jobs:
           $dir = '../artifacts/GluSpot-win-x64'
           Note ("Files: " + ((Get-ChildItem $dir -Filter *.pri | ForEach-Object Name) -join ', ') + " / xbf: " + (Get-ChildItem $dir -Recurse -Filter *.xbf).Count)
           $start = Get-Date
-          $p = Start-Process "$dir/GluSpot.exe" -PassThru
+          $p = Start-Process "$dir/GluSpot.exe" -ArgumentList '--smoke' -PassThru
           Start-Sleep -Seconds 15
           $alive = -not $p.HasExited
           if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 15 s." }
@@ -54,6 +54,7 @@ jobs:
             Where-Object { $_.LevelDisplayName -in 'Error', 'Critical' } |
             ForEach-Object { Note ("$($_.ProviderName) $($_.Id): " + $_.Message) }
           if (-not $alive) { exit 1 }
+          if (-not (Test-Path $log) -or -not (Select-String -Path $log -Pattern 'walk-through finished' -Quiet)) { Note "Walk-through did not finish."; exit 1 }
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -73,6 +73,31 @@ public sealed partial class PlayerPage : UserControl
         _idle.Stop();
     }
 
+    /// <summary>CI's walk-through (<c>--smoke</c>): sample lyrics, every layout, the clock and the translation mark.</summary>
+    public async Task SmokeAsync()
+    {
+        _sheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(
+            "[0,2000](0,1000,0)你(1000,1000,0)好 (High)\n[2500,2000](2500,1000,0)Hello (3500,1000,0)world",
+            "", "[00:00.00]你好\n[00:02.50]世界"));
+        Lyrics.SetLyrics(_sheet);
+        _layout = PlayerLayout.Lyrics;
+        Apply();
+        for (var i = 0; i < 10; i++)
+        {
+            Lyrics.Tick();
+            await Task.Delay(100);
+        }
+        OnTranslate(this, new RoutedEventArgs());
+        OnTranslate(this, new RoutedEventArgs());
+        _layout = PlayerLayout.Queue;
+        Apply();
+        await Task.Delay(300);
+        _layout = PlayerLayout.Cover;
+        Apply();
+        ShowChrome(false);
+        ShowChrome(true);
+    }
+
     // Layouts
 
     /// <summary>No lyrics: 专辑外歌词 shows the cover instead, and button one toggles 仅专辑封面 ↔ 播放列表.</summary>
