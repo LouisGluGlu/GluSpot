@@ -42,6 +42,7 @@ public sealed partial class IslandWindow : Window
 
     // Dragging: the cursor and island at the press, physical pixels.
     private bool _pressed, _dragging;
+    private DateTime _pressedAt;
     private Native.POINT _grab;
     private Box _grabRect, _dragRect;
     private IslandPlacement _preview;
@@ -197,9 +198,7 @@ public sealed partial class IslandWindow : Window
         _root.Children.Add(_shell);
 
         _shell.PointerPressed += OnPressed;
-        _shell.PointerMoved += OnMoved;
         _shell.PointerReleased += OnReleased;
-        _shell.PointerCaptureLost += (_, _) => EndDrag(commit: _dragging);
         _shell.PointerEntered += (_, _) => { _hover = true; Paint(); };
         _shell.PointerExited += (_, _) => { _hover = false; Paint(); };
         _shell.RightTapped += OnRightTapped;
@@ -294,6 +293,7 @@ public sealed partial class IslandWindow : Window
             try { Look(); } catch (Exception e) { CrashLog.Write("island-probe", e); }
         }
         if (_hidden) return;
+        FollowPress();
         UpdateLyric();
         Layout();
         if (IsBar(_place) && now - _sampledAt > TimeSpan.FromMilliseconds(400) && !_dragging)
@@ -586,20 +586,25 @@ public sealed partial class IslandWindow : Window
     {
         if (!e.GetCurrentPoint(_shell).Properties.IsLeftButtonPressed) return;
         _pressed = true;
+        _pressedAt = DateTime.UtcNow;
         Native.GetCursorPos(out _grab);
         _grabRect = new Box(_drawn.X, _drawn.Y, _drawn.X + _drawn.Width, _drawn.Y + _drawn.Height);
         if (_expanded) _grabRect = IslandGeometry.Compact(_place, _desk!.Desk, _measure, Stored);
-        _shell.CapturePointer(e.Pointer);
         e.Handled = true;
     }
 
-    private void OnMoved(object sender, PointerRoutedEventArgs e)
+    /// <summary>Follows a press from the frame clock with the real cursor and button: moving the window under
+    /// the pointer loses XAML's capture, so the drag never depends on it.</summary>
+    private void FollowPress()
     {
         if (!_pressed || _desk is null) return;
         Native.GetCursorPos(out var at);
+        var down = (Native.GetAsyncKeyState(0x01) & 0x8000) != 0;
         double dx = at.X - _grab.X, dy = at.Y - _grab.Y;
         if (!_dragging)
         {
+            // A tap: OnReleased handles it (or the release landed elsewhere: forget the press).
+            if (!down) { if (DateTime.UtcNow - _pressedAt > TimeSpan.FromMilliseconds(600)) _pressed = false; return; }
             if (Math.Abs(dx) + Math.Abs(dy) < 5 * Scale) return;
             _dragging = true;
             _expanded = false;
@@ -608,7 +613,12 @@ public sealed partial class IslandWindow : Window
             var w = IslandGeometry.CompactWidthDip(_measure) * Scale;
             var h = IslandGeometry.FreeHeight * Scale;
             var gx = Math.Clamp(_grab.X - _grabRect.Left, 0, w);
-            _grabRect = Box.At(_grab.X - gx, _grab.Y - Math.Min(h / 2, _grab.Y - _grabRect.Top), w, h);
+            _grabRect = Box.At(_grab.X - gx, _grab.Y - Math.Clamp(_grab.Y - _grabRect.Top, 0, h), w, h);
+        }
+        if (!down)
+        {
+            EndDrag(commit: true);
+            return;
         }
         _dragRect = _grabRect.Offset(dx, dy);
         var d = _desk.Desk;
@@ -616,24 +626,17 @@ public sealed partial class IslandWindow : Window
         _preview = d.Env == HostEnv.Native
             ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, _preview, u)
             : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, at.X, _dragRect.Top, at.Y, _preview, u);
-        Layout();
-        e.Handled = true;
+        _shapedPlace = (IslandPlacement)(-1);
     }
 
     private void OnReleased(object sender, PointerRoutedEventArgs e)
     {
-        if (!_pressed) return;
-        var wasDrag = _dragging;
-        _shell.ReleasePointerCapture(e.Pointer);
-        if (wasDrag) EndDrag(commit: true);
-        else
-        {
-            _pressed = false;
-            var c = _expanded ? _openCover : _cover;
-            var pt = e.GetCurrentPoint(c).Position;
-            if (c.Visibility == Visibility.Visible && pt.X >= 0 && pt.Y >= 0 && pt.X <= c.ActualWidth && pt.Y <= c.ActualHeight) OpenMain();
-            else Toggle();
-        }
+        if (!_pressed || _dragging) return;
+        _pressed = false;
+        var c = _expanded ? _openCover : _cover;
+        var pt = e.GetCurrentPoint(c).Position;
+        if (c.Visibility == Visibility.Visible && pt.X >= 0 && pt.Y >= 0 && pt.X <= c.ActualWidth && pt.Y <= c.ActualHeight) OpenMain();
+        else Toggle();
         e.Handled = true;
     }
 
