@@ -4,6 +4,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 using global::Windows.Foundation;
 using global::Windows.UI;
 
@@ -172,7 +173,7 @@ public sealed partial class IslandKey : Button
     private readonly Border _face = new();
     private readonly double _alpha;
     private IslandGlyphs.Kind _kind;
-    private double _target = 1, _scale = 1, _kick = -1;
+    private double _target = 1, _scale = 1, _kick = -1, _push, _pushAt;
     private DateTime _kickAt;
 
     public IslandKey(IslandGlyphs.Kind kind, double alpha)
@@ -199,9 +200,9 @@ public sealed partial class IslandKey : Button
         Content = _face;
         Style = (Style)Application.Current.Resources["IslandKeyStyle"];
         RenderTransformOrigin = new Point(0.5, 0.5);
-        RenderTransform = new ScaleTransform();
-        PointerEntered += (_, _) => _target = 1.10;
-        PointerExited += (_, _) => _target = 1;
+        RenderTransform = new CompositeTransform();
+        PointerEntered += (_, _) => { _target = 1.10; Hovered?.Invoke(this, true); };
+        PointerExited += (_, _) => { _target = 1; Hovered?.Invoke(this, false); };
         Click += (_, _) => { _kick = 0; _kickAt = DateTime.UtcNow; };
         SetKind(kind);
     }
@@ -213,6 +214,12 @@ public sealed partial class IslandKey : Button
     }
 
     public IslandGlyphs.Kind Kind => _kind;
+
+    /// <summary>The pointer came onto (true) or left (false) this key.</summary>
+    public event Action<IslandKey, bool>? Hovered;
+
+    /// <summary>How far the key gives way sideways while a neighbour is hovered (old neighbor_displacement).</summary>
+    public double Push { set => _push = value; }
 
     public void SetInk(Color ink)
     {
@@ -237,9 +244,11 @@ public sealed partial class IslandKey : Button
             if (t >= 0.34) _kick = -1;
             else s *= 1 + 0.105 * Math.Sin(Math.PI * t / 0.34);
         }
-        var st = (ScaleTransform)RenderTransform;
+        _pushAt += (_push - _pushAt) * 0.3;
+        var st = (CompositeTransform)RenderTransform;
         st.ScaleX = s;
         st.ScaleY = s;
+        st.TranslateX = _pushAt;
     }
 }
 
@@ -323,5 +332,115 @@ public sealed partial class IslandCover : Grid
         if (!_swapped && t >= 0.64) { Show(_next); _swapped = true; }
         _turn.RotationY = angle;
         ((SolidColorBrush)_shade.Background).Color = Color.FromArgb((byte)(255 * 0.4 * Math.Abs(Math.Sin(angle * Math.PI / 180))), 0, 0, 0);
+    }
+}
+
+/// <summary>The island's lights (MacIslandRipples): a soft ring of pearl light with a violet edge. A control's press
+/// sends a short one (0.38 s) out from the control; previous, next and the song change send a long one (1.72 s) from
+/// the cover that reaches the card's far edge.</summary>
+public sealed partial class IslandRipples : Canvas
+{
+    private sealed record Ripple(DateTime Start, Point Centre, bool Album, double Source, Ellipse Shape, RadialGradientBrush Brush);
+
+    private readonly List<Ripple> _list = [];
+    private DateTime _lastAlbum = DateTime.MinValue;
+
+    public IslandRipples() => IsHitTestVisible = false;
+
+    /// <summary>A light island (dark ink): softer, cooler light.</summary>
+    public bool Light { get; set; }
+
+    public void Press(Point centre, double side) => Add(centre, false, side * 0.42);
+
+    /// <summary>From the cover; a press of previous or next and the song change it brings make one light, not two.</summary>
+    public void Album(Point centre)
+    {
+        if ((DateTime.UtcNow - _lastAlbum).TotalSeconds <= 1.2) return;
+        _lastAlbum = DateTime.UtcNow;
+        Add(centre, true, 0);
+    }
+
+    private void Add(Point centre, bool album, double source)
+    {
+        var brush = new RadialGradientBrush();
+        for (var i = 0; i < 8; i++) brush.GradientStops.Add(new GradientStop());
+        var e = new Ellipse { Fill = brush };
+        Children.Add(e);
+        _list.Add(new Ripple(DateTime.UtcNow, centre, album, source, e, brush));
+        while (_list.Count > 4) Drop(_list[0]);
+    }
+
+    private void Drop(Ripple r)
+    {
+        _list.Remove(r);
+        Children.Remove(r.Shape);
+    }
+
+    /// <summary>One frame, over a card of <paramref name="w"/> × <paramref name="h"/>.</summary>
+    public void Tick(double w, double h)
+    {
+        var now = DateTime.UtcNow;
+        foreach (var r in _list.ToList())
+        {
+            var elapsed = (now - r.Start).TotalSeconds;
+            var duration = r.Album ? 1.72 : 0.38;
+            if (elapsed >= duration) { Drop(r); continue; }
+            Draw(r, elapsed, duration, w, h);
+        }
+    }
+
+    private void Draw(Ripple rp, double elapsed, double duration, double w, double h)
+    {
+        var p = elapsed / duration;
+        var c = rp.Centre;
+        var shortSide = Math.Min(w, h);
+        double lum, maxR, startR, expansion;
+        if (rp.Album)
+        {
+            var travel = Math.Min(1, elapsed / 1.5);
+            expansion = 0.4 * travel + 0.6 * travel * travel;
+            var tail = Math.Max(0, 1 - Math.Max(0, elapsed - 1.5) / 0.22);
+            lum = Math.Min(1, expansion / 0.09) * (1 - 0.22 * expansion) * tail;
+            maxR = Math.Max(0, w - c.X);
+            startR = 0;
+        }
+        else
+        {
+            lum = Math.Min(1, p / 0.10) * Math.Pow(1 - p, 1.05);
+            var room = Math.Min(Math.Max(0, c.Y), Math.Max(0, h - c.Y));
+            maxR = Math.Min(shortSide * 0.60, Math.Max(shortSide * 0.46, room * 1.18));
+            startR = Math.Min(maxR * 0.83, Math.Max(3, rp.Source));
+            expansion = 1 - Math.Pow(1 - p, 1.7);
+        }
+        var radius = startR + (maxR - startR) * expansion;
+        var band = Math.Max(8.25, shortSide * (rp.Album ? 0.30 : 0.15));
+        var g = radius + band * 1.8;
+        rp.Shape.Width = rp.Shape.Height = g * 2;
+        SetLeft(rp.Shape, c.X - g);
+        SetTop(rp.Shape, c.Y - g);
+        var light = Light;
+        (double R, double G, double B) pearl = light ? (225, 219, 242) : (255, 252, 248);
+        (double R, double G, double B) chroma = light ? (145, 130, 190) : (187, 171, 238);
+        Color Col((double R, double G, double B) k, double a) =>
+            Color.FromArgb((byte)Math.Clamp(a * Math.Max(0, lum), 0, 255), (byte)k.R, (byte)k.G, (byte)k.B);
+        var inner = Math.Max(0, radius - band * 1.6) / g;
+        var at = inner;
+        double Next(double x) => at = Math.Max(at + 0.001, Math.Min(1, x));
+        var stops = new (Color, double)[]
+        {
+            (Col(pearl, 0), 0),
+            (Col(pearl, 0), inner),
+            (Col(chroma, light ? 24 : 39), Next((radius - band * 0.95) / g)),
+            (Col(pearl, light ? 58 : 103), Next((radius - band * 0.24) / g)),
+            (Col(pearl, light ? 78 : 145), Next(radius / g)),
+            (Col(pearl, light ? 45 : 83), Next((radius + band * 0.38) / g)),
+            (Col(chroma, light ? 10 : 17), Next((radius + band * 1.15) / g)),
+            (Col(pearl, 0), 1),
+        };
+        for (var i = 0; i < 8; i++)
+        {
+            rp.Brush.GradientStops[i].Color = stops[i].Item1;
+            rp.Brush.GradientStops[i].Offset = Math.Min(1, stops[i].Item2);
+        }
     }
 }

@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using System.Runtime.InteropServices;
 using Windows.Graphics;
 using Windows.UI;
+using Point = global::Windows.Foundation.Point;
 
 namespace GluSpot.App;
 
@@ -52,6 +53,8 @@ public sealed partial class IslandWindow : Window
     // first white; drawing it (invisibly) lets the desktop through everywhere the island is not.
     private readonly Grid _root = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
     private readonly Grid _shadow = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+    private readonly IslandRipples _ripples = new();
+    private string? _rippleSong;
     private readonly Grid _shell = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly Border _glass = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };
     private readonly Border _glow = new() { BorderThickness = new Thickness(3), IsHitTestVisible = false };
@@ -208,9 +211,18 @@ public sealed partial class IslandWindow : Window
         keys.Children.Add(_play);
         keys.Children.Add(_next);
         Grid.SetColumn(keys, 2);
-        _prev.Click += (_, _) => _ = App.Playback.PreviousAsync();
-        _play.Click += (_, _) => App.Playback.TogglePause();
-        _next.Click += (_, _) => _ = App.Playback.NextAsync();
+        // Previous and next light from the cover (the song's own change), play / pause from itself.
+        _prev.Click += (_, _) => { _ = App.Playback.PreviousAsync(); AlbumLight(); };
+        _play.Click += (_, _) => { App.Playback.TogglePause(); _ripples.Press(Centre(_play), IslandKey.Side); };
+        _next.Click += (_, _) => { _ = App.Playback.NextAsync(); AlbumLight(); };
+        var keyRow = new[] { _prev, _play, _next };
+        foreach (var k in keyRow)
+            k.Hovered += (who, on) =>
+            {
+                var i = Array.IndexOf(keyRow, who);
+                for (var j = 0; j < keyRow.Length; j++)
+                    keyRow[j].Push = !on || j == i ? 0 : (i < j ? 1 : -1) * Math.Min(12, Math.Max(3, IslandKey.Side * 0.18)) * 0.9;
+            };
         head.Children.Add(_openCover);
         head.Children.Add(names);
         head.Children.Add(keys);
@@ -238,6 +250,7 @@ public sealed partial class IslandWindow : Window
 
         _shell.Children.Add(_glass);
         _shell.Children.Add(_face);
+        _shell.Children.Add(_ripples);
         _shell.Children.Add(_glow);
         _shell.Children.Add(_compact);
         _shell.Children.Add(_open);
@@ -305,6 +318,12 @@ public sealed partial class IslandWindow : Window
             _measure = IslandMeasure.Of(song, Sheet, App.Settings.ShowTranslation);
             _lineIndex = -2;
         }
+        // A song change lights from the cover (once with the previous / next press that brought it).
+        if (song?.Id != _rippleSong)
+        {
+            if (_rippleSong is not null && song is not null && !_hidden) AlbumLight();
+            _rippleSong = song?.Id;
+        }
         _cover.SetCover(song?.ArtworkUrl ?? "");
         _openCover.SetCover(song?.ArtworkUrl ?? "");
         _title.Text = song?.Title ?? "";
@@ -313,6 +332,14 @@ public sealed partial class IslandWindow : Window
         if (_play.Kind != kind) _play.SetKind(kind);
         Layout();
     }
+
+    private Point Centre(FrameworkElement e)
+    {
+        try { return e.TransformToVisual(_shell).TransformPoint(new Point(e.ActualWidth / 2, e.ActualHeight / 2)); }
+        catch (ArgumentException) { return new Point(_shell.ActualWidth / 2, _shell.ActualHeight / 2); }
+    }
+
+    private void AlbumLight() => _ripples.Album(Centre(_expanded ? _openCover : _cover));
 
     /// <summary>The place the user chose, from the menu or settings.</summary>
     public void SetPlace(IslandPlacement place)
@@ -342,6 +369,7 @@ public sealed partial class IslandWindow : Window
         _prev.Tick();
         _play.Tick();
         _next.Tick();
+        _ripples.Tick(_shell.ActualWidth, _shell.ActualHeight);
         if (IsBar(_place) && now - _sampledAt > TimeSpan.FromMilliseconds(400) && !_dragging)
         {
             _sampledAt = now;
@@ -687,6 +715,7 @@ public sealed partial class IslandWindow : Window
         _ink = inkColor;
         _edge = edge is { } e ? Ui(e) : null;
         var inkBrush = new SolidColorBrush(inkColor);
+        _ripples.Light = (inkColor.R + inkColor.G + inkColor.B) / 3.0 < 128;
         _trans.Foreground = new SolidColorBrush(Color.FromArgb((byte)(0.62 * 255), inkColor.R, inkColor.G, inkColor.B));
         _title.Foreground = inkBrush;
         _artist.Foreground = new SolidColorBrush(Color.FromArgb((byte)(0.55 * 255), inkColor.R, inkColor.G, inkColor.B));
@@ -1029,6 +1058,26 @@ public sealed partial class IslandWindow : Window
             }
         }
         Shot("last-full", full: true);
+
+        // The lights: the long one from the cover, then a press's ring from play / pause.
+        App.Settings.IslandAppearance = IslandAppearance.Glass;
+        App.Settings.IslandPlacement = IslandPlacement.Top;
+        _place = IslandPlacement.Top;
+        _shapedPlace = (IslandPlacement)(-1);
+        Layout();
+        Paint();
+        Toggle();
+        Paint();
+        await Task.Delay(900);
+        _ripples.Album(Centre(_openCover));
+        await Task.Delay(550);
+        Shot("ripple-album");
+        await Task.Delay(1400);
+        _ripples.Press(Centre(_play), IslandKey.Side);
+        await Task.Delay(110);
+        Shot("ripple-press");
+        Toggle();
+        await Task.Delay(400);
 
 
         // Real drags with the mouse: to the top edge, onto the taskbar, back to the middle.
