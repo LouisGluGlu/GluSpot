@@ -262,18 +262,19 @@ public static class Ui
     /// <summary>SwiftUI's CardPress: a quick spring down to 96 % while pressed; <paramref name="tap"/> on release.</summary>
     public static T Pressable<T>(T e, Action tap) where T : FrameworkElement
     {
-        var v = ElementCompositionPreview.GetElementVisual(e);
+        // Through the element's own Scale (not its hand-out visual), so OpacityTransition etc. still work on it.
         var down = false;
-        void Fit() => v.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+        void Fit() => e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
         e.SizeChanged += (_, _) => Fit();
         void To(float s)
         {
-            var c = v.Compositor;
+            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
             var a = c.CreateSpringVector3Animation();
             a.FinalValue = new Vector3(s, s, 1);
             a.DampingRatio = 0.62f;
             a.Period = TimeSpan.FromMilliseconds(55);
-            v.StartAnimation("Scale", a);
+            a.Target = "Scale";
+            e.StartAnimation(a);
         }
         e.PointerPressed += (_, p) =>
         {
@@ -421,13 +422,13 @@ public sealed partial class SkeletonRows : Grid
 
     private void Breathe()
     {
-        var v = ElementCompositionPreview.GetElementVisual(this);
-        var a = v.Compositor.CreateScalarKeyFrameAnimation();
+        var a = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread().CreateScalarKeyFrameAnimation();
         a.InsertKeyFrame(0, 1);
         a.InsertKeyFrame(0.5f, 0.6f);
         a.InsertKeyFrame(1, 1);
         a.Duration = TimeSpan.FromSeconds(1.75);
         a.IterationBehavior = AnimationIterationBehavior.Forever;
-        v.StartAnimation("Opacity", a);
+        a.Target = "Opacity";
+        StartAnimation(a);
     }
 }
