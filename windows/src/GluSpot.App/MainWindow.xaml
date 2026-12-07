@@ -64,13 +64,13 @@
                         <TextBlock x:Name="BarArtist" Style="{StaticResource CaptionTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
-                    <Button x:Name="PrevButton" Click="OnPrevious" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="上一首">
+                    <Button x:Name="PrevButton" Click="OnPrevious" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="上一首">
                         <FontIcon Glyph="&#xE892;" FontSize="14" />
                     </Button>
-                    <Button x:Name="PlayButton" Click="OnPlayPause" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="播放 / 暂停">
+                    <Button x:Name="PlayButton" Click="OnPlayPause" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="播放 / 暂停">
                         <FontIcon x:Name="PlayGlyph" Glyph="&#xE768;" FontSize="16" />
                     </Button>
-                    <Button x:Name="NextButton" Click="OnNext" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="下一首">
+                    <Button x:Name="NextButton" Click="OnNext" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="下一首">
                         <FontIcon Glyph="&#xE893;" FontSize="14" />
                     </Button>
                 </StackPanel>
