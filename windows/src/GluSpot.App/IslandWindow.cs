@@ -169,36 +169,39 @@ public sealed partial class IslandWindow : Window
     private static async Task<List<Window>> ChromeTrialsAsync()
     {
         var list = new List<Window>();
-        var recipes = new[]
-        {
-            WindowSetup.All,
-            WindowSetup.All & ~WindowSetup.TitleBarExtended,
-            WindowSetup.All & ~WindowSetup.DwmFrame,
-            WindowSetup.All & ~WindowSetup.Popup,
-            WindowSetup.All & ~WindowSetup.BlackErase,
-            WindowSetup.NoPresenterChrome | WindowSetup.NoDwmBorder,
-            WindowSetup.NoPresenterChrome | WindowSetup.TitleBarExtended | WindowSetup.NoDwmBorder,
-            WindowSetup.Popup | WindowSetup.BlackErase | WindowSetup.DwmFrame | WindowSetup.NoDwmBorder,
-        };
-        for (var i = 0; i < recipes.Length; i++)
+        // Every window uses the full recipe and is grown once; each tries one remedy for the grown part.
+        var remedies = new[] { "none", "dwm-again", "backdrop-again", "framechanged", "both" };
+        for (var i = 0; i < remedies.Length; i++)
         {
             var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
             root.Children.Add(new Border
             {
                 Width = 140, Height = 22, CornerRadius = new CornerRadius(11),
                 Background = new SolidColorBrush(Color.FromArgb(255, 160, 140, 220)),
-                Child = new TextBlock { Text = ((int)recipes[i]).ToString(), FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Colors.Black) },
+                Child = new TextBlock { Text = remedies[i], FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Colors.Black) },
             });
             var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
-            Configure(w, recipes[i]);
-            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 80, 300, 60));
+            Configure(w, WindowSetup.All);
+            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 260, 50));
             w.AppWindow.Show(false);
             list.Add(w);
             await Task.Delay(80);
         }
-        // Grow them once, as the island does, to see what a resize leaves behind.
         await Task.Delay(400);
-        for (var i = 0; i < list.Count; i++) list[i].AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 80, 320, 70));
+        for (var i = 0; i < list.Count; i++)
+        {
+            var w = list[i];
+            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 310, 80));
+            var h = Microsoft.UI.Win32Interop.GetWindowFromWindowId(w.AppWindow.Id);
+            if (remedies[i] is "dwm-again" or "both")
+            {
+                var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                Native.DwmExtendFrameIntoClientArea(h, ref all);
+            }
+            if (remedies[i] is "backdrop-again" or "both") w.SystemBackdrop = new TransparentBackdrop();
+            if (remedies[i] == "framechanged")
+                Native.SetWindowPos(h, 0, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_FRAMECHANGED);
+        }
         return list;
     }
 
