@@ -337,6 +337,13 @@ public sealed partial class PlayerPage : UserControl
         if (QueueList.SelectedIndex >= 0) _ = App.Playback.JumpAsync(QueueList.SelectedIndex);
     }
 
+    /// <summary>The background, theme or lyric settings changed elsewhere (我的).</summary>
+    public void Restyle()
+    {
+        Lyrics.ShowTranslation = App.Settings.ShowTranslation;
+        RefreshExtras();
+    }
+
     private void RefreshExtras()
     {
         var dark = ActualTheme == ElementTheme.Dark;
@@ -477,6 +484,7 @@ public sealed partial class PlayerPage : UserControl
         else if (App.Settings.Background == BackgroundStyle.Dynamic) App.Settings.Background = BackgroundStyle.SeaLevel;
         App.Settings.Save();
         RefreshExtras();
+        App.Window?.Restyle();
     }
 
     /// <summary>随副歌变色 is its own switch on 纯色, as on the Mac.</summary>
@@ -485,6 +493,7 @@ public sealed partial class PlayerPage : UserControl
         App.Settings.Background = SeaToggle.IsChecked ? BackgroundStyle.SeaLevel : BackgroundStyle.SolidAlbum;
         App.Settings.Save();
         RefreshExtras();
+        App.Window?.Restyle();
     }
 
     private async void OnLike(object sender, RoutedEventArgs e) => await App.ToggleLikeAsync();

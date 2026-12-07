@@ -1,0 +1,250 @@
+using System.Numerics;
+using GluSpot.Core.Lyrics;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
+using global::Windows.UI;
+using Path = Microsoft.UI.Xaml.Shapes.Path;
+
+namespace GluSpot.App;
+
+/// <summary>The phone's tab bar (MacTabsBar): four tabs in a glass capsule, a lens sliding to the chosen one, hover
+/// lighting the one under the pointer.</summary>
+public sealed partial class TabsBar : Grid
+{
+    public static readonly string[] Labels = ["推荐", "歌单", "搜索", "我的"];
+    private static readonly string[] Glyphs = ["", "", "", ""];
+    private readonly Grid _row = new();
+    private readonly Border _lens = new() { CornerRadius = new CornerRadius(21), Background = Ink.Fill(10) };
+    private readonly List<(Grid Hit, FontIcon Icon, TextBlock Label)> _tabs = [];
+    private int _index;
+
+    public event Action<int>? Picked;
+
+    public TabsBar()
+    {
+        Width = 330;
+        Height = 50;
+        _row.Padding = new Thickness(4);
+        for (var i = 0; i < 4; i++) _row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _lens.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(380) };
+        _row.Children.Add(_lens);
+        for (var i = 0; i < 4; i++)
+        {
+            var at = i;
+            var icon = new FontIcon { Glyph = Glyphs[i], FontSize = 14 };
+            var label = Ui.Text(Labels[i], 13, FontWeights.Medium);
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(icon);
+            content.Children.Add(label);
+            var hit = new Grid { CornerRadius = new CornerRadius(21), Background = new SolidColorBrush(Colors.Transparent) };
+            hit.Children.Add(content);
+            Grid.SetColumn(hit, i);
+            ToolTipService.SetToolTip(hit, $"{Labels[i]}（Ctrl+{i + 1}）");
+            hit.PointerEntered += (_, _) => { if (at != _index) hit.Background = Ink.Fill(5); };
+            hit.PointerExited += (_, _) => hit.Background = new SolidColorBrush(Colors.Transparent);
+            hit.Tapped += (_, _) => Picked?.Invoke(at);
+            _row.Children.Add(hit);
+            _tabs.Add((hit, icon, label));
+        }
+        Children.Add(Glass.Make(_row, 25));
+        _row.SizeChanged += (_, _) => Place();
+        Ink.Changed += Paint;
+        Paint();
+    }
+
+    public int Index
+    {
+        get => _index;
+        set
+        {
+            _index = value;
+            Place();
+            Paint();
+        }
+    }
+
+    private void Place()
+    {
+        var w = (_row.ActualWidth - 8) / 4;
+        if (w <= 0) return;
+        _lens.Width = w;
+        _lens.HorizontalAlignment = HorizontalAlignment.Left;
+        _lens.Translation = new Vector3((float)(w * _index), 0, 0);
+        Grid.SetColumnSpan(_lens, 4);
+    }
+
+    private void Paint()
+    {
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            var ink = i == _index ? Ink.Accent : Ink.Primary;
+            _tabs[i].Icon.Foreground = ink;
+            _tabs[i].Label.Foreground = ink;
+            if (i == _index) _tabs[i].Hit.Background = new SolidColorBrush(Colors.Transparent);
+        }
+    }
+}
+
+/// <summary>The phone's play bar on top (MacMusicBar): the record turns while playing; the title, and the artist or the
+/// sung line; a click opens the player page. Previous shows on hover. A hairline along the bottom is the progress.</summary>
+public sealed partial class MusicBar : Grid
+{
+    private readonly CoverView _cover = new(17, 120) { Width = 34, Height = 34 };
+    private readonly TextBlock _title = Ui.Text("", 13, FontWeights.SemiBold);
+    private readonly TextBlock _line = Ui.Text("", 11, null, Ink.Secondary);
+    private readonly Grid _prev;
+    private readonly Path _playGlyph;
+    private readonly Border _glass;
+    private readonly Border _hairline = new() { Height = 2, CornerRadius = new CornerRadius(1), Background = Ink.Accent, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Grid _hairTrack = new() { Height = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(22, 0, 22, 3), IsHitTestVisible = false };
+    private Visual? _spin;
+    private bool _turning;
+    private int _lineIndex = -2;
+
+    public event Action? OpenRequested;
+
+    public MusicBar()
+    {
+        Height = 50;
+        MaxWidth = 560;
+        var content = new Grid { Padding = new Thickness(8, 0, 10, 0), ColumnSpacing = 0 };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (var i = 0; i < 3; i++) content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var song = new Grid { ColumnSpacing = 10, Background = new SolidColorBrush(Colors.Transparent) };
+        song.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        song.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _cover.VerticalAlignment = VerticalAlignment.Center;
+        song.Children.Add(_cover);
+        var words = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(_title);
+        words.Children.Add(_line);
+        Grid.SetColumn(words, 1);
+        song.Children.Add(words);
+        ToolTipService.SetToolTip(song, "打开播放页（Ctrl+Shift+P）");
+        song.Tapped += (_, _) => OpenRequested?.Invoke();
+        content.Children.Add(song);
+
+        _prev = Key(Ui.Twin(false, 17, Ink.Primary), () => _ = App.Playback.PreviousAsync(), "上一首（Ctrl+←）");
+        _prev.Visibility = Visibility.Collapsed;
+        _prev.Opacity = 0;
+        _prev.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
+        Grid.SetColumn(_prev, 1);
+        content.Children.Add(_prev);
+        _playGlyph = Ui.Glyph(IslandGlyphs.Kind.Play, 15, Ink.Primary);
+        var play = Key(_playGlyph, () => App.Playback.TogglePause(), "播放 / 暂停（空格）");
+        Grid.SetColumn(play, 2);
+        content.Children.Add(play);
+        var next = Key(Ui.Twin(true, 17, Ink.Primary), () => _ = App.Playback.NextAsync(), "下一首（Ctrl+→）");
+        Grid.SetColumn(next, 3);
+        content.Children.Add(next);
+
+        _hairTrack.Children.Add(_hairline);
+        var inside = new Grid();
+        inside.Children.Add(content);
+        inside.Children.Add(_hairTrack);
+        _glass = Glass.Make(inside, 25);
+        Children.Add(_glass);
+
+        PointerEntered += (_, _) => { _prev.Visibility = Visibility.Visible; _prev.Opacity = 1; };
+        PointerExited += (_, _) => { _prev.Opacity = 0; _prev.Visibility = Visibility.Collapsed; };
+        Ink.Changed += Refresh;
+        Loaded += (_, _) =>
+        {
+            _spin = ElementCompositionPreview.GetElementVisual(_cover);
+            _spin.CenterPoint = new Vector3(17, 17, 0);
+            Refresh();
+        };
+    }
+
+    private static Grid Key(Path glyph, Action tap, string tip)
+    {
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var hit = new Grid { Width = 30, Height = 34, Background = new SolidColorBrush(Colors.Transparent), VerticalAlignment = VerticalAlignment.Center };
+        hit.Children.Add(glyph);
+        ToolTipService.SetToolTip(hit, tip);
+        Ui.Pressable(hit, tap);
+        return hit;
+    }
+
+    /// <summary>Song, play state, tint: called when playback changes.</summary>
+    public void Refresh()
+    {
+        var p = App.Playback;
+        var s = p.Current;
+        _title.Text = s?.Title ?? "";
+        _cover.Url = s?.ArtworkUrl ?? "";
+        _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 15);
+        Glass.SetTint(_glass, p.Tint is { } t ? Ink.Ui(t, 0.25) : null);
+        _lineIndex = -2;
+        Tick();
+        Turn(p.IsPlaying);
+    }
+
+    /// <summary>The record turns at 30° a second while playing and rests where it is when paused.</summary>
+    private void Turn(bool on)
+    {
+        if (_spin is null || on == _turning) return;
+        _turning = on;
+        if (on)
+        {
+            var from = _spin.RotationAngleInDegrees % 360;
+            var a = _spin.Compositor.CreateScalarKeyFrameAnimation();
+            a.InsertKeyFrame(0, from, _spin.Compositor.CreateLinearEasingFunction());
+            a.InsertKeyFrame(1, from + 360, _spin.Compositor.CreateLinearEasingFunction());
+            a.Duration = TimeSpan.FromSeconds(12);
+            a.IterationBehavior = AnimationIterationBehavior.Forever;
+            _spin.StartAnimation("RotationAngleInDegrees", a);
+        }
+        else
+        {
+            _spin.StopAnimation("RotationAngleInDegrees");
+        }
+    }
+
+    /// <summary>The progress hairline and the sung line, on the window's clock.</summary>
+    public void Tick()
+    {
+        var p = App.Playback;
+        var d = p.Duration;
+        var f = d > TimeSpan.Zero ? Math.Clamp(p.Position / d, 0, 1) : 0;
+        _hairline.Width = Math.Max(0, _hairTrack.ActualWidth * f);
+        if (p.Current is not { } s) return;
+        var lines = p.Lyrics.Lines;
+        var i = lines.Count == 0 ? -1 : p.Lyrics.IndexAt((int)p.Position.TotalMilliseconds + Reading.LeadMs);
+        if (i == _lineIndex) return;
+        _lineIndex = i;
+        _line.Text = i >= 0 ? lines[i].Text : p.Trial ? $"{s.Artist} · 试听片段" : s.Artist;
+    }
+
+    /// <summary>Under the player page nothing here is seen: the hairline hides.</summary>
+    public void Covered(bool covered) => _hairTrack.Visibility = covered ? Visibility.Collapsed : Visibility.Visible;
+}
+
+/// <summary>变为灵动岛 (MacIslandButton): the window goes and the island takes over.</summary>
+public sealed partial class IslandButton : Grid
+{
+    public IslandButton(Action tap)
+    {
+        // pip.enter drawn: a window with a small filled one in its lower right corner.
+        var mark = new Grid { Width = 16, Height = 13 };
+        mark.Children.Add(new Rectangle { Stroke = Ink.Primary, StrokeThickness = 1.6, RadiusX = 2.5, RadiusY = 2.5 });
+        mark.Children.Add(new Rectangle { Fill = Ink.Primary, Width = 7, Height = 5, RadiusX = 1.2, RadiusY = 1.2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 3, 3) });
+        var hit = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Colors.Transparent) };
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
+        mark.VerticalAlignment = VerticalAlignment.Center;
+        hit.Children.Add(mark);
+        var g = Glass.Make(hit, 17);
+        Children.Add(g);
+        VerticalAlignment = VerticalAlignment.Center;
+        ToolTipService.SetToolTip(this, "变为灵动岛");
+        Ui.Pressable(this, tap);
+    }
+}

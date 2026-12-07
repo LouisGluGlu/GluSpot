@@ -23,6 +23,11 @@
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The cat (the artist's drawing, from the Apple app's assets), beside the exe. -->
+    <Content Remove="Assets\*.png" />
+    <Content Include="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\GluSpot.Core\GluSpot.Core.csproj" />
     <ProjectReference Include="..\GluSpot.Windows\GluSpot.Windows.csproj" />
   </ItemGroup>

@@ -31,10 +31,16 @@ public partial class App : Application
     public static HashSet<string> Liked { get; set; } = [];
     public static event EventHandler? LikedChanged;
 
+    /// <summary>Every song listened to here, and the time heard (我的 · 播放历史, 最近播放).</summary>
+    public static GluSpot.Core.Library.PlayHistory History { get; private set; } = null!;
+
     /// <summary>Likes or unlikes the playing song.</summary>
-    public static async Task ToggleLikeAsync()
+    public static Task ToggleLikeAsync() => Playback.Current is { } song ? ToggleLikeAsync(song) : Task.CompletedTask;
+
+    /// <summary>Likes or unlikes <paramref name="song"/>.</summary>
+    public static async Task ToggleLikeAsync(Song song)
     {
-        if (Playback.Current is not { } song || Account is null) return;
+        if (Account is null) return;
         var on = !Liked.Contains(song.Id);
         try
         {
@@ -89,6 +95,7 @@ public partial class App : Application
             Settings.Save();
         }
         Netease = new NeteaseApi(client);
+        History = new GluSpot.Core.Library.PlayHistory(Path.GetDirectoryName(AppFolders.SettingsFile)!);
         Playback = new PlaybackService(Netease);
         _window = Window = new MainWindow();
         ApplyTheme();

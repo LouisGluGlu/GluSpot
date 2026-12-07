@@ -122,6 +122,21 @@ public sealed class NeteaseApi(NcmClient client)
             o.Int("trackCount"), false)).ToList();
     }
 
+    /// <summary>换一批's other source: what is hot, a page at <paramref name="offset"/>.</summary>
+    public async Task<IReadOnlyList<Playlist>> HotPlaylistsAsync(int offset, CancellationToken ct = default)
+    {
+        var body = Ok(await Client.RequestAsync("/api/playlist/list", new()
+        {
+            ["cat"] = "全部", ["order"] = "hot", ["limit"] = 30, ["offset"] = offset, ["total"] = true,
+        }, NcmClient.Crypto.Weapi, ct));
+        return body.List("playlists").Select(o => new Playlist(o.Str("id"), o.Str("name"), Art.Https(o.Str("coverImgUrl")),
+            o.Int("trackCount"), false)).ToList();
+    }
+
+    /// <summary>私人漫游 (网易云漫游), the default style: a few songs at a time.</summary>
+    public async Task<IReadOnlyList<Song>> PersonalFmAsync(CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/v1/radio/get", [], NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();
+
     public async Task<HashSet<string>> LikedIdsAsync(string userId, CancellationToken ct = default)
     {
         var body = Ok(await Client.RequestAsync("/api/song/like/get", new() { ["uid"] = userId }, ct: ct));

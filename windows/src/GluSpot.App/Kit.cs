@@ -1,0 +1,432 @@
+using System.Numerics;
+using GluSpot.Core.Colors;
+using GluSpot.Core.Net;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using global::Windows.Foundation;
+using global::Windows.UI;
+
+namespace GluSpot.App;
+
+/// <summary>The library's inks (SwiftUI's .primary / .secondary / .tint and .primary.opacity(x)): shared brushes whose
+/// colours change with the theme and the cover, so everything drawn with them follows at once.</summary>
+public static class Ink
+{
+    private static readonly Dictionary<int, SolidColorBrush> Fills = [];
+    public static bool Dark { get; private set; } = true;
+    public static Rgb Page { get; private set; } = Rgb.DarkBase;
+    public static Rgb AccentRgb { get; private set; } = Rgb.FromHex(0x007AFF);
+    public static SolidColorBrush Primary { get; } = new(Colors.White);
+    public static SolidColorBrush Secondary { get; } = new(Color.FromArgb(150, 255, 255, 255));
+    public static SolidColorBrush Tertiary { get; } = new(Color.FromArgb(76, 255, 255, 255));
+    public static SolidColorBrush Accent { get; } = new(Color.FromArgb(255, 0, 122, 255));
+    public static SolidColorBrush White { get; } = new(Colors.White);
+    public static event Action? Changed;
+
+    public static Color Ui(Rgb c, double alpha = 1)
+    {
+        var (r, g, b) = c.Bytes;
+        return Color.FromArgb((byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255), r, g, b);
+    }
+
+    /// <summary>.primary at <paramref name="percent"/> % (hover 5, lens 10, rows 7 and 13…).</summary>
+    public static SolidColorBrush Fill(int percent)
+    {
+        if (!Fills.TryGetValue(percent, out var b))
+        {
+            b = new SolidColorBrush(Mix(percent));
+            Fills[percent] = b;
+        }
+        return b;
+    }
+
+    private static Color Mix(int percent)
+    {
+        var a = (byte)Math.Round(percent * 2.55);
+        return Dark ? Color.FromArgb(a, 255, 255, 255) : Color.FromArgb(a, 0, 0, 0);
+    }
+
+    public static void Set(bool dark, Rgb page, Rgb accent)
+    {
+        Dark = dark;
+        Page = page;
+        AccentRgb = accent;
+        Primary.Color = dark ? Colors.White : Color.FromArgb(255, 0, 0, 0);
+        // .secondary and .tertiary on macOS: the label colour at about 55 % and 25 %.
+        Secondary.Color = dark ? Color.FromArgb(140, 235, 235, 245) : Color.FromArgb(128, 60, 60, 67);
+        Tertiary.Color = dark ? Color.FromArgb(72, 235, 235, 245) : Color.FromArgb(64, 60, 60, 67);
+        Accent.Color = Ui(accent);
+        foreach (var (p, b) in Fills) b.Color = Mix(p);
+        Changed?.Invoke();
+    }
+}
+
+/// <summary>Liquid Glass as far as WinUI goes: in-app acrylic (the page scrolls under it, blurred), a tint, and a
+/// thin rim lit from above.</summary>
+public static class Glass
+{
+    private static readonly List<WeakReference<Border>> All = [];
+
+    static Glass() => Ink.Changed += Restyle;
+
+    /// <summary>A glass shape around <paramref name="child"/>; <paramref name="tint"/> is laid over it (the play bar's
+    /// cover colour at 25 %).</summary>
+    public static Border Make(UIElement? child, double radius, Color? tint = null)
+    {
+        var inner = new Border { CornerRadius = new CornerRadius(radius), Child = child };
+        if (tint is { } t) inner.Background = new SolidColorBrush(t);
+        var b = new Border
+        {
+            CornerRadius = new CornerRadius(radius),
+            BorderThickness = new Thickness(1),
+            Child = inner,
+        };
+        Paint(b);
+        All.Add(new WeakReference<Border>(b));
+        return b;
+    }
+
+    /// <summary>Changes the tint laid over a glass made by <see cref="Make"/>.</summary>
+    public static void SetTint(Border glass, Color? tint)
+    {
+        if (glass.Child is Border inner) inner.Background = tint is { } t ? new SolidColorBrush(t) : null;
+    }
+
+    private static void Paint(Border b)
+    {
+        var dark = Ink.Dark;
+        b.Background = new AcrylicBrush
+        {
+            TintColor = dark ? Color.FromArgb(255, 30, 30, 34) : Color.FromArgb(255, 252, 252, 252),
+            TintOpacity = dark ? 0.32 : 0.42,
+            TintLuminosityOpacity = dark ? 0.42 : 0.62,
+            FallbackColor = dark ? Color.FromArgb(235, 40, 40, 44) : Color.FromArgb(235, 246, 246, 246),
+        };
+        var rim = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(230, 255, 255, 255) });
+        rim.GradientStops.Add(new GradientStop { Offset = 0.5, Color = dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0) });
+        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0) });
+        b.BorderBrush = rim;
+    }
+
+    private static void Restyle()
+    {
+        All.RemoveAll(w => !w.TryGetTarget(out _));
+        foreach (var w in All) if (w.TryGetTarget(out var b)) Paint(b);
+    }
+}
+
+/// <summary>A soft shadow under a rounded shape: a composition drop shadow cast by a black rounded rectangle drawn in
+/// <paramref name="host"/>, which sits behind the opaque thing that should seem to cast it.</summary>
+public static class Shade
+{
+    public static LayerVisual Under(FrameworkElement host, float radius, float blur, float opacity, float dy)
+    {
+        var c = ElementCompositionPreview.GetElementVisual(host).Compositor;
+        var geo = c.CreateRoundedRectangleGeometry();
+        geo.CornerRadius = new Vector2(radius, radius);
+        var sprite = c.CreateSpriteShape(geo);
+        sprite.FillBrush = c.CreateColorBrush(Colors.Black);
+        var shape = c.CreateShapeVisual();
+        shape.Shapes.Add(sprite);
+        var layer = c.CreateLayerVisual();
+        layer.Children.InsertAtTop(shape);
+        var shadow = c.CreateDropShadow();
+        shadow.BlurRadius = blur;
+        shadow.Opacity = opacity;
+        shadow.Offset = new Vector3(0, dy, 0);
+        shadow.Color = Colors.Black;
+        layer.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(host, layer);
+        void Fit(Size s)
+        {
+            var v = new Vector2((float)s.Width, (float)s.Height);
+            layer.Size = v;
+            shape.Size = v;
+            geo.Size = v;
+        }
+        Fit(new Size(host.ActualWidth, host.ActualHeight));
+        host.SizeChanged += (_, e) => Fit(e.NewSize);
+        return layer;
+    }
+}
+
+/// <summary>A cover from the network at a size, rounded; grey with a note until it comes (the Mac's CoverImage).</summary>
+public sealed partial class CoverView : Grid
+{
+    private readonly Border _shadowHost = new();
+    private readonly Border _placeholder;
+    private readonly Border _image;
+    private readonly ImageBrush _brush = new() { Stretch = Stretch.UniformToFill };
+    private LayerVisual? _shadow;
+    private string _url = "";
+    private int _px;
+    private double _radius;
+
+    public CoverView(double radius = 8, int px = 300)
+    {
+        _radius = radius;
+        _px = px;
+        _placeholder = new Border
+        {
+            CornerRadius = new CornerRadius(radius),
+            Background = Ink.Fill(15),
+            Child = new FontIcon { Glyph = "", FontSize = 14, Foreground = Ink.Tertiary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        _image = new Border { CornerRadius = new CornerRadius(radius), Background = _brush, Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) } };
+        Children.Add(_shadowHost);
+        Children.Add(_placeholder);
+        Children.Add(_image);
+        _brush.ImageOpened += (_, _) =>
+        {
+            _image.Opacity = 1;
+            if (_shadow is not null) _shadow.IsVisible = true;
+        };
+        SizeChanged += (_, e) =>
+        {
+            // Small covers need no more than the note at a size of their own.
+            if (_placeholder.Child is FontIcon f) f.FontSize = Math.Clamp(e.NewSize.Width * 0.3, 10, 34);
+        };
+    }
+
+    public CoverView(string url, double radius = 8, int px = 300) : this(radius, px) => Url = url;
+
+    public double Radius
+    {
+        get => _radius;
+        set
+        {
+            _radius = value;
+            _placeholder.CornerRadius = _image.CornerRadius = new CornerRadius(value);
+        }
+    }
+
+    /// <summary>A shadow under the cover, shown once the picture has come.</summary>
+    public void WithShadow(float blur, float opacity, float dy)
+    {
+        _shadow ??= Shade.Under(_shadowHost, (float)_radius, blur, opacity, dy);
+        var s = (DropShadow)_shadow.Shadow;
+        s.BlurRadius = blur;
+        s.Opacity = opacity;
+        s.Offset = new Vector3(0, dy, 0);
+        _shadow.IsVisible = _image.Opacity > 0;
+    }
+
+    public string Url
+    {
+        get => _url;
+        set
+        {
+            if (value == _url) return;
+            _url = value;
+            _image.Opacity = 0;
+            if (_shadow is not null) _shadow.IsVisible = false;
+            _brush.ImageSource = Uri.TryCreate(Art.Sized(value, _px), UriKind.Absolute, out var u)
+                ? new BitmapImage(u) { DecodePixelWidth = _px, DecodePixelType = DecodePixelType.Logical }
+                : null;
+        }
+    }
+}
+
+/// <summary>Small helpers for building pages in code.</summary>
+public static class Ui
+{
+    public static TextBlock Text(string text, double size, FontWeight? weight = null, Brush? ink = null, int lines = 1)
+    {
+        var t = new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = weight ?? FontWeights.Normal,
+            Foreground = ink ?? Ink.Primary,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = lines == 1 ? TextWrapping.NoWrap : TextWrapping.WrapWholeWords,
+            MaxLines = lines,
+            IsTextScaleFactorEnabled = false,
+        };
+        return t;
+    }
+
+    public static FontWeight Heavy => FontWeights.Bold;
+    public static FontWeight Semi => FontWeights.SemiBold;
+    public static FontWeight Medium => FontWeights.Medium;
+
+    /// <summary>SwiftUI's CardPress: a quick spring down to 96 % while pressed; <paramref name="tap"/> on release.</summary>
+    public static T Pressable<T>(T e, Action tap) where T : FrameworkElement
+    {
+        var v = ElementCompositionPreview.GetElementVisual(e);
+        var down = false;
+        void Fit() => v.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+        e.SizeChanged += (_, _) => Fit();
+        void To(float s)
+        {
+            var c = v.Compositor;
+            var a = c.CreateSpringVector3Animation();
+            a.FinalValue = new Vector3(s, s, 1);
+            a.DampingRatio = 0.62f;
+            a.Period = TimeSpan.FromMilliseconds(55);
+            v.StartAnimation("Scale", a);
+        }
+        e.PointerPressed += (_, p) =>
+        {
+            if (!p.GetCurrentPoint(e).Properties.IsLeftButtonPressed) return;
+            down = true;
+            Fit();
+            To(0.96f);
+        };
+        e.PointerReleased += (_, _) =>
+        {
+            if (!down) return;
+            down = false;
+            To(1);
+            tap();
+        };
+        e.PointerCanceled += (_, _) => { down = false; To(1); };
+        e.PointerCaptureLost += (_, _) => { down = false; To(1); };
+        e.PointerExited += (_, _) => { if (down) { down = false; To(1); } };
+        return e;
+    }
+
+    /// <summary>Hover lights <paramref name="e"/> with .primary at <paramref name="percent"/> %.</summary>
+    public static void Hover(Panel e, int percent, Func<bool>? keep = null)
+    {
+        e.Background ??= new SolidColorBrush(Colors.Transparent);
+        e.PointerEntered += (_, _) => { if (keep?.Invoke() != true) e.Background = Ink.Fill(percent); };
+        e.PointerExited += (_, _) => { if (keep?.Invoke() != true) e.Background = new SolidColorBrush(Colors.Transparent); };
+    }
+
+    public static Microsoft.UI.Xaml.Shapes.Path Glyph(IslandGlyphs.Kind kind, double size, Brush ink) =>
+        new() { Data = IslandGlyphs.Build(kind, size), Fill = ink, Width = size, Height = size };
+
+    /// <summary>SF Symbols' forward.fill / backward.fill: two rounded triangles side by side.</summary>
+    public static Microsoft.UI.Xaml.Shapes.Path Twin(bool forward, double size, Brush ink)
+    {
+        var g = new PathGeometry();
+        double h = size * 0.78, w = size * 0.5, top = (size - h) / 2;
+        for (var k = 0; k < 2; k++)
+        {
+            var x0 = k * w;
+            Point P(double x, double y) => new(forward ? x0 + x : size - (x0 + x), top + y);
+            var f = new PathFigure { StartPoint = P(0, 0.08 * h), IsClosed = true, IsFilled = true };
+            f.Segments.Add(new LineSegment { Point = P(w * 0.94, h * 0.44) });
+            f.Segments.Add(new BezierSegment { Point1 = P(w * 1.02, h * 0.48), Point2 = P(w * 1.02, h * 0.52), Point3 = P(w * 0.94, h * 0.56) });
+            f.Segments.Add(new LineSegment { Point = P(0, 0.92 * h) });
+            g.Figures.Add(f);
+        }
+        return new Microsoft.UI.Xaml.Shapes.Path { Data = g, Fill = ink, Width = size, Height = size };
+    }
+
+    /// <summary>The platforms' own colours (Brand in the Apple app).</summary>
+    public static readonly Color Netease = Color.FromArgb(255, 236, 65, 65);
+    public static readonly Color Qq = Color.FromArgb(255, 48, 194, 125);
+    public static readonly Color GluSpot = Color.FromArgb(255, 255, 149, 0);
+
+    /// <summary>Which platform a block comes from (PlatformTag).</summary>
+    public static Border Tag(string account) => new()
+    {
+        Background = new SolidColorBrush(account == "local" ? GluSpot : account.StartsWith("qq:", StringComparison.Ordinal) ? Qq : Netease),
+        CornerRadius = new CornerRadius(6),
+        Padding = new Thickness(6, 2, 6, 2),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = Text(account == "local" ? "GluSpot" : account.StartsWith("qq:", StringComparison.Ordinal) ? "QQ 音乐" : "网易云", 11, FontWeights.Bold, Ink.White),
+    };
+
+    /// <summary>The platforms a song or list comes from, as small lettered badges (Marks).</summary>
+    public static StackPanel Marks(IEnumerable<string> platforms)
+    {
+        var look = new Dictionary<string, (string, Color)>
+        {
+            ["netease"] = ("网", Netease), ["qq"] = ("Q", Qq), ["apple"] = ("A", Color.FromArgb(255, 250, 46, 71)),
+            ["kugou"] = ("酷", Color.FromArgb(255, 43, 163, 250)),
+        };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = -6, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var p in platforms.Take(4))
+        {
+            var (l, c) = look.TryGetValue(p, out var x) ? x : ("G", GluSpot);
+            row.Children.Add(new Border
+            {
+                Width = 18, Height = 18, CornerRadius = new CornerRadius(5.5), Background = new SolidColorBrush(c),
+                Child = new TextBlock { Text = l, FontSize = 10, FontWeight = FontWeights.Black, Foreground = Ink.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            });
+        }
+        return row;
+    }
+
+    /// <summary>A glass button with a glyph and a label (返回, 编辑首页…).</summary>
+    public static Border GlassButton(string glyph, string label, Action tap, double height = 38, string? tip = null)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(14, 0, 18, 0) };
+        if (glyph.Length > 0) row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14, Foreground = Ink.Primary });
+        if (label.Length > 0) row.Children.Add(Text(label, 14, FontWeights.SemiBold));
+        var hit = new Grid { Background = new SolidColorBrush(Colors.Transparent), Height = height };
+        hit.Children.Add(row);
+        var b = Glass.Make(hit, height / 2);
+        b.HorizontalAlignment = HorizontalAlignment.Left;
+        if (tip is not null) ToolTipService.SetToolTip(b, tip);
+        Pressable(b, tap);
+        return b;
+    }
+
+    /// <summary>A plain button in the Mac's bordered style: a soft fill, rounded, glyph and text.</summary>
+    public static Button Bordered(string glyph, string label, Action tap, bool prominent = false)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (glyph.Length > 0) row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 13 });
+        if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, FontSize = 13 });
+        var b = new Button { Content = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6) };
+        if (prominent)
+        {
+            b.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            b.Background = Ink.Accent;
+        }
+        b.Click += (_, _) => tap();
+        return b;
+    }
+}
+
+/// <summary>A resting shape where something is still loading, breathing softly (Skeleton / SkeletonRows).</summary>
+public sealed partial class SkeletonRows : Grid
+{
+    public SkeletonRows(int count, bool cat = true)
+    {
+        var col = new StackPanel { Spacing = 16, Padding = new Thickness(20, 0, 20, 0) };
+        for (var i = 0; i < count; i++)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            row.Children.Add(Bone(46, 46, 8));
+            var lines = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            lines.Children.Add(Bone(130 + i * 37 % 90, 13, 6));
+            lines.Children.Add(Bone(70 + i * 23 % 60, 10, 5));
+            row.Children.Add(lines);
+            col.Children.Add(row);
+        }
+        Children.Add(col);
+        if (cat)
+        {
+            var s = count < 4 ? 40 : 84;
+            Children.Add(new CatLoader { Width = s, Height = s, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, count < 4 ? 24 : 150, 0, 0) });
+        }
+        Loaded += (_, _) => Breathe();
+    }
+
+    private static Border Bone(double w, double h, double r) => new() { Width = w, Height = h, CornerRadius = new CornerRadius(r), Background = Ink.Fill(9) };
+
+    private void Breathe()
+    {
+        var v = ElementCompositionPreview.GetElementVisual(this);
+        var a = v.Compositor.CreateScalarKeyFrameAnimation();
+        a.InsertKeyFrame(0, 1);
+        a.InsertKeyFrame(0.5f, 0.6f);
+        a.InsertKeyFrame(1, 1);
+        a.Duration = TimeSpan.FromSeconds(1.75);
+        a.IterationBehavior = AnimationIterationBehavior.Forever;
+        v.StartAnimation("Opacity", a);
+    }
+}

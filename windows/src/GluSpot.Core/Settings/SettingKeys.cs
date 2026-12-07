@@ -11,6 +11,16 @@ public static class SettingKeys
     public const string SolidMix = "solidMix";
     public const string SeaMix = "seaMix";
     public const string BarLyrics = "barLyrics";
+    /// <summary>配色: "follow" (the playing cover) or "custom".</summary>
+    public const string AccentMode = "accentMode";
+    /// <summary>The custom accent as 0xRRGGBB.</summary>
+    public const string AccentColor = "accentColor";
+    /// <summary>GluSpot 听歌时长's unit: "hours" or "minutes".</summary>
+    public const string ListenUnit = "listenUnit";
+    /// <summary>Recent searches, newest first, one per line.</summary>
+    public const string SearchHistory = "searchHistory";
+    /// <summary>歌单's cover size: 2 (大), 3 (中) or 4 (小) columns' worth.</summary>
+    public const string ListCols = "pl.cols";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";
     public const string UndoMotion = "undo.motion";

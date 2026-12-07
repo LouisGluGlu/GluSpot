@@ -1,0 +1,286 @@
+using System.Numerics;
+using GluSpot.Core.Net;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+using global::Windows.Foundation;
+
+namespace GluSpot.App;
+
+/// <summary>Which pane a page is shown in: the left keeps the tab (or the route before), the right is what was opened.</summary>
+public enum Pane { Full, Left, Right }
+
+/// <summary>Something opened in the right pane: a key (so the same thing is not opened twice) and how to build its page.</summary>
+public sealed record Route(string Key, Func<Pane, FrameworkElement> Build);
+
+/// <summary>A list's main picture (MainCover): its cover with two of its songs' standing out behind, or four songs' as one.</summary>
+public sealed partial class MainCover : Grid
+{
+    public MainCover(string own, IReadOnlyList<string> songs, double size, double corner, bool spread)
+    {
+        Width = Height = size;
+        var s = spread ? 1.0 : 0.0;
+        var rest = songs.Where(a => a != own).ToList();
+        var behind = (own.Length == 0 && rest.Count > 4 ? rest.Skip(4) : rest).Take(2).ToList();
+        for (var i = behind.Count - 1; i >= 0; i--)
+        {
+            var dir = i == 0 ? 1 : -1;
+            var c = new CoverView(behind[i], corner, 400) { Width = size, Height = size, Opacity = Math.Min(1, s * 3) };
+            c.WithShadow(20, (float)(0.25 * s), 4);
+            c.RenderTransformOrigin = new Point(0.5, 0.5);
+            c.RenderTransform = new CompositeTransform
+            {
+                ScaleX = 0.86, ScaleY = 0.86, Rotation = dir * 8 * s,
+                TranslateX = dir * size * 0.17 * s, TranslateY = -size * 0.015 * s,
+            };
+            Children.Add(c);
+        }
+        FrameworkElement front;
+        if (own.Length > 0 || songs.Count < 4)
+        {
+            var c = new CoverView(own.Length > 0 ? own : songs.FirstOrDefault() ?? "", corner, 600) { Width = size, Height = size };
+            c.WithShadow((float)(8 + 28 * s), (float)(0.12 + 0.2 * s), (float)(2 + 6 * s));
+            front = c;
+        }
+        else
+        {
+            var g = new Grid { Width = size, Height = size, CornerRadius = new CornerRadius(corner) };
+            for (var k = 0; k < 2; k++)
+            {
+                g.RowDefinitions.Add(new RowDefinition());
+                g.ColumnDefinitions.Add(new ColumnDefinition());
+            }
+            for (var k = 0; k < 4; k++)
+            {
+                var c = new CoverView(songs[k], 0, 300);
+                Grid.SetRow(c, k / 2);
+                Grid.SetColumn(c, k % 2);
+                g.Children.Add(c);
+            }
+            front = g;
+        }
+        Children.Add(front);
+    }
+}
+
+/// <summary>Behind a list's top: its songs' covers drifting by in three rows, the middle one the other way
+/// (CoverStream). Each row is moved by the compositor, so nothing is laid out again while they drift.</summary>
+public sealed partial class CoverStream : Canvas
+{
+    private readonly IReadOnlyList<string> _arts;
+    private readonly int _per;
+    private double _side;
+    private readonly List<StackPanel> _rows = [];
+
+    public CoverStream(IReadOnlyList<string> arts)
+    {
+        _arts = arts;
+        _per = Math.Max(8, Math.Min(14, arts.Count));
+        IsHitTestVisible = false;
+        SizeChanged += (_, e) => Fit(e.NewSize.Height);
+    }
+
+    private void Fit(double height)
+    {
+        var s = Math.Max(1, (height - 20) / 3);
+        if (Math.Abs(s - _side) < 0.5 || _arts.Count == 0) return;
+        _side = s;
+        foreach (var r in _rows) Children.Remove(r);
+        _rows.Clear();
+        for (var r = 0; r < 3; r++)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            // Three times over, so the end of one run is the start of the next.
+            for (var i = 0; i < _per * 3; i++)
+                row.Children.Add(new CoverView(_arts[(i % _per * 3 + r) % _arts.Count], 14, 200) { Width = s, Height = s });
+            SetTop(row, r * (s + 10));
+            Children.Add(row);
+            _rows.Add(row);
+            Drift(row, r);
+        }
+    }
+
+    private void Drift(StackPanel row, int r)
+    {
+        var v = ElementCompositionPreview.GetElementVisual(row);
+        var c = v.Compositor;
+        float loop = (float)((_side + 10) * _per), shift = (float)(r * 0.37 * (_side + 10));
+        var a = c.CreateScalarKeyFrameAnimation();
+        var linear = c.CreateLinearEasingFunction();
+        a.InsertKeyFrame(0, r == 1 ? -(loop + shift) : -shift, linear);
+        a.InsertKeyFrame(1, r == 1 ? -shift : -(loop + shift), linear);
+        a.Duration = TimeSpan.FromSeconds(_per * 5.2);
+        a.IterationBehavior = AnimationIterationBehavior.Forever;
+        // Offset is shared with layout; the translation is the compositor's own.
+        ElementCompositionPreview.SetIsTranslationEnabled(row, true);
+        v.StartAnimation("Translation.X", a);
+    }
+}
+
+/// <summary>A list page (MacListScaffold): back, the header, the rows; behind the top, the list's songs' covers drifting
+/// in three rows from the window's top edge under the tab bar, fading as the page scrolls on.</summary>
+public sealed partial class ListScaffold : Grid
+{
+    public const double TopInset = 66;
+    private readonly ScrollViewer _scroll;
+    private readonly StackPanel _column;
+    private Grid? _stream;
+
+    public ListScaffold(Pane pane)
+    {
+        _column = new StackPanel { Spacing = 18, Padding = new Thickness(20, TopInset + 12, 20, 24) };
+        if (pane == Pane.Right) _column.Children.Add(Ui.GlassButton("", "返回", () => App.Window?.Back(), 38, "返回（Esc）"));
+        _scroll = new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        _scroll.ViewChanged += (_, _) => Fade();
+        Children.Add(_scroll);
+    }
+
+    public StackPanel Column => _column;
+
+    /// <summary>Up to 42 distinct covers of the songs, in order.</summary>
+    public static List<string> Arts(IEnumerable<Song> songs) =>
+        songs.Select(s => s.ArtworkUrl).Where(a => a.Length > 0).Distinct().Take(42).ToList();
+
+    /// <summary>Puts the drifting covers behind the top (with at least three covers).</summary>
+    public void Stream(IReadOnlyList<string> arts)
+    {
+        if (_stream is not null) Children.Remove(_stream);
+        _stream = null;
+        if (arts.Count < 3) return;
+        var band = TopInset + 300;
+        var g = new Grid { Height = band, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Opacity = 0 };
+        g.Children.Add(new CoverStream(arts));
+        // The mask of the Mac (.55, .62, .3, clear down the band) drawn as the page's own colour over the covers.
+        var veil = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        foreach (var (at, keep) in new[] { (0.0, 0.55), (0.35, 0.62), (0.72, 0.3), (1.0, 0.0) })
+            veil.GradientStops.Add(new GradientStop { Offset = at, Color = Ink.Ui(Ink.Page, 1 - keep) });
+        g.Children.Add(new Border { Background = veil });
+        g.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(1.2) };
+        _stream = g;
+        Children.Insert(0, g);
+        g.Loaded += (_, _) => Fade();
+    }
+
+    private void Fade()
+    {
+        if (_stream is null) return;
+        var away = Math.Clamp(_scroll.VerticalOffset / 260, 0, 1);
+        _stream.Opacity = 1 - away;
+        _stream.Translation = new Vector3(0, (float)(-(TopInset + 300) * 0.18 * away), 0);
+    }
+}
+
+/// <summary>The header of a list (MacListHead): the main cover with songs fanned behind it, the title, a line, buttons.</summary>
+public sealed partial class ListHead : Grid
+{
+    private readonly Grid _coverSlot = new() { VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly TextBlock _sub;
+    private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+    private readonly double _side;
+    private readonly string _own;
+
+    public ListHead(string own, string title, string sub, Pane pane)
+    {
+        _own = own;
+        _side = pane == Pane.Left ? 120 : 180;
+        ColumnSpacing = 22;
+        Padding = new Thickness(0, 6, 0, 0);
+        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _coverSlot.Margin = new Thickness(_side * 0.16, 0, _side * 0.16, 0);
+        Children.Add(_coverSlot);
+        SetArts([]);
+        var words = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Bottom };
+        words.Children.Add(Ui.Text(title, pane == Pane.Left ? 20 : 28, FontWeights.Bold, null, 2));
+        _sub = Ui.Text(sub, 14, null, Ink.Secondary);
+        words.Children.Add(_sub);
+        words.Children.Add(_buttons);
+        Grid.SetColumn(words, 1);
+        Children.Add(words);
+    }
+
+    public StackPanel Buttons => _buttons;
+    public string Sub { set => _sub.Text = value; }
+
+    public void SetArts(IReadOnlyList<string> arts)
+    {
+        _coverSlot.Children.Clear();
+        _coverSlot.Children.Add(new MainCover(_own, arts, _side, 16, arts.Count >= 2));
+    }
+}
+
+/// <summary>The empty state (MacEmpty): the idle cat, a line, maybe a button.</summary>
+public sealed partial class EmptyNote : StackPanel
+{
+    public EmptyNote(string text, (string Label, Action Act)? action = null)
+    {
+        Spacing = 14;
+        Padding = new Thickness(0, 40, 0, 40);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        Children.Add(new CatIdle { Width = 110, Height = 110, HorizontalAlignment = HorizontalAlignment.Center });
+        var t = Ui.Text(text, 14, null, Ink.Secondary);
+        t.HorizontalAlignment = HorizontalAlignment.Center;
+        Children.Add(t);
+        if (action is { } a)
+        {
+            var b = Ui.Bordered("", a.Label, a.Act, true);
+            b.HorizontalAlignment = HorizontalAlignment.Center;
+            Children.Add(b);
+        }
+    }
+}
+
+/// <summary>每日推荐, a playlist, 最近播放: the list scaffold with its songs (MacSongsPage / MacPlaylistPage).</summary>
+public static class ListPages
+{
+    public static FrameworkElement Songs(Pane pane, string title, string own, Func<CancellationToken, Task<IReadOnlyList<Song>>> load, string empty = "这个歌单里没有歌")
+    {
+        var page = new ListScaffold(pane);
+        var head = new ListHead(own, title, "", pane);
+        page.Column.Children.Add(head);
+        var rows = new Grid();
+        rows.Children.Add(new SkeletonRows(8) { Margin = new Thickness(0, 12, 0, 0) });
+        page.Column.Children.Add(rows);
+        var cts = new CancellationTokenSource();
+        page.Unloaded += (_, _) => cts.Cancel();
+        page.Loaded += async (_, _) =>
+        {
+            if (rows.Tag is not null) return;
+            rows.Tag = true;
+            try
+            {
+                var songs = await load(cts.Token);
+                rows.Children.Clear();
+                if (songs.Count == 0) { rows.Children.Add(new EmptyNote(empty)); return; }
+                var arts = ListScaffold.Arts(songs);
+                head.SetArts(arts);
+                page.Stream(arts);
+                head.Sub = $"{songs.Count} 首";
+                head.Buttons.Children.Add(Ui.Bordered("", "播放", () => _ = App.Playback.PlayAsync(songs, 0), true));
+                head.Buttons.Children.Add(Ui.Bordered("", "随机播放", () => _ = App.Playback.PlayAsync(songs.OrderBy(_ => Random.Shared.Next()).ToList(), 0)));
+                rows.Children.Add(new SongTable(songs, pane == Pane.Left));
+            }
+            catch (OperationCanceledException) { }
+            catch (NcmException e)
+            {
+                rows.Children.Clear();
+                rows.Children.Add(new EmptyNote(e.Message));
+            }
+        };
+        return page;
+    }
+
+    public static Route Playlist(Playlist p) =>
+        new($"playlist:{p.Id}", pane => Songs(pane, p.Title, p.ArtworkUrl, ct => App.Netease.PlaylistTracksAsync(p.Id, ct)));
+
+    public static Route Daily() =>
+        new("daily", pane => Songs(pane, "每日推荐", "", ct => App.Netease.DailySongsAsync(ct), "登录网易云音乐后，这里是每日推荐"));
+
+    public static Route History() =>
+        new("history", pane => Songs(pane, "最近播放", "", _ => Task.FromResult<IReadOnlyList<Song>>(App.History.Entries.Take(300).Select(e => e.Song).ToList()),
+            "播放过的歌曲将显示在这里"));
+}

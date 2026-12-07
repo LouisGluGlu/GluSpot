@@ -2,241 +2,54 @@
     x:Class="GluSpot.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:net="using:GluSpot.Core.Net"
     xmlns:local="using:GluSpot.App"
     Title="GluSpot">
-    <Window.SystemBackdrop>
-        <MicaBackdrop />
-    </Window.SystemBackdrop>
 
+    <!-- The window (MacRootView): the library's background takes the cover's colour; the tab bar and play bar float
+         over the pages, which run on up under them; the player page covers it all. Pages are built in code. -->
     <Grid x:Name="Root" PreviewKeyDown="OnRootKeyDown">
-        <Grid.Resources>
-            <DataTemplate x:Key="SongTemplate" x:DataType="net:Song">
-                <Grid Padding="4,8" ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="40" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Border Width="40" Height="40" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                        <Image Source="{x:Bind local:Format.Cover(ArtworkUrl, 100)}" Stretch="UniformToFill" />
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{x:Bind local:Format.Subtitle(Artist, Album)}" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{x:Bind local:Format.Duration(DurationMs)}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Grid>
-            </DataTemplate>
-            <DataTemplate x:Key="PlaylistTemplate" x:DataType="net:Playlist">
-                <StackPanel Width="156" Spacing="6" Padding="0,4,0,8">
-                    <Border Width="156" Height="156" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                        <Image Source="{x:Bind local:Format.Cover(ArtworkUrl, 320)}" Stretch="UniformToFill" />
-                    </Border>
-                    <TextBlock Text="{x:Bind Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                </StackPanel>
-            </DataTemplate>
-        </Grid.Resources>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="64" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+        <!-- 纯色 / 随副歌变色: one colour, fading 1.3 s to the next; 灵动: the cover's colours drifting. -->
+        <Rectangle x:Name="Plain" />
+        <local:SeaBackground x:Name="Blobs" Visibility="Collapsed" />
 
-        <!-- Top bar (desktop-spec section 2): the phone's four tabs in a glass capsule and the play
-             bar beside it. The free space to the right drags the window. -->
-        <Grid x:Name="TitleBar" Grid.Row="0" Padding="12,10,150,10" ColumnSpacing="12">
+        <!-- The tab's page, and only once something is opened, a second pane on the right. -->
+        <Grid x:Name="Panes">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="LeftColumn" Width="*" />
+                <ColumnDefinition x:Name="DividerColumn" Width="0" />
+                <ColumnDefinition x:Name="RightColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="LeftHost" />
+            <Rectangle x:Name="Divider" Grid.Column="1" Width="1" Margin="0,86,0,20" Visibility="Collapsed" />
+            <Grid x:Name="RightHost" Grid.Column="2" />
+        </Grid>
+
+        <!-- The scroll edge under the bar: pages soften beneath it instead of meeting a band of plain colour. -->
+        <Rectangle x:Name="Edge" Height="78" VerticalAlignment="Top" IsHitTestVisible="False" />
+
+        <!-- Along the top: the tabs, the play bar, 变为灵动岛; the free space drags the window, the system's buttons
+             keep the right-hand corner. -->
+        <Grid x:Name="TopBar" Height="66" VerticalAlignment="Top" Padding="16,8,150,8" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Border CornerRadius="22" Padding="4"
-                    Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <SelectorBar x:Name="Tabs" SelectionChanged="OnTabChanged">
-                    <SelectorBarItem Text="推荐" IsSelected="True" Tag="home" />
-                    <SelectorBarItem Text="歌单" Tag="playlists" />
-                    <SelectorBarItem Text="搜索" Tag="search" />
-                    <SelectorBarItem Text="我的" Tag="me" />
-                </SelectorBar>
-            </Border>
-
-            <!-- The play bar: clicking the song opens the player page; a thin line shows the progress. -->
-            <Border Grid.Column="1" CornerRadius="22"
-                    Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" Spacing="10" Padding="6,4,10,4">
-                        <StackPanel x:Name="BarSong" Orientation="Horizontal" Spacing="10" Background="Transparent" Tapped="OnBarTapped"
-                                    ToolTipService.ToolTip="打开播放页（Ctrl+Shift+P）">
-                            <Border Width="34" Height="34" CornerRadius="17" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                                <Image x:Name="BarCover" Stretch="UniformToFill" />
-                            </Border>
-                            <StackPanel Width="220" VerticalAlignment="Center">
-                                <TextBlock x:Name="BarTitle" Text="未在播放" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="BarArtist" Style="{StaticResource CaptionTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                        </StackPanel>
-                        <Button x:Name="PrevButton" Click="OnPrevious" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="上一首（Ctrl+←）">
-                            <FontIcon Glyph="&#xE892;" FontSize="14" />
-                        </Button>
-                        <Button x:Name="PlayButton" Click="OnPlayPause" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="播放 / 暂停（空格）">
-                            <FontIcon x:Name="PlayGlyph" Glyph="&#xE768;" FontSize="16" />
-                        </Button>
-                        <Button x:Name="NextButton" Click="OnNext" Style="{StaticResource BarButtonStyle}" ToolTipService.ToolTip="下一首（Ctrl+→）">
-                            <FontIcon Glyph="&#xE893;" FontSize="14" />
-                        </Button>
-                    </StackPanel>
-                    <ProgressBar x:Name="BarProgress" VerticalAlignment="Bottom" Margin="20,0,20,1" Minimum="0" Maximum="1" Height="2"
-                                 MinHeight="2" IsHitTestVisible="False" />
-                </Grid>
-            </Border>
-
-            <Grid x:Name="DragRegion" Grid.Column="2" Background="Transparent" />
+            <Grid x:Name="DragRegion" Grid.ColumnSpan="3" Background="Transparent" />
+            <Grid x:Name="TabsSlot" />
+            <Grid x:Name="BarSlot" Grid.Column="1" HorizontalAlignment="Left" />
+            <Grid x:Name="IslandSlot" Grid.Column="2" />
         </Grid>
 
-        <!-- Partial two-pane: a tab page fills the window; an opened playlist slides in on the right and the
-             tab page stays on the left at about 44 %. -->
-        <Grid x:Name="Main" Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="TabColumn" Width="*" />
-                <ColumnDefinition x:Name="PaneColumn" Width="0" />
-            </Grid.ColumnDefinitions>
-
-            <!-- 推荐 -->
-            <ScrollViewer x:Name="HomeView">
-                <StackPanel Padding="24,8,24,24" Spacing="12">
-                    <TextBlock Text="推荐" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock x:Name="HomeHint" Text="在「我的」扫码登录网易云后，这里显示每日推荐和推荐歌单。" TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button x:Name="DailyCard" Click="OnOpenDaily" Padding="0" CornerRadius="16" HorizontalAlignment="Left"
-                            Visibility="Collapsed" Background="{ThemeResource AccentFillColorDefaultBrush}" BorderThickness="0">
-                        <Grid Width="320" Height="120" Padding="20,16">
-                            <StackPanel VerticalAlignment="Center" Spacing="4">
-                                <TextBlock x:Name="DailyDay" FontSize="34" FontWeight="Bold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
-                                <TextBlock Text="每日推荐" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
-                            </StackPanel>
-                            <FontIcon Glyph="&#xE768;" FontSize="28" HorizontalAlignment="Right" VerticalAlignment="Center"
-                                      Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
-                        </Grid>
-                    </Button>
-                    <TextBlock x:Name="RecommendedTitle" Text="推荐歌单" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,12,0,0"
-                               Visibility="Collapsed" />
-                    <GridView x:Name="RecommendedGrid" ItemTemplate="{StaticResource PlaylistTemplate}" IsItemClickEnabled="True"
-                              SelectionMode="None" ItemClick="OnPlaylistClick" />
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- 歌单 -->
-            <Grid x:Name="PlaylistsView" Padding="24,8,24,0" RowSpacing="12" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <StackPanel Spacing="4">
-                    <TextBlock Text="歌单" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock x:Name="PlaylistsHint" Text="登录网易云后，这里显示你创建和收藏的歌单。"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-                <GridView x:Name="MyPlaylistsGrid" Grid.Row="1" ItemTemplate="{StaticResource PlaylistTemplate}" IsItemClickEnabled="True"
-                          SelectionMode="None" ItemClick="OnPlaylistClick" />
-            </Grid>
-
-            <!-- 搜索 -->
-            <Grid x:Name="SearchView" Padding="24,8,24,0" RowSpacing="12" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <AutoSuggestBox x:Name="SearchBox" PlaceholderText="搜索歌曲、歌手（Ctrl+F）" QueryIcon="Find" MaxWidth="560"
-                                HorizontalAlignment="Stretch" QuerySubmitted="OnSearch" />
-                <ListView x:Name="SearchList" RightTapped="OnSongRightTapped" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
-                          DoubleTapped="OnSongDoubleTapped" KeyDown="OnSongKeyDown" />
-            </Grid>
-
-            <!-- 我的 -->
-            <ScrollViewer x:Name="MeView" Visibility="Collapsed">
-                <StackPanel Padding="24,8" Spacing="12" MaxWidth="480" HorizontalAlignment="Left">
-                    <TextBlock Text="账号" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock x:Name="AccountText" Text="未登录网易云" TextWrapping="Wrap" />
-                    <Border x:Name="QrFrame" Width="220" Height="220" CornerRadius="12" Background="White" Padding="10"
-                            HorizontalAlignment="Left" Visibility="Collapsed">
-                        <Image x:Name="QrImage" />
-                    </Border>
-                    <TextBlock x:Name="QrStatus" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Name="LoginButton" Content="扫码登录网易云" Style="{StaticResource AccentButtonStyle}" Click="OnLogin" />
-                        <Button x:Name="LogoutButton" Content="退出登录" Click="OnLogout" Visibility="Collapsed" />
-                    </StackPanel>
-                    <TextBlock Text="外观" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
-                    <RadioButtons x:Name="ThemeChoice" SelectionChanged="OnThemeChoice" MaxColumns="3">
-                        <x:String>跟随系统</x:String>
-                        <x:String>浅色</x:String>
-                        <x:String>深色</x:String>
-                    </RadioButtons>
-                    <ToggleSwitch x:Name="BarLyricsSwitch" Header="播放条显示歌词" OffContent="关" OnContent="开" Toggled="OnBarLyrics" />
-                    <TextBlock Text="灵动岛" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
-                    <TextBlock Text="主窗口在屏幕上时岛隐藏；最小化或关闭主窗口后岛出现，点岛上的封面回到窗口。拖动岛可换位置，右键有更多选项。"
-                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <ToggleSwitch x:Name="IslandSwitch" Header="显示灵动岛" OffContent="关" OnContent="开" Toggled="OnIslandToggled" />
-                    <ComboBox x:Name="IslandPlaceBox" Header="位置" MinWidth="200" SelectionChanged="OnIslandSetting" />
-                    <RadioButtons x:Name="IslandLookChoice" Header="外观" MaxColumns="2" SelectionChanged="OnIslandSetting">
-                        <x:String>玻璃</x:String>
-                        <x:String>纯色</x:String>
-                    </RadioButtons>
-                    <ToggleSwitch x:Name="IslandFollowSwitch" Header="随栏隐藏（栏自动隐藏或全屏时跟着隐藏）" OffContent="关" OnContent="开" Toggled="OnIslandToggled" />
-                    <ToggleSwitch x:Name="IslandClearSwitch" Header="透明栏（栏能透出桌面时打开）" OffContent="关" OnContent="开" Toggled="OnIslandClear" />
-                    <TextBlock x:Name="IslandDetectInfo" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock Text="设置文件" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
-                    <TextBlock x:Name="SettingsInfo" TextWrapping="Wrap" IsTextSelectionEnabled="True"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-            </ScrollViewer>
-
-            <!-- The opened playlist or 每日推荐, on the right. -->
-            <Grid x:Name="Pane" Grid.Column="1" Padding="16,4,24,0" RowSpacing="12" Visibility="Collapsed"
-                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <Grid ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Button Click="OnClosePane" Style="{StaticResource BarButtonStyle}" VerticalAlignment="Top" ToolTipService.ToolTip="返回（Esc）">
-                        <FontIcon Glyph="&#xE72B;" FontSize="14" />
-                    </Button>
-                    <Border Grid.Column="1" Width="120" Height="120" CornerRadius="12" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                        <Image x:Name="PaneCover" Stretch="UniformToFill" />
-                    </Border>
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="6">
-                        <TextBlock x:Name="PaneTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" />
-                        <TextBlock x:Name="PaneInfo" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Button x:Name="PlayAllButton" Click="OnPlayAll" Style="{StaticResource AccentButtonStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Glyph="&#xE768;" FontSize="14" />
-                                <TextBlock Text="播放全部" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-                <ProgressRing x:Name="PaneLoading" Grid.Row="1" IsActive="False" VerticalAlignment="Top" Margin="0,24,0,0" />
-                <ListView x:Name="PaneList" RightTapped="OnSongRightTapped" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
-                          DoubleTapped="OnSongDoubleTapped" KeyDown="OnSongKeyDown" />
-            </Grid>
+        <!-- Notices and errors, for a few seconds at the bottom (MacToast). -->
+        <Grid x:Name="Toast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,84" Opacity="0" IsHitTestVisible="False">
+            <Grid.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.25" />
+            </Grid.OpacityTransition>
         </Grid>
-
-        <InfoBar x:Name="ErrorBar" Grid.Row="2" Severity="Warning" IsOpen="False" Margin="12" />
 
         <!-- The player page, over everything; it comes down from the top. -->
-        <local:PlayerPage x:Name="Player" Grid.RowSpan="3" Visibility="Collapsed" CloseRequested="OnPlayerCloseRequested">
+        <local:PlayerPage x:Name="Player" Visibility="Collapsed" CloseRequested="OnPlayerCloseRequested">
             <local:PlayerPage.TranslationTransition>
                 <Vector3Transition Duration="0:0:0.38" />
             </local:PlayerPage.TranslationTransition>

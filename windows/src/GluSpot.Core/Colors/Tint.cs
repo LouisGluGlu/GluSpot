@@ -47,4 +47,25 @@ public static class Tint
         // Palette gives LIGHT_VIBRANT its pick first, and no colour is used twice.
         return Pick(0.3, 0.5, 0.7, Pick(0.55, 0.74, 1, null)) ?? top.Color;
     }
+
+    public static Rgb FromHsl(double h, double s, double l)
+    {
+        var v = l + s * Math.Min(l, 1 - l);
+        return Rgb.Hsv(h, v <= 0 ? 0 : 2 * (1 - l / v), v);
+    }
+
+    /// <summary>The cover's colour made usable as an accent: 3:1 against the page.</summary>
+    public static Rgb Accent(Rgb album, Rgb page, bool dark)
+    {
+        var (h, s, l) = Hsl(album);
+        s = s < 0.12 ? s : Math.Min(0.9, Math.Max(0.55, s));
+        l = dark ? 0.66 : 0.45;
+        var c = FromHsl(h, s, l);
+        for (var i = 0; i < 12 && Rgb.Contrast(c, page) < 3; i++)
+        {
+            l = Math.Min(0.9, Math.Max(0.1, l + (dark ? 0.03 : -0.03)));
+            c = FromHsl(h, s, l);
+        }
+        return c;
+    }
 }

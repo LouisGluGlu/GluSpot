@@ -1,15 +1,22 @@
-using System.Globalization;
 using System.Numerics;
+using GluSpot.Core.Colors;
 using GluSpot.Core.Net;
 using GluSpot.Core.Settings;
 using GluSpot.Windows;
+using GluSpot.Windows.Island;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using QRCoder;
 using global::Windows.Storage.Streams;
+using global::Windows.UI;
 using VirtualKey = global::Windows.System.VirtualKey;
 
 namespace GluSpot.App;
@@ -17,88 +24,222 @@ namespace GluSpot.App;
 public sealed partial class MainWindow : Window
 {
     private readonly DispatcherQueue _ui;
-    private CancellationTokenSource? _qr;
-    private string? _barArtwork;
     private readonly DispatcherQueueTimer _clock;
-    private IReadOnlyList<Song> _paneSongs = [];
-    private CancellationTokenSource? _paneLoad;
-    private bool _themeLoading;
+    private readonly TabsBar _tabs = new();
+    private readonly MusicBar _bar = new();
+    private readonly IslandButton _islandButton;
+    private readonly SolidColorBrush _plain = new(Ink.Ui(Rgb.DarkBase));
+    private readonly LinearGradientBrush _edge = new() { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
+    private readonly Dictionary<int, List<Route>> _paths = [];
+    private readonly FrameworkElement?[] _tabPages = new FrameworkElement?[4];
+    private int _tab;
+    private Pane? _pointer;
+    private string? _songId;
+    private DateTime _lastTick = DateTime.Now;
+    private DispatcherQueueTimer? _toastTimer;
 
     public MainWindow()
     {
         InitializeComponent();
         _ui = DispatcherQueue.GetForCurrentThread();
-        // Content runs under the title bar, as on the Mac: the capsules sit in the window's top strip
-        // and the rest of that strip drags the window.
+        // Content runs under the title bar, as on the Mac: the capsules sit in the window's top strip and the rest of
+        // that strip drags the window.
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1200, 780));
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
+        AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
 
-        SettingsInfo.Text = AppFolders.SettingsFile;
-        _themeLoading = true;
-        ThemeChoice.SelectedIndex = App.Settings.Theme switch { ThemeMode.Light => 1, ThemeMode.Dark => 2, _ => 0 };
-        BarLyricsSwitch.IsOn = App.Settings.GetBool(SettingKeys.BarLyrics, false);
-        LoadIslandSettings();
-        _themeLoading = false;
-        // Closing the window while a song is loaded leaves the island (island and window are one player);
-        // 退出 on the island's menu quits.
+        Plain.Fill = _plain;
+        Edge.Fill = _edge;
+        for (var i = 0; i < 3; i++) _edge.GradientStops.Add(new GradientStop { Offset = i * 0.5 });
+        Divider.Fill = Ink.Fill(8);
+        TabsSlot.Children.Add(_tabs);
+        BarSlot.Children.Add(_bar);
+        _islandButton = new IslandButton(ShrinkToIsland);
+        IslandSlot.Children.Add(_islandButton);
+        _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
+        _bar.OpenRequested += () => { if (App.Playback.Current is not null) OpenPlayer(); };
+        LeftHost.PointerEntered += (_, _) => _pointer = Pane.Left;
+        RightHost.PointerEntered += (_, _) => _pointer = Pane.Right;
+
+        // Closing the window while a song is loaded leaves the island (island and window are one player); 退出 on the
+        // island's menu quits.
         AppWindow.Closing += (_, e) =>
         {
+            App.History.Flush();
             if (App.Quitting || !App.Settings.IslandEnabled || App.Playback.Current is null) return;
             e.Cancel = true;
             AppWindow.Hide();
         };
-        App.Playback.StateChanged += (_, _) => _ui.TryEnqueue(UpdatePlayBar);
+        App.Playback.StateChanged += (_, _) => _ui.TryEnqueue(OnPlayback);
+        App.Playback.ExtrasChanged += (_, _) => _ui.TryEnqueue(Restyle);
+        Root.ActualThemeChanged += (_, _) => Restyle();
         _clock = _ui.CreateTimer();
-        _clock.Interval = TimeSpan.FromMilliseconds(500);
-        _clock.Tick += (_, _) =>
-        {
-            var d = App.Playback.Duration;
-            BarProgress.Value = d > TimeSpan.Zero ? Math.Clamp(App.Playback.Position / d, 0, 1) : 0;
-            UpdateBarLine();
-        };
+        _clock.Interval = TimeSpan.FromMilliseconds(250);
+        _clock.Tick += (_, _) => Tick();
         _clock.Start();
         Root.Loaded += async (_, _) =>
         {
+            Restyle();
+            SelectTab(0);
+            OnPlayback();
             if (Environment.GetCommandLineArgs().Contains("--smoke")) await SmokeAsync();
             await RefreshAccountAsync();
         };
     }
 
-    /// <summary>CI's walk-through: every tab, the pane, the player page and its layouts. A crash fails the run.</summary>
-    private async Task SmokeAsync()
+    // Look: the library takes the cover's colour, as on the phone (MacRootView.base).
+
+    /// <summary>Background, inks and accent from the theme, the setting and the playing cover.</summary>
+    public void Restyle()
     {
-        for (var i = 0; i < 4; i++) { SelectTab(i); await Task.Delay(150); }
-        SelectTab(0);
-        TabColumn.Width = new GridLength(44, GridUnitType.Star);
-        PaneColumn.Width = new GridLength(56, GridUnitType.Star);
-        Pane.Visibility = Visibility.Visible;
-        await Task.Delay(200);
-        ClosePane();
-        OpenPlayer();
-        await Task.Delay(500);
-        await Player.SmokeAsync();
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(700, 700));
-        await Task.Delay(300);
-        Player.NextLayout();
-        Player.NextLayout();
-        await Task.Delay(300);
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1200, 780));
-        ClosePlayer();
-        await Task.Delay(500);
-        SelectTab(3);
-        await Task.Delay(300);
-        if (IslandWindow.Instance is { } island) await island.SmokeAsync();
-        SelectTab(0);
-        CrashLog.Write("smoke", "walk-through finished");
+        var dark = Root.ActualTheme == ElementTheme.Dark;
+        var s = App.Settings;
+        var p = App.Playback;
+        var plain = dark ? Rgb.DarkBase : Rgb.LightBase;
+        var page = plain;
+        if (p.Current is not null && p.Tint is { } tint)
+        {
+            page = s.Background switch
+            {
+                BackgroundStyle.Dynamic => plain,
+                BackgroundStyle.SolidAlbum => Tint.SolidSurface(tint, dark, s.GetDouble(SettingKeys.SolidMix) ?? Tint.DefaultSolidMix),
+                _ => p.Plan.Pair(dark, Math.Min(SeaColors.SeaMixMost, s.GetDouble(SettingKeys.SeaMix) ?? 0.4)).Before,
+            };
+        }
+        var follow = (s.GetString(SettingKeys.AccentMode) ?? "follow") == "follow";
+        var own = Rgb.FromHex((int)(s.GetDouble(SettingKeys.AccentColor) ?? 0x007AFF));
+        var accent = Tint.Accent(follow && p.Tint is { } t2 ? t2 : own, page, dark);
+        Ink.Set(dark, page, accent);
+
+        var dynamic = s.Background == BackgroundStyle.Dynamic && p.Current is not null;
+        Blobs.Visibility = dynamic ? Visibility.Visible : Visibility.Collapsed;
+        if (dynamic) Blobs.SetDynamic(p.Pool, dark, p.IsPlaying && !Player.IsOpen);
+        // One colour fades into the next over 1.3 s.
+        var fade = new ColorAnimation { To = Ink.Ui(page), Duration = TimeSpan.FromSeconds(1.3), EnableDependentAnimation = true, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        Storyboard.SetTarget(fade, _plain);
+        Storyboard.SetTargetProperty(fade, "Color");
+        var board = new Storyboard();
+        board.Children.Add(fade);
+        board.Begin();
+        _edge.GradientStops[0].Color = Ink.Ui(page, 0.82);
+        _edge.GradientStops[1].Color = Ink.Ui(page, 0.45);
+        _edge.GradientStops[2].Color = Ink.Ui(page, 0);
+        _bar.Refresh();
+        Player.Restyle();
     }
+
+    // Playback
+
+    private void OnPlayback()
+    {
+        var p = App.Playback;
+        if (p.Current?.Id != _songId)
+        {
+            _songId = p.Current?.Id;
+            if (p.Current is { } song) App.History.Record(song);
+            Restyle();
+        }
+        var has = p.Current is not null;
+        BarSlot.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        _islandButton.Visibility = has && App.Settings.IslandEnabled ? Visibility.Visible : Visibility.Collapsed;
+        _bar.Refresh();
+        if (p.Error is { } error) ShowError(error);
+    }
+
+    private void Tick()
+    {
+        var now = DateTime.Now;
+        var ms = (long)(now - _lastTick).TotalMilliseconds;
+        _lastTick = now;
+        if (App.Playback.IsPlaying && App.Playback.Current is { } s) App.History.Heard(ms, s.Id);
+        _bar.Tick();
+        (_tabPages[3] as MePage)?.Tick();
+    }
+
+    /// <summary>变为灵动岛: the window steps aside and the island takes over.</summary>
+    private void ShrinkToIsland()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+        IslandWindow.Instance?.Refresh();
+    }
+
+    // Tabs and panes (MacShellState): what each tab has opened; the last one is in the right pane.
+
+    private List<Route> Path => _paths.TryGetValue(_tab, out var p) ? p : _paths[_tab] = [];
+
+    private FrameworkElement TabPage(int i) => _tabPages[i] ??= i switch
+    {
+        0 => new HomePage(),
+        1 => new ListsPage(),
+        2 => new SearchPage(),
+        _ => new MePage(),
+    };
+
+    public void SelectTab(int i)
+    {
+        // Re-selecting the current tab returns to its top.
+        if (i == _tab && Path.Count > 0) Path.Clear();
+        _tab = i;
+        _tabs.Index = i;
+        Show(animate: false);
+        if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
+    }
+
+    /// <summary>Opens a page: from the left pane it replaces the right one; from the right it moves that one left.</summary>
+    public void Open(Route r)
+    {
+        if (Player.IsOpen) ClosePlayer();
+        if (Path.Count > 0 && Path[^1].Key == r.Key) return;
+        if (_pointer == Pane.Left && Path.Count > 0) Path[^1] = r;
+        else Path.Add(r);
+        Show(animate: true);
+    }
+
+    public void Back()
+    {
+        if (Path.Count == 0) return;
+        Path.RemoveAt(Path.Count - 1);
+        Show(animate: false);
+    }
+
+    private void Show(bool animate)
+    {
+        var path = Path;
+        var n = path.Count;
+        Detach(LeftHost);
+        Detach(RightHost);
+        LeftHost.Children.Add(n >= 2 ? path[n - 2].Build(Pane.Left) : TabPage(_tab));
+        if (n >= 1)
+        {
+            LeftColumn.Width = new GridLength(44, GridUnitType.Star);
+            DividerColumn.Width = new GridLength(1);
+            RightColumn.Width = new GridLength(56, GridUnitType.Star);
+            Divider.Visibility = Visibility.Visible;
+            var page = path[^1].Build(Pane.Right);
+            RightHost.Children.Add(page);
+            if (animate)
+            {
+                page.Opacity = 0;
+                page.Translation = new Vector3(60, 0, 0);
+                page.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(320) };
+                page.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(320) };
+                _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { page.Opacity = 1; page.Translation = Vector3.Zero; });
+            }
+        }
+        else
+        {
+            LeftColumn.Width = new GridLength(1, GridUnitType.Star);
+            DividerColumn.Width = new GridLength(0);
+            RightColumn.Width = new GridLength(0);
+            Divider.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static void Detach(Panel host) => host.Children.Clear();
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
-
-    private void OnBarTapped(object sender, TappedRoutedEventArgs e)
-    {
-        if (App.Playback.Current is not null) OpenPlayer();
-    }
 
     public void OpenPlayer()
     {
@@ -106,6 +247,7 @@ public sealed partial class MainWindow : Window
         Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
         Player.Visibility = Visibility.Visible;
         Player.Opened();
+        _bar.Covered(true);
         SetTitleBar(Player.DragRegion);
         _ui.TryEnqueue(DispatcherQueuePriority.Low, () => Player.Translation = Vector3.Zero);
     }
@@ -114,6 +256,7 @@ public sealed partial class MainWindow : Window
     {
         if (!Player.IsOpen) return;
         Player.Closed();
+        _bar.Covered(false);
         Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
         SetTitleBar(DragRegion);
         var hide = _ui.CreateTimer();
@@ -162,7 +305,6 @@ public sealed partial class MainWindow : Window
             case VirtualKey.F when ctrl:
                 if (Player.IsOpen) ClosePlayer();
                 SelectTab(2);
-                SearchBox.Focus(FocusState.Keyboard);
                 break;
             case >= VirtualKey.Number1 and <= VirtualKey.Number4 when ctrl:
                 if (Player.IsOpen) ClosePlayer();
@@ -170,7 +312,7 @@ public sealed partial class MainWindow : Window
                 break;
             case VirtualKey.Escape:
                 if (Player.IsOpen) ClosePlayer();
-                else if (Pane.Visibility == Visibility.Visible) ClosePane();
+                else if (Path.Count > 0) Back();
                 else return;
                 break;
             default:
@@ -182,254 +324,21 @@ public sealed partial class MainWindow : Window
     private static bool Down(VirtualKey key) =>
         Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
 
-    private void SelectTab(int index)
+    /// <summary>歌手：… from a song's menu: 搜索 with that name.</summary>
+    public void SearchFor(string text)
     {
-        var item = Tabs.Items[index];
-        // Re-selecting the current tab returns to its top (and closes the pane).
-        if (Tabs.SelectedItem == item) ClosePane();
-        Tabs.SelectedItem = item;
-    }
-
-    // Two-pane: a playlist or 每日推荐 on the right.
-
-    private async void OnPlaylistClick(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is not Playlist p) return;
-        await OpenPaneAsync(p.Title, p.ArtworkUrl, ct => App.Netease.PlaylistTracksAsync(p.Id, ct));
-    }
-
-    private async void OnOpenDaily(object sender, RoutedEventArgs e) =>
-        await OpenPaneAsync("每日推荐", "", ct => App.Netease.DailySongsAsync(ct));
-
-    private async Task OpenPaneAsync(string title, string artwork, Func<CancellationToken, Task<IReadOnlyList<Song>>> load)
-    {
-        _paneLoad?.Cancel();
-        var cts = _paneLoad = new CancellationTokenSource();
-        TabColumn.Width = new GridLength(44, GridUnitType.Star);
-        PaneColumn.Width = new GridLength(56, GridUnitType.Star);
-        Pane.Visibility = Visibility.Visible;
-        PaneTitle.Text = title;
-        PaneInfo.Text = "";
-        PaneCover.Source = Format.Cover(artwork, 240);
-        PaneList.ItemsSource = null;
-        PaneLoading.IsActive = true;
-        try
-        {
-            var songs = await load(cts.Token);
-            if (cts.IsCancellationRequested) return;
-            _paneSongs = songs;
-            PaneList.ItemsSource = songs;
-            PaneInfo.Text = $"{songs.Count} 首";
-            if (artwork.Length == 0 && songs.Count > 0) PaneCover.Source = Format.Cover(songs[0].ArtworkUrl, 240);
-        }
-        catch (OperationCanceledException) { }
-        catch (NcmException ex)
-        {
-            ShowError(ex.Message);
-        }
-        finally
-        {
-            if (!cts.IsCancellationRequested) PaneLoading.IsActive = false;
-        }
-    }
-
-    private void OnClosePane(object sender, RoutedEventArgs e) => ClosePane();
-
-    private void ClosePane()
-    {
-        _paneLoad?.Cancel();
-        PaneLoading.IsActive = false;
-        Pane.Visibility = Visibility.Collapsed;
-        TabColumn.Width = new GridLength(1, GridUnitType.Star);
-        PaneColumn.Width = new GridLength(0);
-    }
-
-    private void OnPlayAll(object sender, RoutedEventArgs e)
-    {
-        if (_paneSongs.Count > 0) _ = App.Playback.PlayAsync(_paneSongs, 0);
-    }
-
-    // 显示歌词: the play bar's second row is the line being sung.
-
-    private void UpdateBarLine()
-    {
-        var p = App.Playback;
-        if (p.Current is not { } song) return;
-        var lines = p.Lyrics.Lines;
-        if (BarLyricsSwitch.IsOn && lines.Count > 0)
-        {
-            var i = p.Lyrics.IndexAt((int)p.Position.TotalMilliseconds + GluSpot.Core.Lyrics.Reading.LeadMs);
-            BarArtist.Text = i >= 0 ? lines[i].Text : song.Artist;
-        }
-        else
-        {
-            BarArtist.Text = p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
-        }
-    }
-
-    private void OnBarLyrics(object sender, RoutedEventArgs e)
-    {
-        if (_themeLoading) return;
-        App.Settings.SetBool(SettingKeys.BarLyrics, BarLyricsSwitch.IsOn);
-        App.Settings.Save();
-        UpdateBarLine();
-    }
-
-    // Right-click on a song: the rest of what can be done with it (desktop spec section 2).
-
-    private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e)
-    {
-        if (sender is not ListView list || (e.OriginalSource as FrameworkElement)?.DataContext is not Song song) return;
-        var menu = new MenuFlyout();
-        void Add(string text, string glyph, Action act, bool enabled = true)
-        {
-            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled };
-            item.Click += (_, _) => act();
-            menu.Items.Add(item);
-        }
-        Add("播放", "\uE768", () =>
-        {
-            if (list.ItemsSource is IReadOnlyList<Song> songs) _ = App.Playback.PlayAsync(songs, songs.ToList().FindIndex(s => s.Id == song.Id));
-        });
-        Add("下一首播放", "\uE8A0", () => _ = App.Playback.PlayNextAsync(song));
-        var liked = App.Liked.Contains(song.Id);
-        Add(liked ? "取消喜欢" : "喜欢", liked ? "\uEA92" : "\uEB51", async () =>
-        {
-            try
-            {
-                await App.Netease.LikeAsync(song.Id, !liked);
-                if (liked) App.Liked.Remove(song.Id); else App.Liked.Add(song.Id);
-            }
-            catch (NcmException ex) { ShowError(ex.Message); }
-        }, App.Account is not null);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        Add("搜索这位歌手", "\uE721", () =>
-        {
-            SelectTab(2);
-            SearchBox.Text = song.Artist.Split(" / ")[0];
-            _ = SearchForAsync(SearchBox.Text);
-        });
-        Add("复制歌名", "\uE8C8", () =>
-        {
-            var data = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText($"{song.Title} - {song.Artist}");
-            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
-        });
-        menu.ShowAt(list, e.GetPosition(list));
-        e.Handled = true;
-    }
-
-    private void OnThemeChoice(object sender, SelectionChangedEventArgs e)
-    {
-        if (_themeLoading) return;
-        App.Settings.Theme = ThemeChoice.SelectedIndex switch { 1 => ThemeMode.Light, 2 => ThemeMode.Dark, _ => ThemeMode.System };
-        App.Settings.Save();
-        App.ApplyTheme();
-    }
-
-    // Tabs
-
-    private void OnTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        var tag = (sender.SelectedItem as SelectorBarItem)?.Tag as string;
-        ClosePane();
-        HomeView.Visibility = tag == "home" ? Visibility.Visible : Visibility.Collapsed;
-        PlaylistsView.Visibility = tag == "playlists" ? Visibility.Visible : Visibility.Collapsed;
-        SearchView.Visibility = tag == "search" ? Visibility.Visible : Visibility.Collapsed;
-        MeView.Visibility = tag == "me" ? Visibility.Visible : Visibility.Collapsed;
-        if (tag == "search") SearchBox.Focus(FocusState.Programmatic);
-    }
-
-    // Songs: double-click or Return plays the list from that song (desktop-spec section 2).
-
-    private void OnSongDoubleTapped(object sender, DoubleTappedRoutedEventArgs e) => PlayFromSelection((ListView)sender);
-
-    private void OnSongKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        if (e.Key == VirtualKey.Enter)
-        {
-            e.Handled = true;
-            PlayFromSelection((ListView)sender);
-        }
-    }
-
-    private void PlayFromSelection(ListView list)
-    {
-        if (list.SelectedIndex < 0 || list.ItemsSource is not IReadOnlyList<Song> songs) return;
-        _ = App.Playback.PlayAsync(songs, list.SelectedIndex);
-    }
-
-    private async void OnSearch(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => await SearchForAsync(args.QueryText);
-
-    private async Task SearchForAsync(string text)
-    {
-        var query = text.Trim();
-        if (query.Length == 0) return;
-        try
-        {
-            SearchList.ItemsSource = await App.Netease.SearchAsync(query);
-            ErrorBar.IsOpen = false;
-        }
-        catch (NcmException e)
-        {
-            ShowError(e.Message);
-        }
-    }
-
-    // Play bar
-
-    private void OnPlayPause(object sender, RoutedEventArgs e) => App.Playback.TogglePause();
-    private void OnNext(object sender, RoutedEventArgs e) => _ = App.Playback.NextAsync();
-    private void OnPrevious(object sender, RoutedEventArgs e) => _ = App.Playback.PreviousAsync();
-
-    private void UpdatePlayBar()
-    {
-        var p = App.Playback;
-        var song = p.Queue.Current;
-        BarTitle.Text = song?.Title ?? "未在播放";
-        BarArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
-        PlayGlyph.Glyph = p.IsPlaying ? "\uE769" : "\uE768";
-        if (song?.ArtworkUrl != _barArtwork)
-        {
-            _barArtwork = song?.ArtworkUrl;
-            BarCover.Source = Uri.TryCreate(Art.Sized(_barArtwork ?? "", 96), UriKind.Absolute, out var art)
-                ? new BitmapImage(art) { DecodePixelWidth = 68 }
-                : null;
-        }
-        if (p.Error is { } error) ShowError(error);
+        SelectTab(2);
+        (_tabPages[2] as SearchPage)?.Query(text);
     }
 
     // Account
 
     private async Task RefreshAccountAsync()
     {
-        if (!App.Netease.Client.LoggedIn)
-        {
-            ShowSignedOut();
-            return;
-        }
         try
         {
-            var account = await App.Netease.AccountAsync();
-            if (account is null)
-            {
-                ShowSignedOut();
-                return;
-            }
-            App.Account = account;
-            AccountText.Text = $"网易云：{account.Nickname}";
-            LoginButton.Visibility = Visibility.Collapsed;
-            LogoutButton.Visibility = Visibility.Visible;
-            QrFrame.Visibility = Visibility.Collapsed;
-            QrStatus.Text = "";
-            HomeHint.Visibility = Visibility.Collapsed;
-            PlaylistsHint.Visibility = Visibility.Collapsed;
-            DailyDay.Text = DateTime.Now.Day.ToString(CultureInfo.InvariantCulture);
-            DailyCard.Visibility = Visibility.Visible;
-            RecommendedTitle.Visibility = Visibility.Visible;
-            RecommendedGrid.ItemsSource = await App.Netease.RecommendedPlaylistsAsync();
-            MyPlaylistsGrid.ItemsSource = await App.Netease.PlaylistsAsync(account.UserId);
-            App.Liked = await App.Netease.LikedIdsAsync(account.UserId);
+            App.Account = App.Netease.Client.LoggedIn ? await App.Netease.AccountAsync() : null;
+            App.Liked = App.Account is { } a ? await App.Netease.LikedIdsAsync(a.UserId) : [];
         }
         catch (NcmException e)
         {
@@ -437,75 +346,83 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception e)
         {
-            // This runs from the Loaded handler (async void): anything escaping here ends the process
-            // without a trace, so keep the window up and leave the details in crash.log.
+            // This runs from the Loaded handler (async void): anything escaping here ends the process without a trace,
+            // so keep the window up and leave the details in crash.log.
             CrashLog.Write("account", e);
             ShowError("加载账号内容失败");
         }
+        AccountChanged();
     }
 
-    private void ShowSignedOut()
+    private void AccountChanged()
     {
-        AccountText.Text = "未登录网易云。未登录时多数歌曲只能播放试听片段。";
-        LoginButton.Visibility = Visibility.Visible;
-        LogoutButton.Visibility = Visibility.Collapsed;
-        HomeHint.Visibility = Visibility.Visible;
-        PlaylistsHint.Visibility = Visibility.Visible;
-        DailyCard.Visibility = Visibility.Collapsed;
-        RecommendedTitle.Visibility = Visibility.Collapsed;
-        RecommendedGrid.ItemsSource = null;
-        MyPlaylistsGrid.ItemsSource = null;
-        App.Account = null;
-        App.Liked = [];
+        (_tabPages[0] as HomePage)?.Reload();
+        (_tabPages[1] as ListsPage)?.Reload();
+        (_tabPages[3] as MePage)?.Build();
+        if (_tabPages[0] is null) _ui.TryEnqueue(() => (_tabPages[0] as HomePage)?.Reload());
     }
 
-    private async void OnLogin(object sender, RoutedEventArgs e)
+    /// <summary>QR sign-in in a sheet (MacLoginSheet): scan with the phone app.</summary>
+    public async void Login()
     {
-        _qr?.Cancel();
-        var cts = _qr = new CancellationTokenSource();
+        var qr = new Image { Width = 204, Height = 204 };
+        var box = new Grid { Width = 232, Height = 232, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Center };
+        var loader = new CatLoader { Width = 90, Height = 90 };
+        box.Children.Add(loader);
+        box.Children.Add(qr);
+        var text = Ui.Text("正在获取二维码…", 14, null, Ink.Secondary, 2);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        text.TextAlignment = TextAlignment.Center;
+        var col = new StackPanel { Spacing = 18, Width = 284 };
+        col.Children.Add(box);
+        col.Children.Add(text);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "登录网易云音乐", Content = col, CloseButtonText = "关闭", RequestedTheme = Root.ActualTheme };
+        var cts = new CancellationTokenSource();
+        dialog.Closed += (_, _) => cts.Cancel();
+        _ = dialog.ShowAsync();
         try
         {
             var key = await App.Netease.QrKeyAsync(cts.Token);
-            QrImage.Source = await QrBitmapAsync(NeteaseApi.QrUrl(key));
-            QrFrame.Visibility = Visibility.Visible;
-            QrStatus.Text = "用网易云音乐 App 扫码，并在手机上确认登录。";
+            qr.Source = await QrBitmapAsync(NeteaseApi.QrUrl(key));
+            loader.Visibility = Visibility.Collapsed;
+            text.Text = "用网易云音乐 App 扫码登录";
             while (!cts.IsCancellationRequested)
             {
                 await Task.Delay(2000, cts.Token);
                 switch (await App.Netease.QrCheckAsync(key, cts.Token))
                 {
                     case QrState.Scanned:
-                        QrStatus.Text = "已扫码，请在手机上确认。";
+                        text.Text = "已扫码，请在手机上确认";
                         break;
                     case QrState.Expired:
-                        QrStatus.Text = "二维码已过期，请重新点击登录。";
-                        QrFrame.Visibility = Visibility.Collapsed;
+                        text.Text = "二维码已过期，关闭后再点登录";
+                        qr.Opacity = 0.3;
                         return;
                     case QrState.Confirmed:
+                        text.Text = "登录成功";
                         await RefreshAccountAsync();
+                        dialog.Hide();
                         return;
                 }
             }
         }
         catch (OperationCanceledException) { }
-        catch (NcmException ex)
-        {
-            ShowError(ex.Message);
-        }
+        catch (NcmException ex) { text.Text = ex.Message; }
     }
 
-    private void OnLogout(object sender, RoutedEventArgs e)
+    public void Logout()
     {
-        _qr?.Cancel();
         App.Netease.Client.ClearSession();
-        ShowSignedOut();
+        App.Account = null;
+        App.Liked = [];
+        AccountChanged();
     }
 
     private static async Task<BitmapImage> QrBitmapAsync(string text)
     {
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
-        var png = new PngByteQRCode(data).GetGraphic(8);
+        var png = new PngByteQRCode(data).GetGraphic(12);
         using var stream = new InMemoryRandomAccessStream();
         using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
         {
@@ -518,62 +435,86 @@ public sealed partial class MainWindow : Window
         return bitmap;
     }
 
+    /// <summary>Notices and errors, for a few seconds at the bottom in a glass capsule (MacToast).</summary>
     public void ShowError(string message)
     {
-        ErrorBar.Message = message;
-        ErrorBar.IsOpen = true;
+        Toast.Children.Clear();
+        var t = Ui.Text(message, 13, FontWeights.Medium, null, 3);
+        t.TextAlignment = TextAlignment.Center;
+        var inner = new Grid { Padding = new Thickness(16, 10, 16, 10) };
+        inner.Children.Add(t);
+        Toast.Children.Add(Glass.Make(inner, 20));
+        Toast.Opacity = 1;
+        _toastTimer?.Stop();
+        _toastTimer = _ui.CreateTimer();
+        _toastTimer.Interval = TimeSpan.FromSeconds(3.2);
+        _toastTimer.IsRepeating = false;
+        _toastTimer.Tick += (_, _) => Toast.Opacity = 0;
+        _toastTimer.Start();
     }
 
-    // 灵动岛 settings
+    // CI's walk-through: every tab, an opened list, search, the player page and its layouts; each photographed into
+    // %LOCALAPPDATA%\GluSpot\shots. A crash fails the run.
 
-    private void LoadIslandSettings()
+    private async Task SmokeAsync()
     {
-        IslandSwitch.IsOn = App.Settings.IslandEnabled;
-        IslandPlaceBox.Items.Clear();
-        foreach (var p in new[] { IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Finder, IslandPlacement.Tasker })
-            IslandPlaceBox.Items.Add(new ComboBoxItem { Content = IslandPlaceLabel(p), Tag = p });
-        var current = App.Settings.IslandPlacement == IslandPlacement.Stick ? IslandPlacement.Tasker : App.Settings.IslandPlacement;
-        IslandPlaceBox.SelectedIndex = current switch { IslandPlacement.Free => 1, IslandPlacement.Finder => 2, IslandPlacement.Tasker => 3, _ => 0 };
-        IslandLookChoice.SelectedIndex = App.Settings.IslandAppearance == IslandAppearance.Solid ? 1 : 0;
-        IslandFollowSwitch.IsOn = App.Settings.HideWithBar;
-        IslandClearSwitch.IsOn = IslandWindow.Instance?.ClearBar ?? App.Settings.GetBool(SettingKeys.IslandClearBar, false);
-        IslandDetectInfo.Text = IslandWindow.Instance?.Detected switch
+        var shots = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GluSpot", "shots");
+        Directory.CreateDirectory(shots);
+        var n = 50;
+        void Shot(string name)
         {
-            GluSpot.Core.Island.BarTransparency.Clear => "自动检测：栏是透明的。检测只作建议，以你的选择为准。",
-            GluSpot.Core.Island.BarTransparency.Translucent => "自动检测：栏是半透明的。检测只作建议，以你的选择为准。",
-            GluSpot.Core.Island.BarTransparency.Solid => "自动检测：栏是不透明的。检测只作建议，以你的选择为准。",
-            _ => "岛在状态栏或任务栏里时会检测栏是否透明，只作建议，以你的选择为准。",
-        };
-    }
-
-    private static string IslandPlaceLabel(IslandPlacement p) => p switch
-    {
-        IslandPlacement.Top => "吸顶",
-        IslandPlacement.Free => "自由",
-        IslandPlacement.Finder => "状态栏（MyDockFinder）",
-        _ => "任务栏（Windows）",
-    };
-
-    private void OnIslandToggled(object sender, RoutedEventArgs e) => SaveIslandSettings();
-
-    private void OnIslandSetting(object sender, SelectionChangedEventArgs e) => SaveIslandSettings();
-
-    private void SaveIslandSettings()
-    {
-        if (_themeLoading) return;
-        App.Settings.IslandEnabled = IslandSwitch.IsOn;
-        App.Settings.IslandAppearance = IslandLookChoice.SelectedIndex == 1 ? IslandAppearance.Solid : IslandAppearance.Glass;
-        App.Settings.HideWithBar = IslandFollowSwitch.IsOn;
-        App.Settings.Save();
-        if (IslandPlaceBox.SelectedItem is ComboBoxItem { Tag: IslandPlacement p } && p != App.Settings.IslandPlacement)
-            IslandWindow.Instance?.SetPlace(p);
-        IslandWindow.Instance?.Refresh();
-    }
-
-    private void OnIslandClear(object sender, RoutedEventArgs e)
-    {
-        if (_themeLoading) return;
-        if (IslandWindow.Instance is { } island) island.SetClearBar(IslandClearSwitch.IsOn);
-        else { App.Settings.SetBool(SettingKeys.IslandClearBar, IslandClearSwitch.IsOn); App.Settings.Save(); }
+            try
+            {
+                var pos = AppWindow.Position;
+                var size = AppWindow.Size;
+                if (ScreenSampler.Grab(pos.X, pos.Y, size.Width, size.Height) is { } px)
+                    PngFile.Write(System.IO.Path.Combine(shots, $"{n++:00}-main-{name}.png"), px, size.Width, size.Height);
+            }
+            catch (Exception e) { CrashLog.Write("shot", e); }
+        }
+        AppWindow.Move(new global::Windows.Graphics.PointInt32(40, 20));
+        try
+        {
+            var songs = await App.Netease.SearchAsync("周杰伦");
+            if (songs.Count > 0)
+            {
+                await App.Playback.PlayAsync(songs, 0);
+                App.Playback.TogglePause();
+            }
+        }
+        catch (Exception e) { CrashLog.Write("smoke search", e); }
+        await Task.Delay(2500);
+        Shot("home");
+        SelectTab(1);
+        await Task.Delay(1200);
+        Shot("lists");
+        SelectTab(2);
+        SearchFor("晴天");
+        await Task.Delay(3000);
+        Shot("search");
+        SelectTab(3);
+        await Task.Delay(1200);
+        Shot("me");
+        SelectTab(0);
+        _pointer = null;
+        Open(ListPages.Playlist(new Playlist("3778678", "热歌榜", "", 0, false)));
+        await Task.Delay(4000);
+        Shot("list-pane");
+        Back();
+        OpenPlayer();
+        await Task.Delay(800);
+        Shot("player");
+        await Player.SmokeAsync();
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(700, 700));
+        await Task.Delay(300);
+        Player.NextLayout();
+        Player.NextLayout();
+        await Task.Delay(300);
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
+        ClosePlayer();
+        await Task.Delay(500);
+        if (IslandWindow.Instance is { } island) await island.SmokeAsync();
+        SelectTab(0);
+        CrashLog.Write("smoke", "walk-through finished");
     }
 }
