@@ -20,7 +20,7 @@ public partial class App : Application
     public static void Quit()
     {
         Quitting = true;
-        try { IslandWindow.Current?.Close2(); } catch (Exception e) { CrashLog.Write("quit", e); }
+        try { IslandWindow.Instance?.Close2(); } catch (Exception e) { CrashLog.Write("quit", e); }
         Window?.Close();
         Current.Exit();
     }

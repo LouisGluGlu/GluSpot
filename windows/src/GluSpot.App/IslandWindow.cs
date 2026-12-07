@@ -222,12 +222,12 @@ public sealed partial class IslandWindow : Window
     /// <summary>What the detection suggests, for the settings page.</summary>
     public BarTransparency? Detected => _material?.Kind;
 
-    public static IslandWindow? Current { get; private set; }
+    public static IslandWindow? Instance { get; private set; }
 
     public static void Start()
     {
-        Current ??= new IslandWindow();
-        Current.Refresh();
+        Instance ??= new IslandWindow();
+        Instance.Refresh();
     }
 
     /// <summary>Song, lyrics or colours changed: measure again and repaint.</summary>

@@ -88,7 +88,7 @@ public sealed partial class MainWindow : Window
         await Task.Delay(500);
         SelectTab(3);
         await Task.Delay(300);
-        if (IslandWindow.Current is { } island) await island.SmokeAsync();
+        if (IslandWindow.Instance is { } island) await island.SmokeAsync();
         SelectTab(0);
         CrashLog.Write("smoke", "walk-through finished");
     }
@@ -536,8 +536,8 @@ public sealed partial class MainWindow : Window
         IslandPlaceBox.SelectedIndex = current switch { IslandPlacement.Free => 1, IslandPlacement.Finder => 2, IslandPlacement.Tasker => 3, _ => 0 };
         IslandLookChoice.SelectedIndex = App.Settings.IslandAppearance == IslandAppearance.Solid ? 1 : 0;
         IslandFollowSwitch.IsOn = App.Settings.HideWithBar;
-        IslandClearSwitch.IsOn = IslandWindow.Current?.ClearBar ?? App.Settings.GetBool(SettingKeys.IslandClearBar, false);
-        IslandDetectInfo.Text = IslandWindow.Current?.Detected switch
+        IslandClearSwitch.IsOn = IslandWindow.Instance?.ClearBar ?? App.Settings.GetBool(SettingKeys.IslandClearBar, false);
+        IslandDetectInfo.Text = IslandWindow.Instance?.Detected switch
         {
             GluSpot.Core.Island.BarTransparency.Clear => "自动检测：栏是透明的。检测只作建议，以你的选择为准。",
             GluSpot.Core.Island.BarTransparency.Translucent => "自动检测：栏是半透明的。检测只作建议，以你的选择为准。",
@@ -566,14 +566,14 @@ public sealed partial class MainWindow : Window
         App.Settings.HideWithBar = IslandFollowSwitch.IsOn;
         App.Settings.Save();
         if (IslandPlaceBox.SelectedItem is ComboBoxItem { Tag: IslandPlacement p } && p != App.Settings.IslandPlacement)
-            IslandWindow.Current?.SetPlace(p);
-        IslandWindow.Current?.Refresh();
+            IslandWindow.Instance?.SetPlace(p);
+        IslandWindow.Instance?.Refresh();
     }
 
     private void OnIslandClear(object sender, RoutedEventArgs e)
     {
         if (_themeLoading) return;
-        if (IslandWindow.Current is { } island) island.SetClearBar(IslandClearSwitch.IsOn);
+        if (IslandWindow.Instance is { } island) island.SetClearBar(IslandClearSwitch.IsOn);
         else { App.Settings.SetBool(SettingKeys.IslandClearBar, IslandClearSwitch.IsOn); App.Settings.Save(); }
     }
 }
