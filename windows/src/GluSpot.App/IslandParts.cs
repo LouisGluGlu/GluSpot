@@ -367,10 +367,10 @@ public sealed partial class IslandRipples : Canvas
         var e = new Ellipse { Fill = brush };
         Children.Add(e);
         _list.Add(new Ripple(DateTime.UtcNow, centre, album, source, e, brush));
-        while (_list.Count > 4) Drop(_list[0]);
+        while (_list.Count > 4) Retire(_list[0]);
     }
 
-    private void Drop(Ripple r)
+    private void Retire(Ripple r)
     {
         _list.Remove(r);
         Children.Remove(r.Shape);
@@ -384,7 +384,7 @@ public sealed partial class IslandRipples : Canvas
         {
             var elapsed = (now - r.Start).TotalSeconds;
             var duration = r.Album ? 1.72 : 0.38;
-            if (elapsed >= duration) { Drop(r); continue; }
+            if (elapsed >= duration) { Retire(r); continue; }
             Draw(r, elapsed, duration, w, h);
         }
     }
