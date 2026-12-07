@@ -136,7 +136,9 @@ public sealed partial class IslandWindow : Window
         Native.SetWindowLongPtr(h, Native.GWL_STYLE, (nint)(Native.WS_POPUP | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS | visible));
         // Nothing painted under the XAML: no class background, and the whole client is DWM frame, so pixels
         // the island leaves empty show the desktop instead of white.
-        Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, 0);
+        // Erased black: with the whole client as DWM frame, black reads as clear (white would stay white
+        // wherever the window grows before XAML draws).
+        Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, Native.GetStockObject(Native.BLACK_BRUSH));
         var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
         Native.DwmExtendFrameIntoClientArea(h, ref all);
         // No system border or rounding: the island draws its own outline.
