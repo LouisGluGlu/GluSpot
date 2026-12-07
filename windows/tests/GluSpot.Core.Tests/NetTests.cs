@@ -188,3 +188,21 @@ public class NcmClientTests
         }
     }
 }
+
+public class JsonReadTests
+{
+    [Fact]
+    public void Repeated_keys_take_the_last_value()
+    {
+        var body = JsonRead.Parse("""{"recommend": [{"id": 1, "creator": {"n": "a"}, "name": "P", "creator": {"n": "b"}}], "x": null}""");
+        var row = body.List("recommend").Single();
+        Assert.Equal("1", row.Str("id"));
+        Assert.Equal("P", row.Str("name"));
+        Assert.Equal("b", row.Obj("creator").Str("n"));
+        Assert.False(body.Present("x"));
+    }
+
+    [Fact]
+    public void Bad_text_is_a_json_exception() =>
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonRead.Parse("{oops"));
+}

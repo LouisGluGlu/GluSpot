@@ -41,6 +41,43 @@ public static class Art
 /// as the Swift <c>Json</c> helpers do.</summary>
 public static class JsonRead
 {
+    /// <summary>Parses JSON the way JavaScript, Swift and Android do: when an object repeats a key, the
+    /// last value wins. <c>JsonNode.Parse</c> accepts such text but throws <see cref="ArgumentException"/>
+    /// on the first lookup into that object, and NetEase does send repeated keys (recommended playlists
+    /// with two "creator" fields).</summary>
+    /// <exception cref="System.Text.Json.JsonException">The text is not JSON.</exception>
+    public static JsonNode? Parse(string text)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(text);
+        return Copy(document.RootElement);
+    }
+
+    private static JsonNode? Copy(System.Text.Json.JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case System.Text.Json.JsonValueKind.Object:
+                var obj = new JsonObject();
+                foreach (var property in element.EnumerateObject())
+                {
+                    obj[property.Name] = Copy(property.Value);
+                }
+                return obj;
+            case System.Text.Json.JsonValueKind.Array:
+                var array = new JsonArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    array.Add(Copy(item));
+                }
+                return array;
+            case System.Text.Json.JsonValueKind.Null:
+            case System.Text.Json.JsonValueKind.Undefined:
+                return null;
+            default:
+                return JsonValue.Create(element.Clone());
+        }
+    }
+
     public static JsonObject Obj(this JsonNode? node, string key) => node?[key] as JsonObject ?? [];
 
     public static IEnumerable<JsonObject> List(this JsonNode? node, string key) =>

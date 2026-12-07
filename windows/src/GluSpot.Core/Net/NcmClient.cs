@@ -175,7 +175,7 @@ public sealed class NcmClient : IDisposable
         {
             var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             JsonObject? body;
-            try { body = JsonNode.Parse(text) as JsonObject; }
+            try { body = JsonRead.Parse(text) as JsonObject; }
             catch (JsonException) { body = null; }
             if (body is null) throw new NcmException("invalid_response", "音乐服务返回了无法识别的数据");
             if (keepCookies)

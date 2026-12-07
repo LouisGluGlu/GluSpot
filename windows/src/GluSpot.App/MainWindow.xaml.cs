@@ -348,6 +348,13 @@ public sealed partial class MainWindow : Window
         {
             ShowError(e.Message);
         }
+        catch (Exception e)
+        {
+            // This runs from the Loaded handler (async void): anything escaping here ends the process
+            // without a trace, so keep the window up and leave the details in crash.log.
+            CrashLog.Write("account", e);
+            ShowError("加载账号内容失败");
+        }
     }
 
     private void ShowSignedOut()
