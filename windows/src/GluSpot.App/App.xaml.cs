@@ -96,7 +96,7 @@ public partial class App : Application
         }
         Netease = new NeteaseApi(client);
         History = new GluSpot.Core.Library.PlayHistory(Path.GetDirectoryName(AppFolders.SettingsFile)!);
-        Playback = new PlaybackService(Netease);
+        Playback = new PlaybackService(Netease) { Level = Settings.GetString(SettingKeys.Quality) ?? "exhigh" };
         _window = Window = new MainWindow();
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();

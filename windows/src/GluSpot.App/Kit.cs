@@ -304,6 +304,18 @@ public static class Ui
         e.PointerExited += (_, _) => { if (keep?.Invoke() != true) e.Background = new SolidColorBrush(Colors.Transparent); };
     }
 
+    /// <summary>Switches and sliders in the app's accent (.tint), not the system's.</summary>
+    public static void Tinted(Control c)
+    {
+        foreach (var key in new[]
+        {
+            "ToggleSwitchFillOn", "ToggleSwitchFillOnPointerOver", "ToggleSwitchFillOnPressed", "ToggleSwitchStrokeOn",
+            "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed",
+            "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed",
+        })
+            c.Resources[key] = Ink.Accent;
+    }
+
     public static Microsoft.UI.Xaml.Shapes.Path Glyph(IslandGlyphs.Kind kind, double size, Brush ink) =>
         new() { Data = IslandGlyphs.Build(kind, size), Fill = ink, Width = size, Height = size };
 

@@ -38,6 +38,9 @@ public sealed class PlaybackService : IDisposable
     public string? Error { get; private set; }
     public bool Trial { get; private set; }
 
+    /// <summary>The quality asked of NetEase (音质); it gives what the account and the song allow.</summary>
+    public string Level { get; set; } = "exhigh";
+
     /// <summary>The stream now loaded: its level and type for the quality badge.</summary>
     public AudioStream? Stream { get; private set; }
     public bool IsPlaying => _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
@@ -139,7 +142,7 @@ public sealed class PlaybackService : IDisposable
         {
             try
             {
-                var stream = await _api.StreamAsync(song.Id, ct: cts.Token);
+                var stream = await _api.StreamAsync(song.Id, Level, cts.Token);
                 if (cts.IsCancellationRequested) return;
                 Trial = stream.Trial;
                 Stream = stream;

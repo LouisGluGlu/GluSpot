@@ -115,6 +115,7 @@ public static class Form
     public static ToggleSwitch Switch(bool on, Action<bool> changed)
     {
         var t = new ToggleSwitch { IsOn = on, OnContent = "", OffContent = "", MinWidth = 0 };
+        Ui.Tinted(t);
         t.Toggled += (_, _) => changed(t.IsOn);
         return t;
     }
@@ -782,6 +783,7 @@ public sealed partial class MePage : Grid
         history.Background = new SolidColorBrush(Colors.Transparent);
         Ui.Pressable(history, () => App.Window?.Open(ListPages.History()));
         _form.Children.Add(Form.Section(null, [history]));
+        _form.Children.Add(Playing());
 
         _form.Children.Add(Look());
         _form.Children.Add(Island());
@@ -797,6 +799,25 @@ public sealed partial class MePage : Grid
     }
 
     /// <summary>GluSpot 听歌时长, by the hour or the minute, and how it splits between platforms.</summary>
+    /// <summary>播放: 音质, as the Mac's picker; NetEase gives what the account and the song allow.</summary>
+    private static StackPanel Playing()
+    {
+        var levels = Quality.Levels;
+        var current = App.Settings.GetString(SettingKeys.Quality) ?? "exhigh";
+        var box = new ComboBox { MinWidth = 120 };
+        foreach (var (_, label) in levels) box.Items.Add(label);
+        box.SelectedIndex = Math.Max(0, Array.FindIndex(levels, l => l.Key == current));
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedIndex < 0) return;
+            var key = levels[box.SelectedIndex].Key;
+            App.Settings.SetString(SettingKeys.Quality, key);
+            App.Settings.Save();
+            App.Playback.Level = key;
+        };
+        return Form.Section("播放", [Form.Row("音质", box)], "网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质。");
+    }
+
     private Grid Listened()
     {
         var unit = App.Settings.GetString(SettingKeys.ListenUnit) ?? "hours";
@@ -873,6 +894,7 @@ public sealed partial class MePage : Grid
             void Label(double v) => value.Text = string.Format(CultureInfo.InvariantCulture, "黑/白 {0:0}%", v * 100);
             Label(mix);
             var slider = new Slider { Minimum = 0.1, Maximum = sea ? SeaColors.SeaMixMost : 0.9, StepFrequency = 0.01, Value = mix };
+            Ui.Tinted(slider);
             slider.ValueChanged += (_, e) => { Label(e.NewValue); s.SetDouble(key, e.NewValue); s.Save(); App.Window?.Restyle(); };
             var block = new StackPanel { Spacing = 4 };
             var top = new Grid();
@@ -936,6 +958,7 @@ public sealed partial class MePage : Grid
         hueTop.Children.Add(deg);
         col.Children.Add(hueTop);
         var slider = new Slider { Minimum = 0, Maximum = 359, Value = hue };
+        Ui.Tinted(slider);
         slider.ValueChanged += (_, e) =>
         {
             var b = Rgb.FromHex(now);
