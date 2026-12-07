@@ -31,7 +31,7 @@ public sealed partial class MainCover : Grid
         {
             var dir = i == 0 ? 1 : -1;
             var c = new CoverView(behind[i], corner, 400) { Width = size, Height = size, Opacity = Math.Min(1, s * 3) };
-            c.WithShadow(20, (float)(0.25 * s), 4);
+            c.WithShadow(12, (float)(0.16 * s), 3);
             c.RenderTransformOrigin = new Point(0.5, 0.5);
             c.RenderTransform = new CompositeTransform
             {
@@ -44,7 +44,7 @@ public sealed partial class MainCover : Grid
         if (own.Length > 0 || songs.Count < 4)
         {
             var c = new CoverView(own.Length > 0 ? own : songs.FirstOrDefault() ?? "", corner, 600) { Width = size, Height = size };
-            c.WithShadow((float)(8 + 28 * s), (float)(0.12 + 0.2 * s), (float)(2 + 6 * s));
+            c.WithShadow((float)(8 + 14 * s), (float)(0.1 + 0.1 * s), (float)(2 + 4 * s));
             front = c;
         }
         else
