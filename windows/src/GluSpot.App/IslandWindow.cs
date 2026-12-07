@@ -387,7 +387,9 @@ public sealed partial class IslandWindow : Window
         a.Right + (b.Right - a.Right) * k, a.Bottom + (b.Bottom - a.Bottom) * k);
 
     /// <summary>Room for the shadow around a floating island; none at the screen edge or bare in a bar.</summary>
-    private double ShadowMargin(IslandPlacement place) =>
+    private bool _debugNoMargin;
+
+    private double ShadowMargin(IslandPlacement place) => _debugNoMargin ? 0 :
         place == IslandPlacement.Top || (IsBar(place) && !_expanded) || App.Settings.IslandAppearance == IslandAppearance.Solid && place == IslandPlacement.Top
             ? 0 : Math.Ceiling(14 * Scale);
 
@@ -944,6 +946,24 @@ public sealed partial class IslandWindow : Window
             }
         }
         Shot("last-full", full: true);
+
+        // Diagnosis of the white margin: with and without the shadow room, with and without the invisible background.
+        App.Settings.IslandPlacement = IslandPlacement.Free;
+        _place = IslandPlacement.Free;
+        App.Settings.IslandAppearance = IslandAppearance.Glass;
+        foreach (var (noMargin, clearBg, shadow) in new[] { (false, false, true), (true, false, true), (false, true, true), (false, false, false) })
+        {
+            _debugNoMargin = noMargin;
+            _root.Background = new SolidColorBrush(clearBg ? Colors.Transparent : Color.FromArgb(1, 0, 0, 0));
+            _shadow.Visibility = shadow ? Visibility.Visible : Visibility.Collapsed;
+            _shadowM = -1;
+            Layout();
+            await Task.Delay(700);
+            Shot($"diag-margin{(noMargin ? 0 : 1)}-bg{(clearBg ? 0 : 1)}-shadow{(shadow ? 1 : 0)}");
+        }
+        _debugNoMargin = false;
+        _root.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
+        _shadow.Visibility = Visibility.Visible;
 
         // Real drags with the mouse: to the top edge, onto the taskbar, back to the middle.
         App.Settings.IslandAppearance = IslandAppearance.Glass;
