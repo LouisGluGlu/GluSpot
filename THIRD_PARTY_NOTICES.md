@@ -28,6 +28,8 @@ Windows 系统字体由系统提供，不随本仓库分发。品牌字形的生
 
 图标素材的来源和边界分别见 [播放控件](assets/music_controls/README.md)、[音频设备](assets/audio_outputs/README.md)、[音乐来源](assets/music_sources/README.md) 与 [窗口控件](assets/window_controls/README.md) 的说明。第三方商标仍属于各自权利人，不代表赞助或官方合作。
 
+Windows 版（`windows/`）的界面图标取自 [Ionicons](https://ionic.io/ionicons) 7.4（MIT 授权，版权 © Ionic），路径数据生成在 `windows/src/GluSpot.App/Icons.g.cs`；许可证全文见 `assets/seeting/ionicons/LICENSE`。
+
 README 的界面演示用于说明软件功能；其中的歌曲、歌词、专辑封面及音乐平台标识属于各自权利人，不纳入本项目自有代码的 MIT 授权。演示素材不包含登录二维码或账号凭据。
 
 ## 播报表情（样式二）

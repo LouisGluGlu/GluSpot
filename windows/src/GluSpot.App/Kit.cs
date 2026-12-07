@@ -138,10 +138,10 @@ public static class Glass
             {
                 new Microsoft.Graphics.Canvas.Effects.SaturationEffect
                 {
-                    Saturation = 1.7f,
+                    Saturation = 1.45f,
                     Source = new Microsoft.Graphics.Canvas.Effects.GaussianBlurEffect
                     {
-                        BlurAmount = 18,
+                        BlurAmount = 9,
                         BorderMode = Microsoft.Graphics.Canvas.Effects.EffectBorderMode.Hard,
                         Source = new CompositionEffectSourceParameter("backdrop"),
                     },
@@ -201,7 +201,7 @@ public static class Glass
             g.Children[0].Visibility = Visibility.Visible;
             g.Children[1].Visibility = Visibility.Visible;
             if (g.Children[0] is Border { Tag: CompositionEffectBrush brush })
-                brush.Properties.InsertColor("Veil.Color", dark ? Color.FromArgb(70, 18, 18, 22) : Color.FromArgb(92, 255, 255, 255));
+                brush.Properties.InsertColor("Veil.Color", dark ? Color.FromArgb(34, 18, 18, 22) : Color.FromArgb(40, 255, 255, 255));
             if (g.Children[1] is Border sheen)
             {
                 var top = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
@@ -281,7 +281,7 @@ public sealed partial class CoverView : Grid
         {
             CornerRadius = new CornerRadius(radius),
             Background = Ink.Fill(15),
-            Child = new FontIcon { Glyph = "", FontSize = 14, Foreground = Ink.Tertiary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+            Child = Icons.Make("musical-note", 14, Ink.Tertiary),
         };
         _image = new Border { CornerRadius = new CornerRadius(radius), Background = _brush, Opacity = 0, OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) } };
         Children.Add(_shadowHost);
@@ -295,7 +295,7 @@ public sealed partial class CoverView : Grid
         SizeChanged += (_, e) =>
         {
             // Small covers need no more than the note at a size of their own.
-            if (_placeholder.Child is FontIcon f) f.FontSize = Math.Clamp(e.NewSize.Width * 0.3, 10, 34);
+            if (_placeholder.Child is IconView f) f.Size = Math.Clamp(e.NewSize.Width * 0.3, 10, 34);
         };
     }
 
@@ -501,7 +501,7 @@ public static class Ui
     public static Border GlassButton(string glyph, string label, Action tap, double height = 38, string? tip = null)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(14, 0, 18, 0) };
-        if (glyph.Length > 0) row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 14, Foreground = Ink.Primary });
+        if (glyph.Length > 0) row.Children.Add(Icons.Make(glyph, 15));
         if (label.Length > 0) row.Children.Add(Text(label, 14, FontWeights.SemiBold));
         var hit = new Grid { Background = new SolidColorBrush(Colors.Transparent), Height = height };
         hit.Children.Add(row);
@@ -516,7 +516,7 @@ public static class Ui
     public static Button Bordered(string glyph, string label, Action tap, bool prominent = false)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        if (glyph.Length > 0) row.Children.Add(new FontIcon { Glyph = glyph, FontSize = 13 });
+        if (glyph.Length > 0) row.Children.Add(Icons.Make(glyph, 13, prominent ? Ink.White : Ink.Primary));
         if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, FontSize = 13 });
         var b = new Button { Content = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6) };
         if (prominent)

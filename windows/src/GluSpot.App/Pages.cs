@@ -212,7 +212,7 @@ public sealed partial class HomePage : Grid
         }
         else
         {
-            var b = Ui.Bordered("", "登录网易云音乐", () => App.Window?.Login(), true);
+            var b = Ui.Bordered("person", "登录网易云音乐", () => App.Window?.Login(), true);
             b.Padding = new Thickness(20, 10, 20, 10);
             b.Margin = new Thickness(0, 4, 0, 4);
             _signIn.Children.Add(b);
@@ -344,7 +344,7 @@ public sealed partial class ListsPage : Grid
             item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
-        var more = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
+        var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
         header.Children.Add(more);
         _column.Children.Add(header);
         _column.Children.Add(_grid);
@@ -490,10 +490,10 @@ public sealed partial class SearchPage : Grid
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        row.Children.Add(new FontIcon { Glyph = "", FontSize = 16, Foreground = Ink.Secondary, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(Icons.Make("search", 16, Ink.Secondary));
         Grid.SetColumn(_field, 1);
         row.Children.Add(_field);
-        _clear = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(4), Visibility = Visibility.Collapsed };
+        _clear = new Button { Content = Icons.Make("close-circle", 16, Ink.Tertiary), Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(4), Visibility = Visibility.Collapsed };
         _clear.Click += (_, _) => _field.Text = "";
         var right = new Grid();
         right.Children.Add(_busy);
@@ -691,7 +691,7 @@ public sealed partial class SearchPage : Grid
             var label = Ui.Text(h, 14);
             label.MaxWidth = 240;
             chip.Children.Add(label);
-            if (_editing) chip.Children.Add(new FontIcon { Glyph = "", FontSize = 14, Opacity = 0.5 });
+            if (_editing) chip.Children.Add(Icons.Make("close-circle", 14, Ink.Tertiary));
             var text = h;
             Ui.Pressable(chip, () =>
             {

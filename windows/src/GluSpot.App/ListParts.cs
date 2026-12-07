@@ -134,7 +134,7 @@ public sealed partial class ListScaffold : Grid
     public ListScaffold(Pane pane)
     {
         _column = new StackPanel { Spacing = 18, Padding = new Thickness(20, TopInset + 12, 20, 24) };
-        if (pane == Pane.Right) _column.Children.Add(Ui.GlassButton("", "返回", () => App.Window?.Back(), 38, "返回（Esc）"));
+        if (pane == Pane.Right) _column.Children.Add(Ui.GlassButton("chevron-back", "返回", () => App.Window?.Back(), 38, "返回（Esc）"));
         _scroll = new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         _scroll.ViewChanged += (_, _) => Fade();
         // The drifting covers stay in this pane.
@@ -263,8 +263,8 @@ public static class ListPages
                 head.SetArts(arts);
                 page.Stream(arts);
                 head.Sub = $"{songs.Count} 首";
-                head.Buttons.Children.Add(Ui.Bordered("", "播放", () => _ = App.Playback.PlayAsync(songs, 0), true));
-                head.Buttons.Children.Add(Ui.Bordered("", "随机播放", () => _ = App.Playback.PlayAsync(songs.OrderBy(_ => Random.Shared.Next()).ToList(), 0)));
+                head.Buttons.Children.Add(Ui.Bordered("play", "播放", () => _ = App.Playback.PlayAsync(songs, 0), true));
+                head.Buttons.Children.Add(Ui.Bordered("shuffle", "随机播放", () => _ = App.Playback.PlayAsync(songs.OrderBy(_ => Random.Shared.Next()).ToList(), 0)));
                 rows.Children.Add(new SongTable(songs, pane == Pane.Left));
             }
             catch (OperationCanceledException) { }

@@ -19,10 +19,10 @@ namespace GluSpot.App;
 public sealed partial class TabsBar : Grid
 {
     public static readonly string[] Labels = ["推荐", "歌单", "搜索", "我的"];
-    private static readonly string[] Glyphs = ["", "", "", ""];
+    private static readonly string[] Symbols = ["home", "list", "search", "person-circle"];
     private readonly Grid _row = new();
     private readonly Border _lens = new() { CornerRadius = new CornerRadius(21), Background = Ink.Fill(10) };
-    private readonly List<(Grid Hit, FontIcon Icon, TextBlock Label)> _tabs = [];
+    private readonly List<(Grid Hit, IconView Icon, TextBlock Label)> _tabs = [];
     private int _index;
 
     public event Action<int>? Picked;
@@ -38,7 +38,7 @@ public sealed partial class TabsBar : Grid
         for (var i = 0; i < 4; i++)
         {
             var at = i;
-            var icon = new FontIcon { Glyph = Glyphs[i], FontSize = 14 };
+            var icon = Icons.Make(Symbols[i], 15);
             var label = Ui.Text(Labels[i], 13, FontWeights.Medium);
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(icon);
@@ -85,7 +85,7 @@ public sealed partial class TabsBar : Grid
         for (var i = 0; i < _tabs.Count; i++)
         {
             var ink = i == _index ? Ink.Accent : Ink.Primary;
-            _tabs[i].Icon.Foreground = ink;
+            _tabs[i].Icon.Ink = ink;
             _tabs[i].Label.Foreground = ink;
             if (i == _index) _tabs[i].Hit.Background = new SolidColorBrush(Colors.Transparent);
         }

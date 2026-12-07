@@ -71,13 +71,13 @@
                         </Grid>
                     </Button>
                     <Button x:Name="LayoutButton" Click="OnLayout" Style="{StaticResource BarButtonStyle}" Width="40">
-                        <FontIcon x:Name="LayoutGlyph" Glyph="&#xE91B;" FontSize="16" />
+                        <Grid x:Name="LayoutSlot" />
                     </Button>
                     <Button x:Name="WallButton" Click="OnWallButton" Style="{StaticResource BarButtonStyle}" Width="40">
-                        <FontIcon x:Name="WallGlyph" Glyph="&#xF0E2;" FontSize="16" />
+                        <Grid x:Name="WallSlot" />
                     </Button>
                     <Button x:Name="MoreButton" Style="{StaticResource BarButtonStyle}" Width="40" ToolTipService.ToolTip="更多">
-                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+                        <Grid x:Name="MoreSlot" />
                         <Button.Flyout>
                             <MenuFlyout x:Name="MoreMenu" Placement="BottomEdgeAlignedRight" Opening="OnMoreOpening">
                                 <MenuFlyoutItem x:Name="LikeItem" Text="喜欢" Click="OnLike">

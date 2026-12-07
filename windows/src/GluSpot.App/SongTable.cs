@@ -140,13 +140,13 @@ public sealed partial class SongRow : Grid
 {
     private readonly SongTable _table;
     private readonly TextBlock _number = Ui.Text("", 13, null, Ink.Secondary);
-    private readonly FontIcon _speaker = new() { Glyph = "", FontSize = 13, Visibility = Visibility.Collapsed };
+    private readonly IconView _speaker = new("volume-high", 13, Ink.Accent) { Visibility = Visibility.Collapsed };
     private readonly Grid _playHit = new() { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
     private readonly CoverView _cover = new(5, 100) { Width = 36, Height = 36 };
     private readonly TextBlock _title = Ui.Text("", 13);
     private readonly TextBlock _artist = Ui.Text("", 11, null, Ink.Secondary);
     private readonly TextBlock _album = Ui.Text("", 12, null, Ink.Secondary);
-    private readonly FontIcon _heart = new() { Glyph = "", FontSize = 11, Foreground = new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 45, 85)) };
+    private readonly IconView _heart = new("heart", 11, new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 45, 85)));
     private readonly TextBlock _length = Ui.Text("", 12, null, Ink.Secondary);
     private int _index;
     private Song? _song;
@@ -166,7 +166,6 @@ public sealed partial class SongRow : Grid
         _number.HorizontalAlignment = HorizontalAlignment.Center;
         _number.VerticalAlignment = VerticalAlignment.Center;
         _speaker.HorizontalAlignment = HorizontalAlignment.Center;
-        _speaker.Foreground = Ink.Accent;
         var play = Ui.Glyph(IslandGlyphs.Kind.Play, 12, Ink.Primary);
         play.HorizontalAlignment = HorizontalAlignment.Center;
         play.VerticalAlignment = VerticalAlignment.Center;
@@ -228,7 +227,7 @@ public sealed partial class SongRow : Grid
         var hover = _table.Hovered == this;
         _playHit.Visibility = hover ? Visibility.Visible : Visibility.Collapsed;
         _speaker.Visibility = !hover && on ? Visibility.Visible : Visibility.Collapsed;
-        _speaker.Glyph = App.Playback.IsPlaying ? "" : "";
+        _speaker.Symbol = App.Playback.IsPlaying ? "volume-high" : "pause";
         _number.Visibility = !hover && !on ? Visibility.Visible : Visibility.Collapsed;
         _title.Foreground = on ? Ink.Accent : Ink.Primary;
         _heart.Visibility = App.Liked.Contains(_song.Id) ? Visibility.Visible : Visibility.Collapsed;

@@ -62,12 +62,17 @@ public sealed partial class PlayerPage : UserControl
     public bool IsOpen { get; private set; }
 
     private Microsoft.UI.Xaml.Shapes.Path _playGlyph = null!;
+    private readonly IconView _layoutIcon = Icons.Make("image", 17);
+    private readonly IconView _wallIcon = Icons.Make("grid-outline", 16);
 
     /// <summary>The Mac's chrome: a glass chevron capsule, the buttons in one glass capsule with 变为灵动岛 beside it,
     /// and the control card on glass with drawn transport glyphs.</summary>
     private void BuildChrome()
     {
-        var chevron = new FontIcon { Glyph = "\uE70E", FontSize = 15, Foreground = Ink.Primary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var chevron = Icons.Make("chevron-up", 16);
+        LayoutSlot.Children.Add(_layoutIcon);
+        WallSlot.Children.Add(_wallIcon);
+        MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
         var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
         close.Children.Add(chevron);
         var closeGlass = Glass.Make(close, 17);
@@ -247,7 +252,7 @@ public sealed partial class PlayerPage : UserControl
         var side = layout != PlayerLayout.Cover;
 
         Wall.Visibility = _wall ? Visibility.Visible : Visibility.Collapsed;
-        WallGlyph.Glyph = _wall ? "\uF0E3" : "\uF0E2";
+        _wallIcon.Symbol = _wall ? "apps" : "grid-outline";
         WallButton.Opacity = WallAllowed || _wall ? 1 : 0.35;
         ToolTipService.SetToolTip(WallButton, _wall ? "退出专辑块" : WallAllowed ? "专辑块（在封面上滚动滚轮也可进入）" : "专辑块需要超过 10 首的播放列表");
         if (_wall)
@@ -261,7 +266,7 @@ public sealed partial class PlayerPage : UserControl
             ControlCard.Width = Math.Min(560, Math.Max(280, w - 40));
             return;
         }
-        LayoutGlyph.Glyph = layout switch { PlayerLayout.Cover => "", PlayerLayout.Lyrics => "", _ => "" };
+        _layoutIcon.Symbol = layout switch { PlayerLayout.Cover => "image", PlayerLayout.Lyrics => "chatbubble-ellipses", _ => "list-outline" };
         ToolTipService.SetToolTip(LayoutButton, $"{Label(layout)} · 点击切换版式（Tab）");
         TranslateButton.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
 
