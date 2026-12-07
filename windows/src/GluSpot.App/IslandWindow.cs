@@ -199,7 +199,7 @@ public sealed partial class IslandWindow : Window
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _openCover.Size(30, 7);
-        var names = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+        var names = new StackPanel { Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         names.Children.Add(_title);
         names.Children.Add(_artist);
         Grid.SetColumn(names, 1);
@@ -215,6 +215,16 @@ public sealed partial class IslandWindow : Window
         head.Children.Add(names);
         head.Children.Add(keys);
         var rows = new StackPanel { Spacing = 10, Margin = new Thickness(2, 8, 2, 0) };
+        // Mac's rows: 11 pt lines about 13 tall, the sung line in a 24 tall frame.
+        foreach (var r in new[] { _rowPrev, _rowNext })
+        {
+            r.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            r.LineHeight = 13;
+        }
+        _title.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _title.LineHeight = 16;
+        _artist.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _artist.LineHeight = 12;
         _rowPrev.HorizontalAlignment = HorizontalAlignment.Center;
         _rowNext.HorizontalAlignment = HorizontalAlignment.Center;
         _rowPrev.Opacity = 0.22;
@@ -765,6 +775,7 @@ public sealed partial class IslandWindow : Window
             _rowPrev.Text = i > 0 ? At(i - 1) : " ";
             _rowNext.Text = At(i + 1);
             _rowLine.Set(line, fallback, 18, _ink, _edge);
+            _rowLine.Height = 24;
         }
         _line.Tick(pos);
         if (_expanded) _rowLine.Tick(pos);
