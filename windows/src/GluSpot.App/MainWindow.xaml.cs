@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Numerics;
 using GluSpot.Core.Net;
+using GluSpot.Core.Settings;
 using GluSpot.Windows;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -16,6 +19,10 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueue _ui;
     private CancellationTokenSource? _qr;
     private string? _barArtwork;
+    private readonly DispatcherQueueTimer _clock;
+    private IReadOnlyList<Song> _paneSongs = [];
+    private CancellationTokenSource? _paneLoad;
+    private bool _themeLoading;
 
     public MainWindow()
     {
@@ -28,8 +35,183 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1200, 780));
 
         SettingsInfo.Text = AppFolders.SettingsFile;
+        _themeLoading = true;
+        ThemeChoice.SelectedIndex = App.Settings.Theme switch { ThemeMode.Light => 1, ThemeMode.Dark => 2, _ => 0 };
+        _themeLoading = false;
         App.Playback.StateChanged += (_, _) => _ui.TryEnqueue(UpdatePlayBar);
+        _clock = _ui.CreateTimer();
+        _clock.Interval = TimeSpan.FromMilliseconds(500);
+        _clock.Tick += (_, _) =>
+        {
+            var d = App.Playback.Duration;
+            BarProgress.Value = d > TimeSpan.Zero ? Math.Clamp(App.Playback.Position / d, 0, 1) : 0;
+        };
+        _clock.Start();
         Root.Loaded += async (_, _) => await RefreshAccountAsync();
+    }
+
+    // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
+
+    private void OnBarTapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (App.Playback.Current is not null) OpenPlayer();
+    }
+
+    public void OpenPlayer()
+    {
+        if (Player.IsOpen) return;
+        Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
+        Player.Visibility = Visibility.Visible;
+        Player.Opened();
+        SetTitleBar(Player.DragRegion);
+        _ui.TryEnqueue(DispatcherQueuePriority.Low, () => Player.Translation = Vector3.Zero);
+    }
+
+    public void ClosePlayer()
+    {
+        if (!Player.IsOpen) return;
+        Player.Closed();
+        Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
+        SetTitleBar(DragRegion);
+        var hide = _ui.CreateTimer();
+        hide.Interval = TimeSpan.FromMilliseconds(400);
+        hide.IsRepeating = false;
+        hide.Tick += (_, _) => { if (!Player.IsOpen) Player.Visibility = Visibility.Collapsed; };
+        hide.Start();
+    }
+
+    private void OnPlayerCloseRequested(object? sender, EventArgs e) => ClosePlayer();
+
+    // Keyboard (desktop spec section 4, Windows column).
+
+    private void OnRootKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var ctrl = Down(VirtualKey.Control);
+        var shift = Down(VirtualKey.Shift);
+        var alt = Down(VirtualKey.Menu);
+        var typing = FocusManager.GetFocusedElement(Content.XamlRoot) is TextBox or AutoSuggestBox or PasswordBox;
+        switch (e.Key)
+        {
+            case VirtualKey.Space when !ctrl && !alt && !typing:
+                App.Playback.TogglePause();
+                break;
+            case VirtualKey.Right when ctrl && alt:
+                App.Playback.SeekBy(TimeSpan.FromSeconds(10));
+                break;
+            case VirtualKey.Left when ctrl && alt:
+                App.Playback.SeekBy(TimeSpan.FromSeconds(-10));
+                break;
+            case VirtualKey.Right when ctrl && !typing:
+                _ = App.Playback.NextAsync();
+                break;
+            case VirtualKey.Left when ctrl && !typing:
+                _ = App.Playback.PreviousAsync();
+                break;
+            case VirtualKey.L when ctrl && shift:
+                _ = App.ToggleLikeAsync();
+                break;
+            case VirtualKey.P when ctrl && shift:
+                if (Player.IsOpen) ClosePlayer(); else if (App.Playback.Current is not null) OpenPlayer();
+                break;
+            case VirtualKey.Tab when Player.IsOpen && !ctrl:
+                Player.NextLayout();
+                break;
+            case VirtualKey.F when ctrl:
+                if (Player.IsOpen) ClosePlayer();
+                SelectTab(2);
+                SearchBox.Focus(FocusState.Keyboard);
+                break;
+            case >= VirtualKey.Number1 and <= VirtualKey.Number4 when ctrl:
+                if (Player.IsOpen) ClosePlayer();
+                SelectTab(e.Key - VirtualKey.Number1);
+                break;
+            case VirtualKey.Escape:
+                if (Player.IsOpen) ClosePlayer();
+                else if (Pane.Visibility == Visibility.Visible) ClosePane();
+                else return;
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private static bool Down(VirtualKey key) =>
+        Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    private void SelectTab(int index)
+    {
+        var item = Tabs.Items[index];
+        // Re-selecting the current tab returns to its top (and closes the pane).
+        if (Tabs.SelectedItem == item) ClosePane();
+        Tabs.SelectedItem = item;
+    }
+
+    // Two-pane: a playlist or 每日推荐 on the right.
+
+    private async void OnPlaylistClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is not Playlist p) return;
+        await OpenPaneAsync(p.Title, p.ArtworkUrl, ct => App.Netease.PlaylistTracksAsync(p.Id, ct));
+    }
+
+    private async void OnOpenDaily(object sender, RoutedEventArgs e) =>
+        await OpenPaneAsync("每日推荐", "", ct => App.Netease.DailySongsAsync(ct));
+
+    private async Task OpenPaneAsync(string title, string artwork, Func<CancellationToken, Task<IReadOnlyList<Song>>> load)
+    {
+        _paneLoad?.Cancel();
+        var cts = _paneLoad = new CancellationTokenSource();
+        TabColumn.Width = new GridLength(44, GridUnitType.Star);
+        PaneColumn.Width = new GridLength(56, GridUnitType.Star);
+        Pane.Visibility = Visibility.Visible;
+        PaneTitle.Text = title;
+        PaneInfo.Text = "";
+        PaneCover.Source = Format.Cover(artwork, 240);
+        PaneList.ItemsSource = null;
+        PaneLoading.IsActive = true;
+        try
+        {
+            var songs = await load(cts.Token);
+            if (cts.IsCancellationRequested) return;
+            _paneSongs = songs;
+            PaneList.ItemsSource = songs;
+            PaneInfo.Text = $"{songs.Count} 首";
+            if (artwork.Length == 0 && songs.Count > 0) PaneCover.Source = Format.Cover(songs[0].ArtworkUrl, 240);
+        }
+        catch (OperationCanceledException) { }
+        catch (NcmException ex)
+        {
+            ShowError(ex.Message);
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested) PaneLoading.IsActive = false;
+        }
+    }
+
+    private void OnClosePane(object sender, RoutedEventArgs e) => ClosePane();
+
+    private void ClosePane()
+    {
+        _paneLoad?.Cancel();
+        PaneLoading.IsActive = false;
+        Pane.Visibility = Visibility.Collapsed;
+        TabColumn.Width = new GridLength(1, GridUnitType.Star);
+        PaneColumn.Width = new GridLength(0);
+    }
+
+    private void OnPlayAll(object sender, RoutedEventArgs e)
+    {
+        if (_paneSongs.Count > 0) _ = App.Playback.PlayAsync(_paneSongs, 0);
+    }
+
+    private void OnThemeChoice(object sender, SelectionChangedEventArgs e)
+    {
+        if (_themeLoading) return;
+        App.Settings.Theme = ThemeChoice.SelectedIndex switch { 1 => ThemeMode.Light, 2 => ThemeMode.Dark, _ => ThemeMode.System };
+        App.Settings.Save();
+        App.ApplyTheme();
     }
 
     // Tabs
@@ -37,6 +219,7 @@ public sealed partial class MainWindow : Window
     private void OnTabChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         var tag = (sender.SelectedItem as SelectorBarItem)?.Tag as string;
+        ClosePane();
         HomeView.Visibility = tag == "home" ? Visibility.Visible : Visibility.Collapsed;
         PlaylistsView.Visibility = tag == "playlists" ? Visibility.Visible : Visibility.Collapsed;
         SearchView.Visibility = tag == "search" ? Visibility.Visible : Visibility.Collapsed;
@@ -90,7 +273,7 @@ public sealed partial class MainWindow : Window
         var song = p.Queue.Current;
         BarTitle.Text = song?.Title ?? "未在播放";
         BarArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
-        PlayGlyph.Glyph = p.IsPlaying ? "" : "";
+        PlayGlyph.Glyph = p.IsPlaying ? "\uE769" : "\uE768";
         if (song?.ArtworkUrl != _barArtwork)
         {
             _barArtwork = song?.ArtworkUrl;
@@ -118,13 +301,20 @@ public sealed partial class MainWindow : Window
                 ShowSignedOut();
                 return;
             }
+            App.Account = account;
             AccountText.Text = $"网易云：{account.Nickname}";
             LoginButton.Visibility = Visibility.Collapsed;
             LogoutButton.Visibility = Visibility.Visible;
             QrFrame.Visibility = Visibility.Collapsed;
             QrStatus.Text = "";
             HomeHint.Visibility = Visibility.Collapsed;
-            DailyList.ItemsSource = await App.Netease.DailySongsAsync();
+            PlaylistsHint.Visibility = Visibility.Collapsed;
+            DailyDay.Text = DateTime.Now.Day.ToString(CultureInfo.InvariantCulture);
+            DailyCard.Visibility = Visibility.Visible;
+            RecommendedTitle.Visibility = Visibility.Visible;
+            RecommendedGrid.ItemsSource = await App.Netease.RecommendedPlaylistsAsync();
+            MyPlaylistsGrid.ItemsSource = await App.Netease.PlaylistsAsync(account.UserId);
+            App.Liked = await App.Netease.LikedIdsAsync(account.UserId);
         }
         catch (NcmException e)
         {
@@ -138,7 +328,13 @@ public sealed partial class MainWindow : Window
         LoginButton.Visibility = Visibility.Visible;
         LogoutButton.Visibility = Visibility.Collapsed;
         HomeHint.Visibility = Visibility.Visible;
-        DailyList.ItemsSource = null;
+        PlaylistsHint.Visibility = Visibility.Visible;
+        DailyCard.Visibility = Visibility.Collapsed;
+        RecommendedTitle.Visibility = Visibility.Collapsed;
+        RecommendedGrid.ItemsSource = null;
+        MyPlaylistsGrid.ItemsSource = null;
+        App.Account = null;
+        App.Liked = [];
     }
 
     private async void OnLogin(object sender, RoutedEventArgs e)
@@ -200,7 +396,7 @@ public sealed partial class MainWindow : Window
         return bitmap;
     }
 
-    private void ShowError(string message)
+    public void ShowError(string message)
     {
         ErrorBar.Message = message;
         ErrorBar.IsOpen = true;

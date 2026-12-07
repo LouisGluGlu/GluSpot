@@ -1,0 +1,370 @@
+using System.Numerics;
+using GluSpot.Core.Colors;
+using GluSpot.Core.Net;
+using GluSpot.Core.Settings;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using global::Windows.UI;
+
+namespace GluSpot.App;
+
+/// <summary>The three layouts of button one, in their order.</summary>
+public enum PlayerLayout { Cover, Lyrics, Queue }
+
+public sealed partial class PlayerPage : UserControl
+{
+    private const double NarrowBelow = 760;
+    private readonly DispatcherQueueTimer _clock;
+    private readonly DispatcherQueueTimer _idle;
+    private PlayerLayout _layout = PlayerLayout.Cover;
+    private string? _coverUrl;
+    private string? _queueShown;
+    private GluSpot.Core.Lyrics.LyricSheet? _sheet;
+    private bool _settingSeek;
+    private bool _chromeShown = true;
+    private double _turn;
+
+    public event EventHandler? CloseRequested;
+
+    /// <summary>The empty strip of the top bar, which drags the window while the page is up.</summary>
+    public UIElement DragRegion => DragArea;
+
+    public PlayerPage()
+    {
+        InitializeComponent();
+        var ui = DispatcherQueue.GetForCurrentThread();
+        _clock = ui.CreateTimer();
+        _clock.Interval = TimeSpan.FromMilliseconds(50);
+        _clock.Tick += (_, _) => Tick();
+        _idle = ui.CreateTimer();
+        _idle.Interval = TimeSpan.FromSeconds(5);
+        _idle.IsRepeating = false;
+        _idle.Tick += (_, _) => { if (App.Playback.IsPlaying) ShowChrome(false); };
+        Lyrics.Position = () => (int)App.Playback.Position.TotalMilliseconds;
+        Lyrics.SeekRequested += (_, ms) => App.Playback.Seek(TimeSpan.FromMilliseconds(ms));
+        Lyrics.ShowTranslation = App.Settings.ShowTranslation;
+        SetTranslatePose(App.Settings.ShowTranslation, animate: false);
+        App.Playback.StateChanged += (_, _) => ui.TryEnqueue(Refresh);
+        App.Playback.ExtrasChanged += (_, _) => ui.TryEnqueue(RefreshExtras);
+        ActualThemeChanged += (_, _) => RefreshExtras();
+        Loaded += (_, _) => { Refresh(); RefreshExtras(); };
+    }
+
+    public bool IsOpen { get; private set; }
+
+    public void Opened()
+    {
+        IsOpen = true;
+        _clock.Start();
+        Wake();
+        Refresh();
+        Apply();
+    }
+
+    public void Closed()
+    {
+        IsOpen = false;
+        _clock.Stop();
+        _idle.Stop();
+    }
+
+    // Layouts
+
+    /// <summary>No lyrics: 专辑外歌词 shows the cover instead, and button one toggles 仅专辑封面 ↔ 播放列表.</summary>
+    private PlayerLayout Effective => _layout == PlayerLayout.Lyrics && App.Playback.Lyrics.Lines.Count == 0 ? PlayerLayout.Cover : _layout;
+
+    public void NextLayout()
+    {
+        var lyrics = App.Playback.Lyrics.Lines.Count > 0;
+        _layout = Effective switch
+        {
+            PlayerLayout.Cover => lyrics ? PlayerLayout.Lyrics : PlayerLayout.Queue,
+            PlayerLayout.Lyrics => PlayerLayout.Queue,
+            _ => PlayerLayout.Cover,
+        };
+        Apply();
+    }
+
+    private void OnLayout(object sender, RoutedEventArgs e) => NextLayout();
+    private void OnCoverTapped(object sender, TappedRoutedEventArgs e) => NextLayout();
+    private void OnBodySizeChanged(object sender, SizeChangedEventArgs e) => Apply();
+
+    private void Apply()
+    {
+        var layout = Effective;
+        var w = Body.ActualWidth;
+        var h = Body.ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        var narrow = w < NarrowBelow;
+        var side = layout != PlayerLayout.Cover;
+
+        LayoutGlyph.Glyph = layout switch { PlayerLayout.Cover => "", PlayerLayout.Lyrics => "", _ => "" };
+        ToolTipService.SetToolTip(LayoutButton, $"{Label(layout)} · 点击切换版式（Tab）");
+        TranslateButton.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+
+        Side.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
+        Lyrics.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+        QueueList.Visibility = layout == PlayerLayout.Queue ? Visibility.Visible : Visibility.Collapsed;
+        Header.Visibility = side && narrow ? Visibility.Visible : Visibility.Collapsed;
+        CoverColumn.Visibility = side && narrow ? Visibility.Collapsed : Visibility.Visible;
+
+        if (side && narrow)
+        {
+            Grid.SetColumn(Side, 0);
+            Grid.SetColumnSpan(Side, 2);
+            Side.Margin = new Thickness(22, 72, 0, 0);
+            Side.Padding = new Thickness(0, 0, 22, 0);
+        }
+        else
+        {
+            Grid.SetColumn(Side, 1);
+            Grid.SetColumnSpan(Side, 1);
+            Side.Margin = new Thickness(0);
+            Side.Padding = new Thickness(0, 0, layout == PlayerLayout.Queue ? 32 : 40, 0);
+        }
+
+        if (side && !narrow)
+        {
+            // The left column's cover: as large as the column allows, with the title under it.
+            var coverSide = Math.Max(160, Math.Min(w * 0.42 - 72, h - 62 - 150));
+            Grid.SetColumnSpan(CoverColumn, 1);
+            SizeCover(coverSide);
+            SetTitleAlign(center: false, coverSide);
+            Grid.SetColumn(ControlCard, 1);
+            Grid.SetColumnSpan(ControlCard, 1);
+        }
+        else if (!side)
+        {
+            var coverSide = Math.Min(w - 80, Math.Min(h * (narrow ? 0.5 : 0.52), 520));
+            Grid.SetColumnSpan(CoverColumn, 2);
+            SizeCover(coverSide);
+            SetTitleAlign(center: true, coverSide);
+            Grid.SetColumn(ControlCard, 0);
+            Grid.SetColumnSpan(ControlCard, 2);
+            CoverColumn.Margin = new Thickness(0, 0, 0, 150);
+        }
+        else
+        {
+            Grid.SetColumn(ControlCard, 0);
+            Grid.SetColumnSpan(ControlCard, 2);
+        }
+        if (side && !narrow) CoverColumn.Margin = new Thickness(0);
+        ControlCard.Width = Math.Min(560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
+        if (layout == PlayerLayout.Queue) ShowQueue();
+    }
+
+    private static string Label(PlayerLayout l) => l switch
+    {
+        PlayerLayout.Cover => "仅专辑封面",
+        PlayerLayout.Lyrics => "专辑外歌词",
+        _ => "播放列表",
+    };
+
+    private void SizeCover(double side)
+    {
+        Cover.Width = side;
+        Cover.Height = side;
+        Cover.CornerRadius = new CornerRadius(side * 0.06);
+        TitleBlock.Width = side;
+    }
+
+    private void SetTitleAlign(bool center, double side)
+    {
+        var a = center ? TextAlignment.Center : TextAlignment.Left;
+        SongTitle.TextAlignment = a;
+        SongArtist.TextAlignment = a;
+        TitleBlock.Width = center ? Math.Max(side, 320) : side;
+    }
+
+    // Song
+
+    private void Refresh()
+    {
+        var p = App.Playback;
+        var song = p.Current;
+        SongTitle.Text = song?.Title ?? "未在播放";
+        SongArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
+        HeaderTitle.Text = SongTitle.Text;
+        HeaderArtist.Text = SongArtist.Text;
+        PlayGlyph.Glyph = p.IsPlaying ? "" : "";
+        // Paused, the cover sits back a little, as on the phone.
+        var s = p.IsPlaying ? 1f : 0.92f;
+        Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
+        Cover.Scale = new Vector3(s, s, 1);
+        if (song?.ArtworkUrl != _coverUrl)
+        {
+            _coverUrl = song?.ArtworkUrl;
+            CoverImage.Source = Format.Cover(_coverUrl ?? "", 800);
+            HeaderImage.Source = Format.Cover(_coverUrl ?? "", 120);
+        }
+        if (Effective == PlayerLayout.Queue) ShowQueue();
+        Wake();
+    }
+
+    private void ShowQueue()
+    {
+        var q = App.Playback.Queue;
+        var key = $"{q.Songs.Count}:{(q.Songs.Count > 0 ? q.Songs[0].Id : "")}";
+        if (key != _queueShown)
+        {
+            _queueShown = key;
+            QueueList.ItemsSource = q.Songs.ToList();
+        }
+        if (q.Index >= 0 && QueueList.SelectedIndex != q.Index)
+        {
+            QueueList.SelectedIndex = q.Index;
+            QueueList.ScrollIntoView(QueueList.SelectedItem, ScrollIntoViewAlignment.Leading);
+        }
+    }
+
+    private void OnQueueDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (QueueList.SelectedIndex >= 0) _ = App.Playback.JumpAsync(QueueList.SelectedIndex);
+    }
+
+    private void RefreshExtras()
+    {
+        var dark = ActualTheme == ElementTheme.Dark;
+        var ink = dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 17, 17, 17);
+        // 纯色: the cover's colour with the theme's black or white mixed in; no cover colour, the theme's base.
+        var tint = App.Playback.Tint;
+        var surface = tint is { } c ? Tint.SolidSurface(c, dark, App.Settings.GetDouble(SettingKeys.SolidMix) ?? Tint.DefaultSolidMix)
+            : dark ? Rgb.DarkBase : Rgb.LightBase;
+        var (r, g, b) = surface.Bytes;
+        Page.Background = new SolidColorBrush(Color.FromArgb(255, r, g, b));
+        Lyrics.SetInk(ink);
+        if (!ReferenceEquals(_sheet, App.Playback.Lyrics))
+        {
+            _sheet = App.Playback.Lyrics;
+            Lyrics.SetLyrics(_sheet);
+        }
+        Apply();
+    }
+
+    // Clock
+
+    private void Tick()
+    {
+        var p = App.Playback;
+        var pos = p.Position;
+        var duration = p.Duration;
+        if (duration > TimeSpan.Zero)
+        {
+            _settingSeek = true;
+            SeekBar.Value = Math.Clamp(pos / duration, 0, 1);
+            _settingSeek = false;
+            GlowLine.Value = SeekBar.Value;
+            Elapsed.Text = Format.Clock(pos);
+            Remaining.Text = "-" + Format.Clock(duration - pos);
+        }
+        if (Effective == PlayerLayout.Lyrics) Lyrics.Tick();
+    }
+
+    private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_settingSeek) return;
+        var duration = App.Playback.Duration;
+        if (duration > TimeSpan.Zero) App.Playback.Seek(duration * e.NewValue);
+    }
+
+    // Idle chrome: five seconds after the pointer rests, while playing, the controls go; moving brings them back.
+
+    private void OnPointerMoved(object sender, PointerRoutedEventArgs e) => Wake();
+
+    private void Wake()
+    {
+        if (!IsOpen) return;
+        ShowChrome(true);
+        _idle.Stop();
+        if (App.Playback.IsPlaying && !MoreMenu.IsOpen) _idle.Start();
+    }
+
+    private void ShowChrome(bool shown)
+    {
+        if (shown == _chromeShown) return;
+        _chromeShown = shown;
+        TopBar.Opacity = shown ? 1 : 0;
+        ControlCard.Opacity = shown ? 1 : 0;
+        TopBar.IsHitTestVisible = shown;
+        ControlCard.IsHitTestVisible = shown;
+        GlowLine.Opacity = shown ? 0 : 0.9;
+    }
+
+    // Buttons
+
+    private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
+    private void OnPlayPause(object sender, RoutedEventArgs e) => App.Playback.TogglePause();
+    private void OnNext(object sender, RoutedEventArgs e) => _ = App.Playback.NextAsync();
+    private void OnPrevious(object sender, RoutedEventArgs e) => _ = App.Playback.PreviousAsync();
+
+    private void OnTranslate(object sender, RoutedEventArgs e)
+    {
+        var on = !App.Settings.ShowTranslation;
+        App.Settings.ShowTranslation = on;
+        App.Settings.Save();
+        Lyrics.ShowTranslation = on;
+        SetTranslatePose(on, animate: true);
+    }
+
+    /// <summary>On and off are told by the pose: each change turns the mark half a turn clockwise.</summary>
+    private void SetTranslatePose(bool on, bool animate)
+    {
+        ToolTipService.SetToolTip(TranslateButton, on ? "翻译：开" : "翻译：关");
+        var target = animate ? _turn + 180 : on ? 0 : 180;
+        _turn = target;
+        if (!animate)
+        {
+            TranslateTurn.Angle = target;
+            MarkZhTurn.Angle = -target;
+            MarkATurn.Angle = -target;
+            return;
+        }
+        var sb = new Storyboard();
+        void Turn(DependencyObject o, double to)
+        {
+            var a = new DoubleAnimation
+            {
+                To = to, Duration = TimeSpan.FromMilliseconds(420),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+            };
+            Storyboard.SetTarget(a, o);
+            Storyboard.SetTargetProperty(a, "Angle");
+            sb.Children.Add(a);
+        }
+        Turn(TranslateTurn, target);
+        Turn(MarkZhTurn, -target);
+        Turn(MarkATurn, -target);
+        sb.Begin();
+    }
+
+    private void OnMoreOpening(object sender, object e)
+    {
+        var song = App.Playback.Current;
+        var liked = song is not null && App.Liked.Contains(song.Id);
+        LikeItem.Text = liked ? "取消喜欢" : "喜欢";
+        LikeItem.IsEnabled = song is not null && App.Account is not null;
+        ThemeSystem.IsChecked = App.Settings.Theme == ThemeMode.System;
+        ThemeLight.IsChecked = App.Settings.Theme == ThemeMode.Light;
+        ThemeDark.IsChecked = App.Settings.Theme == ThemeMode.Dark;
+        _idle.Stop();
+    }
+
+    private async void OnLike(object sender, RoutedEventArgs e) => await App.ToggleLikeAsync();
+
+    private void OnTheme(object sender, RoutedEventArgs e)
+    {
+        App.Settings.Theme = ((FrameworkElement)sender).Tag switch
+        {
+            "light" => ThemeMode.Light,
+            "dark" => ThemeMode.Dark,
+            _ => ThemeMode.System,
+        };
+        App.Settings.Save();
+        App.ApplyTheme();
+    }
+}

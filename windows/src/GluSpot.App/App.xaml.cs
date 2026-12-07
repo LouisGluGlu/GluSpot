@@ -12,6 +12,44 @@ public partial class App : Application
     public static SettingsStore Settings { get; private set; } = null!;
     public static NeteaseApi Netease { get; private set; } = null!;
     public static PlaybackService Playback { get; private set; } = null!;
+    public static MainWindow? Window { get; private set; }
+
+    /// <summary>The signed-in NetEase account, or null.</summary>
+    public static Account? Account { get; set; }
+    /// <summary>The account's liked song ids (我喜欢的音乐).</summary>
+    public static HashSet<string> Liked { get; set; } = [];
+    public static event EventHandler? LikedChanged;
+
+    /// <summary>Likes or unlikes the playing song.</summary>
+    public static async Task ToggleLikeAsync()
+    {
+        if (Playback.Current is not { } song || Account is null) return;
+        var on = !Liked.Contains(song.Id);
+        try
+        {
+            await Netease.LikeAsync(song.Id, on);
+            if (on) Liked.Add(song.Id); else Liked.Remove(song.Id);
+            LikedChanged?.Invoke(null, EventArgs.Empty);
+        }
+        catch (NcmException e)
+        {
+            Window?.ShowError(e.Message);
+        }
+    }
+
+    /// <summary>浅色 / 深色 / 跟随系统 from the settings, on the whole window.</summary>
+    public static void ApplyTheme()
+    {
+        if (Window?.Content is FrameworkElement root)
+        {
+            root.RequestedTheme = Settings.Theme switch
+            {
+                ThemeMode.Light => ElementTheme.Light,
+                ThemeMode.Dark => ElementTheme.Dark,
+                _ => ElementTheme.Default,
+            };
+        }
+    }
 
     public App()
     {
@@ -41,7 +79,8 @@ public partial class App : Application
         }
         Netease = new NeteaseApi(client);
         Playback = new PlaybackService(Netease);
-        _window = new MainWindow();
+        _window = Window = new MainWindow();
+        ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();
         _window.Activate();
     }

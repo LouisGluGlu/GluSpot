@@ -1,0 +1,236 @@
+using System.Numerics;
+using GluSpot.Core.Lyrics;
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using global::Windows.UI;
+
+namespace GluSpot.App;
+
+/// <summary>Lyrics that follow the song (desktop spec § Lyrics, the Mac's MacLyricsView): the sung line bright
+/// and full size, its words filling as they are sung; the rest smaller, softer and further away. The wheel
+/// reads ahead; three seconds after the last scroll it returns to the sung line. Click a line to play from it.</summary>
+public sealed partial class LyricsView : UserControl
+{
+    private const double SungAt = 0.38;
+    private readonly ScrollViewer _scroll = new()
+    {
+        HorizontalScrollMode = ScrollMode.Disabled,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+    };
+    private readonly StackPanel _stack = new();
+    private readonly Border _top = new(), _bottom = new();
+    private readonly List<Row> _rows = [];
+    private readonly DispatcherQueueTimer _back;
+    private LyricSheet _sheet = LyricSheet.Empty;
+    private int _shown = -2;
+    private bool _browsing;
+    private bool _translation;
+    private Color _ink = Colors.White;
+    private double _size = 30;
+
+    /// <summary>Asks for the song's position in ms (read from the player on every tick).</summary>
+    public Func<int> Position { get; set; } = () => 0;
+    public event EventHandler<int>? SeekRequested;
+
+    private sealed class Row
+    {
+        public required LyricLine Line { get; init; }
+        public required StackPanel Panel { get; init; }
+        public required TextBlock Main { get; init; }
+        public required TextBlock Aside { get; init; }
+        public required TextBlock Translation { get; init; }
+        public List<(ReadUnit Unit, Run Run)> Units { get; } = [];
+        public List<(ReadUnit Unit, Run Run)> AsideUnits { get; } = [];
+    }
+
+    public LyricsView()
+    {
+        _stack.Children.Add(_top);
+        _stack.Children.Add(_bottom);
+        _scroll.Content = _stack;
+        Content = _scroll;
+        _scroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => Browse()), true);
+        _scroll.DirectManipulationStarted += (_, _) => Browse();
+        _back = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        _back.Interval = TimeSpan.FromSeconds(3);
+        _back.IsRepeating = false;
+        _back.Tick += (_, _) => { _browsing = false; Restyle(); Follow(true); };
+        SizeChanged += (_, e) =>
+        {
+            _top.Height = e.NewSize.Height * SungAt;
+            _bottom.Height = e.NewSize.Height * 0.5;
+            var size = Math.Min(40, Math.Max(24, e.NewSize.Width * 0.045));
+            if (Math.Abs(size - _size) > 0.5) { _size = size; Build(); }
+            Follow(false);
+        };
+        // The edges fade, as the Mac's mask does.
+        _scroll.Padding = new Thickness(8, 0, 8, 0);
+    }
+
+    public void SetInk(Color ink)
+    {
+        if (ink == _ink) return;
+        _ink = ink;
+        Build();
+    }
+
+    public bool ShowTranslation
+    {
+        get => _translation;
+        set
+        {
+            if (value == _translation) return;
+            _translation = value;
+            foreach (var r in _rows) r.Translation.Visibility = value && r.Line.Translation.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Follow(true);
+        }
+    }
+
+    public void SetLyrics(LyricSheet sheet)
+    {
+        _sheet = sheet;
+        _shown = -2;
+        Build();
+        _scroll.ChangeView(null, 0, null, true);
+    }
+
+    private void Build()
+    {
+        _rows.Clear();
+        while (_stack.Children.Count > 2) _stack.Children.RemoveAt(1);
+        var lines = _sheet.Lines;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            var row = MakeRow(line, i + 1 < lines.Count ? lines[i + 1] : null);
+            _rows.Add(row);
+            _stack.Children.Insert(_stack.Children.Count - 1, row.Panel);
+        }
+        _shown = -2;
+        Restyle();
+    }
+
+    private Row MakeRow(LyricLine line, LyricLine? next)
+    {
+        var brush = new SolidColorBrush(_ink);
+        var main = new TextBlock { FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush };
+        var aside = new TextBlock
+        {
+            FontSize = _size * 0.84, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
+            Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+        };
+        var translation = new TextBlock
+        {
+            Text = line.Translation, FontSize = _size * 0.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
+            Foreground = new SolidColorBrush(Color.FromArgb(115, _ink.R, _ink.G, _ink.B)), Margin = new Thickness(0, _size * 0.25, 0, 0),
+            Visibility = _translation && line.Translation.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+        };
+        var panel = new StackPanel
+        {
+            Padding = new Thickness(12, _size * (Reading.BlockGap - 1) / 2, 12, _size * (Reading.BlockGap - 1) / 2),
+            CornerRadius = new CornerRadius(12),
+            Background = new SolidColorBrush(Colors.Transparent),
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) },
+            ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(220) },
+        };
+        panel.Children.Add(main);
+        panel.Children.Add(aside);
+        panel.Children.Add(translation);
+        var row = new Row { Line = line, Panel = panel, Main = main, Aside = aside, Translation = translation };
+        foreach (var u in Reading.Units(line))
+        {
+            var run = new Run { Text = u.SpaceAfter ? u.Text + " " : u.Text, Foreground = new SolidColorBrush(_ink) };
+            row.Units.Add((u, run));
+            main.Inlines.Add(run);
+        }
+        if (line.Aside.Length > 0)
+        {
+            foreach (var u in Reading.AsideUnits(line, Reading.AsideWindow(line, next)))
+            {
+                var run = new Run { Text = u.SpaceAfter ? u.Text + " " : u.Text, Foreground = new SolidColorBrush(_ink) };
+                row.AsideUnits.Add((u, run));
+                aside.Inlines.Add(run);
+            }
+        }
+        panel.Tapped += (_, _) => { SeekRequested?.Invoke(this, line.StartMs); _browsing = false; _back.Stop(); };
+        panel.PointerEntered += (_, _) => { if (_browsing) panel.Background = new SolidColorBrush(Color.FromArgb(15, _ink.R, _ink.G, _ink.B)); };
+        panel.PointerExited += (_, _) => panel.Background = new SolidColorBrush(Colors.Transparent);
+        panel.SizeChanged += (_, _) => panel.CenterPoint = new Vector3(0, (float)panel.ActualHeight / 2, 0);
+        return row;
+    }
+
+    private void Browse()
+    {
+        _browsing = true;
+        _back.Stop();
+        _back.Start();
+        Restyle();
+    }
+
+    /// <summary>Called on every tick: moves the sung line about 350 ms early and fills its words on time.</summary>
+    public void Tick()
+    {
+        if (_rows.Count == 0) return;
+        var pos = Position();
+        var i = _sheet.IndexAt(pos + Reading.LeadMs);
+        if (i != _shown)
+        {
+            _shown = i;
+            Restyle();
+            Follow(true);
+        }
+        if (i >= 0 && i < _rows.Count) Fill(_rows[i].Units, pos, Reading.Unread * 0.6);
+        // An aside reads on its own clock and may outlast its line.
+        for (var k = Math.Max(0, i - 1); k <= Math.Min(_rows.Count - 1, i + 1); k++)
+        {
+            var r = _rows[k];
+            if (r.AsideUnits.Count > 0) Fill(r.AsideUnits, pos, Reading.Unread * 0.6);
+        }
+    }
+
+    private void Fill(List<(ReadUnit Unit, Run Run)> units, int pos, double unread)
+    {
+        foreach (var (u, run) in units)
+        {
+            var a = unread + (1 - unread) * Reading.Smooth(u.Progress(pos));
+            ((SolidColorBrush)run.Foreground).Color = Color.FromArgb((byte)(a * 255), _ink.R, _ink.G, _ink.B);
+        }
+    }
+
+    private void Restyle()
+    {
+        for (var k = 0; k < _rows.Count; k++)
+        {
+            var r = _rows[k];
+            var current = k == _shown;
+            var distance = Math.Abs(k - _shown);
+            var look = Reading.Alpha(current, distance);
+            r.Panel.Opacity = _browsing ? Math.Max(0.5, look) : look;
+            var s = current ? 1f : (float)Reading.OtherScale;
+            r.Panel.Scale = new Vector3(s, s, 1);
+            if (!current)
+            {
+                foreach (var (_, run) in r.Units) ((SolidColorBrush)run.Foreground).Color = _ink;
+                foreach (var (_, run) in r.AsideUnits) ((SolidColorBrush)run.Foreground).Color = Color.FromArgb((byte)(Reading.Unread * 255), _ink.R, _ink.G, _ink.B);
+            }
+        }
+    }
+
+    /// <summary>Scrolls so the sung line sits at 38 % of the height, unless the reader is browsing.</summary>
+    private void Follow(bool animate)
+    {
+        if (_browsing || _rows.Count == 0) return;
+        var target = Math.Max(0, _shown);
+        if (target >= _rows.Count) return;
+        var panel = _rows[target].Panel;
+        var y = panel.TransformToVisual(_stack).TransformPoint(default).Y;
+        _scroll.ChangeView(null, Math.Max(0, y - ActualHeight * SungAt), null, !animate);
+    }
+}

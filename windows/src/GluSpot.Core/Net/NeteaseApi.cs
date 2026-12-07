@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using GluSpot.Core.Lyrics;
 
 namespace GluSpot.Core.Net;
 
@@ -69,6 +70,72 @@ public sealed class NeteaseApi(NcmClient client)
         Ok(await Client.RequestAsync("/api/v3/discovery/recommend/songs", [], NcmClient.Crypto.Weapi, ct))
             .Obj("data").List("dailySongs").Select(ParseSong).ToList();
 
+    public async Task<IReadOnlyList<Playlist>> PlaylistsAsync(string userId, CancellationToken ct = default)
+    {
+        var body = Ok(await Client.RequestAsync("/api/user/playlist", new()
+        {
+            ["uid"] = userId, ["limit"] = 100, ["offset"] = 0, ["includeVideo"] = true,
+        }, NcmClient.Crypto.Weapi, ct));
+        return body.List("playlist").Select(o => new Playlist(o.Str("id"), o.Str("name"), Art.Https(o.Str("coverImgUrl")),
+            o.Int("trackCount"), o.Obj("creator").Str("userId") == userId)).ToList();
+    }
+
+    public async Task<IReadOnlyList<Song>> PlaylistTracksAsync(string id, CancellationToken ct = default)
+    {
+        var detail = Ok(await Client.RequestAsync("/api/v6/playlist/detail", new() { ["id"] = id, ["n"] = 100_000, ["s"] = 8 }, ct: ct));
+        var ids = detail.Obj("playlist").List("trackIds").Take(1000).Select(t => t.Long("id")).ToList();
+        var output = new List<Song>();
+        for (var start = 0; start < ids.Count; start += 500)
+        {
+            var c = "[" + string.Join(",", ids.Skip(start).Take(500).Select(i => $"{{\"id\":{i}}}")) + "]";
+            output.AddRange(Ok(await Client.RequestAsync("/api/v3/song/detail", new() { ["c"] = c }, ct: ct)).List("songs").Select(ParseSong));
+        }
+        return output;
+    }
+
+    /// <summary>The signed-in user's daily playlists, topped up with the general picks when there are few.</summary>
+    public async Task<IReadOnlyList<Playlist>> RecommendedPlaylistsAsync(CancellationToken ct = default)
+    {
+        List<Playlist> output = [];
+        try
+        {
+            var body = Ok(await Client.RequestAsync("/api/v1/discovery/recommend/resource", [], NcmClient.Crypto.Weapi, ct));
+            output = body.List("recommend").Select(o => new Playlist(o.Str("id"), o.Str("name"), Art.Https(o.Str("picUrl")),
+                o.Int("trackcount", o.Int("trackCount")), false)).ToList();
+        }
+        catch (NcmException) { }
+        if (output.Count >= 30) return output.Take(30).ToList();
+        if (output.Count == 0) return await PersonalizedPlaylistsAsync(ct);
+        try
+        {
+            foreach (var p in await PersonalizedPlaylistsAsync(ct)) if (output.All(o => o.Id != p.Id)) output.Add(p);
+        }
+        catch (NcmException) { }
+        return output.Take(30).ToList();
+    }
+
+    public async Task<IReadOnlyList<Playlist>> PersonalizedPlaylistsAsync(CancellationToken ct = default)
+    {
+        var body = Ok(await Client.RequestAsync("/api/personalized/playlist", new() { ["limit"] = 30, ["total"] = true, ["n"] = 1000 },
+            NcmClient.Crypto.Weapi, ct));
+        return body.List("result").Select(o => new Playlist(o.Str("id"), o.Str("name"), Art.Https(o.Str("picUrl")),
+            o.Int("trackCount"), false)).ToList();
+    }
+
+    public async Task<HashSet<string>> LikedIdsAsync(string userId, CancellationToken ct = default)
+    {
+        var body = Ok(await Client.RequestAsync("/api/song/like/get", new() { ["uid"] = userId }, ct: ct));
+        return (body["ids"] as JsonArray ?? []).OfType<JsonValue>()
+            .Select(v => v.TryGetValue(out long l) ? l.ToString(System.Globalization.CultureInfo.InvariantCulture) : v.ToString())
+            .ToHashSet();
+    }
+
+    public async Task LikeAsync(string id, bool on, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/radio/like", new()
+        {
+            ["alg"] = "itembased", ["trackId"] = id, ["like"] = on, ["time"] = "3",
+        }, NcmClient.Crypto.Weapi, ct));
+
     // Playing
 
     /// <summary>The level request over weapi, then eapi, then the older bitrate request.</summary>
@@ -115,6 +182,35 @@ public sealed class NeteaseApi(NcmClient client)
         if (!Uri.TryCreate(Art.Https(row.Str("url")), UriKind.Absolute, out var url)) return null;
         var level = row.Str("level");
         return new AudioStream(url, level.Length == 0 ? asked : level, row.Int("br"), row.Str("type"), row.Present("freeTrialInfo"));
+    }
+
+    /// <summary>The newer lyric request, filled in from the older one where it lacks lines or a translation.</summary>
+    public async Task<LyricSource> LyricsAsync(string id, CancellationToken ct = default)
+    {
+        static string Text(JsonObject? o, string key) => o.Obj(key).Str("lyric");
+        JsonObject? newer = null, older = null;
+        try
+        {
+            newer = await Client.RequestAsync("/api/song/lyric/v1", new()
+            {
+                ["id"] = id, ["cp"] = false, ["tv"] = 0, ["lv"] = 0, ["rv"] = 0, ["kv"] = 0, ["yv"] = 0, ["ytv"] = 0, ["yrv"] = 0,
+            }, ct: ct);
+        }
+        catch (NcmException) { }
+        if (Text(newer, "lrc").Length == 0 || Text(newer, "tlyric").Length == 0)
+        {
+            try
+            {
+                older = await Client.RequestAsync("/api/song/lyric", new()
+                {
+                    ["id"] = id, ["tv"] = -1, ["lv"] = -1, ["rv"] = -1, ["kv"] = -1, ["_nmclfl"] = 1,
+                }, ct: ct);
+            }
+            catch (NcmException) { }
+        }
+        string Merged(string key) { var t = Text(newer, key); return t.Length == 0 ? Text(older, key) : t; }
+        var word = Merged("ytlrc");
+        return new LyricSource(Merged("yrc"), Merged("lrc"), word.Length == 0 ? Merged("tlyric") : word);
     }
 
     public static Song ParseSong(JsonObject o)

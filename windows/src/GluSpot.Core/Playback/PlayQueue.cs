@@ -24,6 +24,15 @@ public sealed class PlayQueue
         return Current;
     }
 
+    /// <summary>Moves to <paramref name="index"/> in the same queue (a double-click in 播放列表).</summary>
+    public Song? Jump(int index)
+    {
+        if (index < 0 || index >= _songs.Count) return Current;
+        Index = index;
+        Changed?.Invoke(this, EventArgs.Empty);
+        return Current;
+    }
+
     /// <summary>Moves on; at the end the queue wraps to the first song (sequential playback).</summary>
     public Song? Next()
     {

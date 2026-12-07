@@ -1,3 +1,5 @@
+using GluSpot.Core.Colors;
+using GluSpot.Core.Lyrics;
 using GluSpot.Core.Net;
 using GluSpot.Core.Playback;
 using global::Windows.Media;
@@ -15,11 +17,20 @@ public sealed class PlaybackService : IDisposable
     private readonly NeteaseApi _api;
     private readonly MediaPlayer _player = new();
     private CancellationTokenSource? _loading;
+    private CancellationTokenSource? _extras;
 
     public PlayQueue Queue { get; } = new();
 
     /// <summary>Raised when the song, its state or an error changes.</summary>
     public event EventHandler? StateChanged;
+
+    /// <summary>Raised when the current song's lyrics or cover colour arrive.</summary>
+    public event EventHandler? ExtrasChanged;
+
+    public LyricSheet Lyrics { get; private set; } = LyricSheet.Empty;
+    /// <summary>The cover's album colour (颜色一, <c>Tint.Album</c>), or null before it is known.</summary>
+    public Rgb? Tint { get; private set; }
+    public Song? Current => Queue.Current;
 
     public string? Error { get; private set; }
     public bool Trial { get; private set; }
@@ -43,6 +54,8 @@ public sealed class PlaybackService : IDisposable
 
     public Task PlayAsync(IReadOnlyList<Song> songs, int start) => LoadAsync(Queue.Play(songs, start));
 
+    public Task JumpAsync(int index) => LoadAsync(Queue.Jump(index));
+
     public Task NextAsync() => LoadAsync(Queue.Next());
 
     public Task PreviousAsync() => LoadAsync(Queue.Previous());
@@ -51,6 +64,37 @@ public sealed class PlaybackService : IDisposable
     {
         if (IsPlaying) _player.Pause();
         else if (Queue.Current is not null) _player.Play();
+    }
+
+    public void Seek(TimeSpan position)
+    {
+        var session = _player.PlaybackSession;
+        if (session.CanSeek) session.Position = position < TimeSpan.Zero ? TimeSpan.Zero : position;
+    }
+
+    public void SeekBy(TimeSpan delta) => Seek(Position + delta);
+
+    /// <summary>Lyrics and the cover colour for <paramref name="song"/>, fetched beside the stream.</summary>
+    private async Task LoadExtrasAsync(Song song)
+    {
+        _extras?.Cancel();
+        var cts = _extras = new CancellationTokenSource();
+        Lyrics = LyricSheet.Empty;
+        ExtrasChanged?.Invoke(this, EventArgs.Empty);
+        var tint = CoverTint.AlbumAsync(song.ArtworkUrl, cts.Token);
+        try
+        {
+            var sheet = LyricSheet.Parse(await _api.LyricsAsync(song.Id, cts.Token));
+            if (cts.IsCancellationRequested) return;
+            Lyrics = sheet;
+            ExtrasChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (NcmException) { }
+        catch (OperationCanceledException) { return; }
+        var color = await tint;
+        if (cts.IsCancellationRequested) return;
+        Tint = color;
+        ExtrasChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task LoadAsync(Song? song)
@@ -67,6 +111,7 @@ public sealed class PlaybackService : IDisposable
                 var stream = await _api.StreamAsync(song.Id, ct: cts.Token);
                 if (cts.IsCancellationRequested) return;
                 Trial = stream.Trial;
+                _ = LoadExtrasAsync(song);
                 _player.Source = Item(song, stream);
                 _player.Play();
                 StateChanged?.Invoke(this, EventArgs.Empty);
@@ -111,6 +156,7 @@ public sealed class PlaybackService : IDisposable
     public void Dispose()
     {
         _loading?.Cancel();
+        _extras?.Cancel();
         _player.Dispose();
     }
 }
