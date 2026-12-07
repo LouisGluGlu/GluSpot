@@ -28,15 +28,15 @@ public static class PlacementRules
     public static HostEnv Env(bool myDockFinder, bool finderBar) =>
         !myDockFinder ? HostEnv.Native : finderBar ? HostEnv.DockFinder : HostEnv.DockOnly;
 
-    /// <summary>MyDockFinder present (E1 and E2): top, free, finder; plain Windows (E3): top, free, tasker.</summary>
+    /// <summary>MyDockFinder present (E1 and E2): top, free, status bar; plain Windows (E3): top, free, status bar
+    /// (the top edge's sides, no Finder bar under it) and the taskbar.</summary>
     public static IReadOnlyList<IslandPlacement> Available(HostEnv env) => env == HostEnv.Native
-        ? [IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Tasker]
+        ? [IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Finder, IslandPlacement.Tasker]
         : [IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Finder];
 
-    /// <summary>A stored place made valid for the host: no finder without MyDockFinder, no taskbar with it.</summary>
+    /// <summary>A stored place made valid for the host: no taskbar place with MyDockFinder.</summary>
     public static IslandPlacement Canonical(IslandPlacement mode, HostEnv env) => mode switch
     {
-        IslandPlacement.Finder when env == HostEnv.Native => IslandPlacement.Free,
         IslandPlacement.Tasker or IslandPlacement.Stick when env != HostEnv.Native => IslandPlacement.Free,
         _ => mode,
     };
@@ -56,12 +56,19 @@ public static class PlacementRules
         return Math.Abs(probeX - screen.CenterX) <= half + slack ? IslandPlacement.Top : IslandPlacement.Finder;
     }
 
-    /// <summary>Plain Windows while dragging (§ 3.3): near the top edge is top (kept where it is along the edge),
-    /// touching the taskbar is the taskbar place, anywhere else free.</summary>
-    public static IslandPlacement NativeZone(Box screen, Box? taskbar, Box island, IslandPlacement current, double u)
+    /// <summary>Plain Windows while dragging (§ 3.3): near the top edge, only the middle is the top island and the
+    /// sides are the status bar (as in MyDockFinder's band); touching the taskbar is the taskbar place; anywhere
+    /// else free.</summary>
+    public static IslandPlacement NativeZone(Box screen, Box? taskbar, Box island, double topIslandWidth, IslandPlacement current, double u)
     {
-        var snap = Math.Clamp((current == IslandPlacement.Top ? 36 : 18) * u, 18 * u, 84 * u);
-        if (island.Top <= screen.Top + snap) return IslandPlacement.Top;
+        var near = current is IslandPlacement.Top or IslandPlacement.Finder ? 36 : 18;
+        var snap = Math.Clamp(near * u, 18 * u, 84 * u);
+        if (island.Top <= screen.Top + snap)
+        {
+            var half = Math.Max(120 * u, topIslandWidth * 0.5);
+            var slack = current == IslandPlacement.Top ? 36 * u : 8 * u;
+            return Math.Abs(island.CenterX - screen.CenterX) <= half + slack ? IslandPlacement.Top : IslandPlacement.Finder;
+        }
         if (taskbar is { } t)
         {
             var slop = current == IslandPlacement.Tasker ? 22 * u : 6 * u;
@@ -73,17 +80,15 @@ public static class PlacementRules
     /// <summary>Pulled down out of the status bar far enough, the island comes loose (§ 3.2.3).</summary>
     public static bool DetachesFromFinder(double deltaY, double u) => deltaY > Math.Max(22 * u, 18.0);
 
-    /// <summary>Full-screen projection (§ 4.2): where the island goes while another app is full screen, and
-    /// whether it hides (following a hidden bar), with the reason.</summary>
+    /// <summary>Full-screen projection (§ 4.2): with the Finder bar the island goes to the status bar; on plain
+    /// Windows to the taskbar; with MyDockFinder but no Finder bar it hides. Following a hidden bar hides it too.</summary>
     public static (IslandPlacement Mode, bool Hide, string Reason) Fullscreen(HostEnv env, bool ownerBarHidden, bool hideFollow) => env switch
     {
-        HostEnv.DockFinder when !ownerBarHidden => (IslandPlacement.Finder, false, ""),
-        HostEnv.DockFinder when hideFollow => (IslandPlacement.Finder, true, "finder-hidden"),
-        HostEnv.DockFinder => (IslandPlacement.Top, false, ""),
-        HostEnv.DockOnly => (IslandPlacement.Top, true, "dock-top-hidden"),
-        _ when !ownerBarHidden => (IslandPlacement.Tasker, false, ""),
-        _ when hideFollow => (IslandPlacement.Tasker, true, "taskbar-hidden"),
-        _ => (IslandPlacement.Top, false, ""),
+        HostEnv.DockFinder when ownerBarHidden && hideFollow => (IslandPlacement.Finder, true, "finder-hidden"),
+        HostEnv.DockFinder => (IslandPlacement.Finder, false, ""),
+        HostEnv.DockOnly => (IslandPlacement.Top, true, "dock-only"),
+        _ when ownerBarHidden && hideFollow => (IslandPlacement.Tasker, true, "taskbar-hidden"),
+        _ => (IslandPlacement.Tasker, false, ""),
     };
 }
 

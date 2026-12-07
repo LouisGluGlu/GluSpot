@@ -15,14 +15,19 @@ namespace GluSpot.App;
 public sealed partial class IslandLyric : Grid
 {
     private readonly Canvas _host = new();
+    // The line is drawn off to the side and shown through an alpha mask, so its ends fade to nothing whatever is
+    // under the island (glass shows the desktop through it), not into a guessed colour.
+    private readonly Canvas _stage = new() { IsHitTestVisible = false };
+    private readonly Border _view = new() { IsHitTestVisible = false };
     private readonly ReadingLine _reading = new();
     private readonly TextBlock _plain = new() { FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.NoWrap };
-    private readonly Border _fadeLeft = new() { Width = 10, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Border _fadeRight = new() { Width = 10, HorizontalAlignment = HorizontalAlignment.Right };
+    private CompositionVisualSurface? _surface;
+    private SpriteVisual? _sprite;
+    private CompositionColorGradientStop[] _stops = [];
+    private double _fades = -1;
     private LyricLine? _line;
     private double _size = 15;
     private Color _ink = Colors.White;
-    private Color? _edge;
     public bool Centered { get; set; } = true;
 
     public IslandLyric()
@@ -30,10 +35,70 @@ public sealed partial class IslandLyric : Grid
         IsHitTestVisible = false;
         _host.Children.Add(_reading);
         _host.Children.Add(_plain);
-        Children.Add(_host);
-        Children.Add(_fadeLeft);
-        Children.Add(_fadeRight);
-        SizeChanged += (_, _) => Clip = new RectangleGeometry { Rect = new Rect(0, 0, ActualWidth, ActualHeight) };
+        _stage.Children.Add(_host);
+        // Far outside the clip: never seen itself, only through the surface below.
+        _stage.RenderTransform = new TranslateTransform { X = -30000 };
+        Children.Add(_stage);
+        Children.Add(_view);
+        SizeChanged += (_, _) =>
+        {
+            Clip = new RectangleGeometry { Rect = new Rect(0, 0, ActualWidth, ActualHeight) };
+            _host.Width = ActualWidth;
+            _host.Height = ActualHeight;
+            Mask();
+        };
+        Loaded += (_, _) => Mask();
+    }
+
+    /// <summary>The surface of the line, masked by a gradient that is clear over the outer 10 px while it scrolls.</summary>
+    private void Mask()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(this).Compositor;
+        if (_surface is null)
+        {
+            _surface = c.CreateVisualSurface();
+            _surface.SourceVisual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(_host);
+            var source = c.CreateSurfaceBrush(_surface);
+            source.Stretch = CompositionStretch.None;
+            source.HorizontalAlignmentRatio = 0;
+            source.VerticalAlignmentRatio = 0;
+            var mask = c.CreateLinearGradientBrush();
+            mask.StartPoint = new System.Numerics.Vector2(0, 0.5f);
+            mask.EndPoint = new System.Numerics.Vector2(1, 0.5f);
+            _stops = new CompositionColorGradientStop[4];
+            for (var i = 0; i < 4; i++)
+            {
+                _stops[i] = c.CreateColorGradientStop(i / 3f, Colors.White);
+                mask.ColorStops.Add(_stops[i]);
+            }
+            var brush = c.CreateMaskBrush();
+            brush.Source = source;
+            brush.Mask = mask;
+            _sprite = c.CreateSpriteVisual();
+            _sprite.Brush = brush;
+            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(_view, _sprite);
+        }
+        var size = new System.Numerics.Vector2((float)ActualWidth, (float)ActualHeight);
+        _surface.SourceSize = size;
+        _sprite!.Size = size;
+        _fades = -1;
+    }
+
+    private void Ends(double fades)
+    {
+        if (_stops.Length != 4 || fades == _fades || ActualWidth <= 0) return;
+        _fades = fades;
+        var edge = (float)Math.Min(0.45, 10 / ActualWidth);
+        var end = Color.FromArgb((byte)(255 * (1 - fades)), 255, 255, 255);
+        _stops[0].Offset = 0;
+        _stops[0].Color = end;
+        _stops[1].Offset = edge;
+        _stops[1].Color = Colors.White;
+        _stops[2].Offset = 1 - edge;
+        _stops[2].Color = Colors.White;
+        _stops[3].Offset = 1;
+        _stops[3].Color = end;
     }
 
     /// <summary>The line (null shows <paramref name="fallback"/> plainly), its size and ink; <paramref name="edge"/> is
@@ -44,7 +109,6 @@ public sealed partial class IslandLyric : Grid
         _line = line;
         _size = size;
         _ink = ink;
-        _edge = edge;
         Height = size * 1.45;
         if (changed)
         {
@@ -64,17 +128,6 @@ public sealed partial class IslandLyric : Grid
             }
         }
         else if (line is null && _plain.Text != fallback) _plain.Text = fallback;
-        Fade(_fadeLeft, 0, edge);
-        Fade(_fadeRight, 1, edge);
-    }
-
-    private static void Fade(Border b, double from, Color? edge)
-    {
-        if (edge is not { } c) { b.Background = null; return; }
-        var g = new LinearGradientBrush { StartPoint = new Point(from, 0.5), EndPoint = new Point(1 - from, 0.5) };
-        g.GradientStops.Add(new GradientStop { Color = c, Offset = 0 });
-        g.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, c.R, c.G, c.B), Offset = 1 });
-        b.Background = g;
     }
 
     public void Tick(int pos)
@@ -86,9 +139,7 @@ public sealed partial class IslandLyric : Grid
         var w = ActualWidth;
         double x;
         // The ends fade only while the line is longer than the room and moves through it.
-        var fades = natural > w ? 1 : 0;
-        _fadeLeft.Opacity = fades;
-        _fadeRight.Opacity = fades;
+        Ends(natural > w ? 1 : 0);
         if (natural <= w) x = Centered ? (w - natural) / 2 : 0;
         else
         {

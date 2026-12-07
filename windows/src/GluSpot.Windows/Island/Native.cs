@@ -47,6 +47,23 @@ public static partial class Native
     [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
+    public delegate nint SubclassProc(nint hwnd, uint msg, nint wParam, nint lParam, nuint id, nuint data);
+    [DllImport("comctl32.dll")] public static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] public static extern nint DefSubclassProc(nint hwnd, uint msg, nint wParam, nint lParam);
+    public const uint WM_NCCALCSIZE = 0x0083, WM_NCPAINT = 0x0085, WM_NCACTIVATE = 0x0086;
+
+    // Kept alive for as long as the windows are.
+    private static readonly SubclassProc NoFrameProc = (h, msg, w, l, _, _) => msg switch
+    {
+        // All of the window is client: nothing of a frame is left to draw (Windows 11 otherwise draws a 1 px line
+        // along the top of a borderless window).
+        WM_NCCALCSIZE when w != 0 => 0,
+        WM_NCPAINT => 0,
+        WM_NCACTIVATE => 1,
+        _ => DefSubclassProc(h, msg, w, l),
+    };
+
+    public static void RemoveFrame(nint hwnd) => SetWindowSubclass(hwnd, NoFrameProc, 0x6C55, 0);
     [DllImport("user32.dll")] public static extern nint GetDC(nint hwnd);
     [DllImport("user32.dll")] public static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32.dll")] public static extern nint CreateCompatibleDC(nint dc);

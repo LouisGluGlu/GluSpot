@@ -166,6 +166,7 @@ public sealed partial class IslandWindow : Window
             Native.DwmSetWindowAttribute(h, 34, ref none, 4);
             Native.DwmSetWindowAttribute(h, 33, ref square, 4);
         }
+        if (s.HasFlag(WindowSetup.Popup)) Native.RemoveFrame(h);
         Native.SetWindowPos(h, 0, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_FRAMECHANGED);
     }
 
@@ -867,7 +868,7 @@ public sealed partial class IslandWindow : Window
         var d = _desk.Desk;
         var u = d.U;
         _preview = d.Env == HostEnv.Native
-            ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, _preview, u)
+            ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _preview, u)
             : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, at.X, _dragRect.Top, at.Y, _preview, u);
         _shapedPlace = (IslandPlacement)(-1);
     }

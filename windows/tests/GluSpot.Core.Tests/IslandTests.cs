@@ -19,8 +19,8 @@ public class IslandPlacementTests
     public void Places_per_host()
     {
         Assert.Equal([IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Finder], PlacementRules.Available(HostEnv.DockOnly));
-        Assert.Equal([IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Tasker], PlacementRules.Available(HostEnv.Native));
-        Assert.Equal(IslandPlacement.Free, PlacementRules.Canonical(IslandPlacement.Finder, HostEnv.Native));
+        Assert.Equal([IslandPlacement.Top, IslandPlacement.Free, IslandPlacement.Finder, IslandPlacement.Tasker], PlacementRules.Available(HostEnv.Native));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.Canonical(IslandPlacement.Finder, HostEnv.Native));
         Assert.Equal(IslandPlacement.Free, PlacementRules.Canonical(IslandPlacement.Tasker, HostEnv.DockFinder));
         Assert.Equal(IslandPlacement.Finder, PlacementRules.Canonical(IslandPlacement.Finder, HostEnv.DockOnly));
     }
@@ -41,9 +41,12 @@ public class IslandPlacementTests
     public void Native_zones()
     {
         var bar = new Box(0, 1032, 1920, 1080);
-        Assert.Equal(IslandPlacement.Top, PlacementRules.NativeZone(Screen, bar, Box.At(500, 10, 300, 36), IslandPlacement.Free, 1));
-        Assert.Equal(IslandPlacement.Tasker, PlacementRules.NativeZone(Screen, bar, Box.At(500, 1000, 300, 36), IslandPlacement.Free, 1));
-        Assert.Equal(IslandPlacement.Free, PlacementRules.NativeZone(Screen, bar, Box.At(500, 500, 300, 36), IslandPlacement.Free, 1));
+        // Top edge: only the middle is the top island; slid to either side it is the status bar.
+        Assert.Equal(IslandPlacement.Top, PlacementRules.NativeZone(Screen, bar, Box.At(810, 10, 300, 36), 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(100, 10, 300, 36), 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(1500, 10, 300, 36), 300, IslandPlacement.Top, 1));
+        Assert.Equal(IslandPlacement.Tasker, PlacementRules.NativeZone(Screen, bar, Box.At(500, 1000, 300, 36), 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Free, PlacementRules.NativeZone(Screen, bar, Box.At(500, 500, 300, 36), 300, IslandPlacement.Free, 1));
     }
 
     [Fact]
@@ -52,11 +55,12 @@ public class IslandPlacementTests
     [Theory]
     [InlineData(HostEnv.DockFinder, false, true, IslandPlacement.Finder, false, "")]
     [InlineData(HostEnv.DockFinder, true, true, IslandPlacement.Finder, true, "finder-hidden")]
-    [InlineData(HostEnv.DockFinder, true, false, IslandPlacement.Top, false, "")]
-    [InlineData(HostEnv.DockOnly, false, false, IslandPlacement.Top, true, "dock-top-hidden")]
+    [InlineData(HostEnv.DockFinder, true, false, IslandPlacement.Finder, false, "")]
+    [InlineData(HostEnv.DockOnly, false, false, IslandPlacement.Top, true, "dock-only")]
+    [InlineData(HostEnv.DockOnly, false, true, IslandPlacement.Top, true, "dock-only")]
     [InlineData(HostEnv.Native, false, true, IslandPlacement.Tasker, false, "")]
     [InlineData(HostEnv.Native, true, true, IslandPlacement.Tasker, true, "taskbar-hidden")]
-    [InlineData(HostEnv.Native, true, false, IslandPlacement.Top, false, "")]
+    [InlineData(HostEnv.Native, true, false, IslandPlacement.Tasker, false, "")]
     public void Fullscreen_truth_table(HostEnv env, bool hidden, bool follow, IslandPlacement mode, bool hide, string reason) =>
         Assert.Equal((mode, hide, reason), PlacementRules.Fullscreen(env, hidden, follow));
 
