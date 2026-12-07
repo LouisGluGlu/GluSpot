@@ -131,3 +131,59 @@ public class LyricsTests
         Assert.NotNull(Tint.Album([new Swatch(Rgb.Hsv(200, 0.8, 0.7), 1)]));
     }
 }
+
+/// <summary>Ported from apple/GluSpotTests/CoreTests.swift (Android's SeaClimaxTest).</summary>
+public class SeaTests
+{
+    [Fact]
+    public void Chorus()
+    {
+        string[] v1 = ["walking down the empty street tonight", "every window shining like a star", "I keep the radio low and bright", "counting all the miles to where you are"];
+        string[] pre = ["and the city hums along", "like it always knew the song"];
+        string[] chorus = ["hold me under the neon rain", "say my name like the first time again", "we are burning in the slow lane", "hold me under the neon rain now"];
+        string[] v2 = ["morning comes and paints the harbour gold", "seagulls arguing above the pier", "every story that we never told", "waiting in the quiet of the year"];
+        string[] bridge = ["if the night forgets", "I will still remember it"];
+        string[] all = [.. v1, .. pre, .. chorus, .. v2, .. pre, .. chorus, .. bridge, .. chorus];
+        var song = all.Select((t, i) => new SeaClimax.Line(i * 4000 + 2000, t)).ToList();
+        var s = SeaClimax.LyricSection(song, 120_000);
+        Assert.NotNull(s);
+        Assert.Equal(song[6].Ms, s.PickMs);
+        Assert.Equal(song[4].Ms, s.HeadMs);
+    }
+
+    [Fact]
+    public void Choose()
+    {
+        var s = new SeaClimax.Section(26_000, 18_000, 38_000, false);
+        Assert.Equal(20_000, SeaClimax.Choose(20_000, s, 200_000));
+        Assert.Equal(26_000, SeaClimax.Choose(60_000, s, 200_000));
+        Assert.Equal(50_000, SeaClimax.Choose(50_000, null, 200_000));
+        Assert.Null(SeaClimax.Choose(190_000, null, 200_000));
+    }
+
+    [Fact]
+    public void Fillers()
+    {
+        Assert.Equal("", SeaClimax.Normal("Oh oh oh (yeah)"));
+        Assert.Equal("holdme", SeaClimax.Normal("Hold me (hold me)"));
+        Assert.Single(SeaClimax.LyricLines([new(0, "作词：某人"), new(1, "real words here")]));
+    }
+
+    [Fact]
+    public void PushGlowFollowsTheChange()
+    {
+        Assert.Equal(0, SeaPlan.Plain.PushGlow(10_000));
+        var p = SeaPlan.Plain with { ChangeEndMs = 10_000 };
+        Assert.Equal(0, p.PushGlow(7_600));
+        Assert.Equal(0, p.PushGlow(10_700));
+        for (var t = 7_800; t < 10_000; t += 20) Assert.InRange(p.PushGlow(t), 0, 1);
+        Assert.True(p.PushGlow(9_000) > 0.2);
+    }
+
+    [Fact]
+    public void SecondIsAnotherColour()
+    {
+        var first = Rgb.Hsv(210, 0.7, 0.6);
+        Assert.True(SeaColors.Distance(first, SeaColors.Second(first, [new Swatch(first, 1)])) >= 0.16);
+    }
+}

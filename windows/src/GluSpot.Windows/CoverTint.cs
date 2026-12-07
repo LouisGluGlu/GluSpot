@@ -10,15 +10,16 @@ namespace GluSpot.Windows;
 public static class CoverTint
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
-    private static readonly Dictionary<string, Rgb?> Found = [];
+    private static readonly Dictionary<string, (IReadOnlyList<Swatch> Pool, Rgb? Album)> Found = [];
 
-    public static async Task<Rgb?> AlbumAsync(string artworkUrl, CancellationToken ct)
+    /// <summary>The cover's colour pool (16 colours, 灵动 and 颜色二) and its album colour (12, 颜色一).</summary>
+    public static async Task<(IReadOnlyList<Swatch> Pool, Rgb? Album)> ColoursAsync(string artworkUrl, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(artworkUrl)) return null;
+        if (string.IsNullOrEmpty(artworkUrl)) return ([], null);
         lock (Found) if (Found.TryGetValue(artworkUrl, out var known)) return known;
         try
         {
-            var bytes = await Http.GetByteArrayAsync(Art.Sized(artworkUrl, 120), ct);
+            var bytes = await Http.GetByteArrayAsync(Art.Sized(artworkUrl, 200), ct);
             using var stream = new InMemoryRandomAccessStream();
             using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
             {
@@ -35,14 +36,16 @@ public static class CoverTint
             };
             var data = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, transform,
                 ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb);
-            var color = Tint.Album(CoverPalette.Swatches(data.DetachPixelData(), bgra: true, maxColors: 12));
-            lock (Found) Found[artworkUrl] = color;
-            return color;
+            var pixels = data.DetachPixelData();
+            var result = ((IReadOnlyList<Swatch>)CoverPalette.Swatches(pixels, bgra: true),
+                Tint.Album(CoverPalette.Swatches(pixels, bgra: true, maxColors: 12)));
+            lock (Found) Found[artworkUrl] = result;
+            return result;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or ArgumentException
                                        or System.Runtime.InteropServices.COMException)
         {
-            return null;
+            return ([], null);
         }
     }
 }

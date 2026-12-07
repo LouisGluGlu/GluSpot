@@ -213,6 +213,18 @@ public sealed class NeteaseApi(NcmClient client)
         return new LyricSource(Merged("yrc"), Merged("lrc"), word.Length == 0 ? Merged("tlyric") : word);
     }
 
+    /// <summary>NetEase's own chorus start (ms), or null.</summary>
+    public async Task<int?> ChorusStartMsAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            var body = await Client.PlainPostAsync("https://music.163.com/api/song/chorus", new Dictionary<string, string> { ["ids"] = $"[{id}]" }, ct);
+            var start = body.List("chorus").FirstOrDefault().Int("startTime", -1);
+            return start > 0 ? start : null;
+        }
+        catch (NcmException) { return null; }
+    }
+
     public static Song ParseSong(JsonObject o)
     {
         var artists = o["ar"] is JsonArray ? o.List("ar") : o.List("artists");

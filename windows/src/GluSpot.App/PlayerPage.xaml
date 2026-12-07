@@ -25,13 +25,17 @@
     <!-- The player page (desktop spec § Player page; the Mac's MacPlayerPage): it comes down from the top of
          the window. Three layouts on button one, Tab or a click on the cover: 仅专辑封面 → 专辑外歌词 → 播放列表. -->
     <Grid x:Name="Page" PointerMoved="OnPointerMoved">
-        <Grid.BackgroundTransition>
-            <BrushTransition Duration="0:0:1.5" />
-        </Grid.BackgroundTransition>
         <Grid.RowDefinitions>
             <RowDefinition Height="66" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
+
+        <!-- 纯色 / 随副歌变色: the cover's colour, and at the chorus the second colour rising from below. -->
+        <local:SeaBackground x:Name="Sea" Grid.RowSpan="2">
+            <local:SeaBackground.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.6" />
+            </local:SeaBackground.OpacityTransition>
+        </local:SeaBackground>
 
         <!-- Top bar: close on the left, the page's buttons in a capsule on the right; the rest drags the window. -->
         <Grid x:Name="TopBar" Padding="16,10,150,6" ColumnSpacing="8">
@@ -86,6 +90,10 @@
                                         <FontIcon Glyph="&#xEB51;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                                <RadioMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" GroupName="background" Click="OnBackground" Tag="solid" />
+                                <RadioMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景（即将支持）" GroupName="background" IsEnabled="False" />
+                                <ToggleMenuFlyoutItem x:Name="SeaToggle" Text="随副歌变色" Click="OnSeaToggle" />
                                 <MenuFlyoutSeparator />
                                 <RadioMenuFlyoutItem x:Name="ThemeSystem" Text="跟随系统" GroupName="theme" Click="OnTheme" Tag="system" />
                                 <RadioMenuFlyoutItem x:Name="ThemeLight" Text="浅色" GroupName="theme" Click="OnTheme" Tag="light" />

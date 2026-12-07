@@ -46,6 +46,7 @@ public sealed partial class PlayerPage : UserControl
         _idle.IsRepeating = false;
         _idle.Tick += (_, _) => { if (App.Playback.IsPlaying) ShowChrome(false); };
         Lyrics.Position = () => (int)App.Playback.Position.TotalMilliseconds;
+        Sea.Position = Lyrics.Position;
         Lyrics.SeekRequested += (_, ms) => App.Playback.Seek(TimeSpan.FromMilliseconds(ms));
         Lyrics.ShowTranslation = App.Settings.ShowTranslation;
         SetTranslatePose(App.Settings.ShowTranslation, animate: false);
@@ -257,11 +258,11 @@ public sealed partial class PlayerPage : UserControl
         var dark = ActualTheme == ElementTheme.Dark;
         var ink = dark ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 17, 17, 17);
         // 纯色: the cover's colour with the theme's black or white mixed in; no cover colour, the theme's base.
-        var tint = App.Playback.Tint;
-        var surface = tint is { } c ? Tint.SolidSurface(c, dark, App.Settings.GetDouble(SettingKeys.SolidMix) ?? Tint.DefaultSolidMix)
-            : dark ? Rgb.DarkBase : Rgb.LightBase;
-        var (r, g, b) = surface.Bytes;
-        Page.Background = new SolidColorBrush(Color.FromArgb(255, r, g, b));
+        // 随副歌变色 has its own share, at most 40 %, so both colours stay colours.
+        var sea = App.Settings.Background == BackgroundStyle.SeaLevel;
+        var mix = sea ? Math.Min(SeaColors.SeaMixMost, App.Settings.GetDouble(SettingKeys.SeaMix) ?? 0.4)
+            : App.Settings.GetDouble(SettingKeys.SolidMix) ?? Tint.DefaultSolidMix;
+        Sea.Set(App.Playback.Plan, App.Playback.Tint, sea, dark, mix);
         Lyrics.SetInk(ink);
         if (!ReferenceEquals(_sheet, App.Playback.Lyrics))
         {
@@ -288,6 +289,7 @@ public sealed partial class PlayerPage : UserControl
             Remaining.Text = "-" + Format.Clock(duration - pos);
         }
         if (Effective == PlayerLayout.Lyrics) Lyrics.Tick();
+        Sea.Tick();
     }
 
     private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -373,10 +375,27 @@ public sealed partial class PlayerPage : UserControl
         var liked = song is not null && App.Liked.Contains(song.Id);
         LikeItem.Text = liked ? "取消喜欢" : "喜欢";
         LikeItem.IsEnabled = song is not null && App.Account is not null;
+        BackSolid.IsChecked = App.Settings.Background != BackgroundStyle.Dynamic;
+        SeaToggle.IsChecked = App.Settings.Background == BackgroundStyle.SeaLevel;
         ThemeSystem.IsChecked = App.Settings.Theme == ThemeMode.System;
         ThemeLight.IsChecked = App.Settings.Theme == ThemeMode.Light;
         ThemeDark.IsChecked = App.Settings.Theme == ThemeMode.Dark;
         _idle.Stop();
+    }
+
+    private void OnBackground(object sender, RoutedEventArgs e)
+    {
+        if (App.Settings.Background == BackgroundStyle.Dynamic) App.Settings.Background = BackgroundStyle.SeaLevel;
+        App.Settings.Save();
+        RefreshExtras();
+    }
+
+    /// <summary>随副歌变色 is its own switch on 纯色, as on the Mac.</summary>
+    private void OnSeaToggle(object sender, RoutedEventArgs e)
+    {
+        App.Settings.Background = SeaToggle.IsChecked ? BackgroundStyle.SeaLevel : BackgroundStyle.SolidAlbum;
+        App.Settings.Save();
+        RefreshExtras();
     }
 
     private async void OnLike(object sender, RoutedEventArgs e) => await App.ToggleLikeAsync();

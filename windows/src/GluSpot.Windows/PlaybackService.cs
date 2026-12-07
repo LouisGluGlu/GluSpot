@@ -30,6 +30,9 @@ public sealed class PlaybackService : IDisposable
     public LyricSheet Lyrics { get; private set; } = LyricSheet.Empty;
     /// <summary>The cover's album colour (颜色一, <c>Tint.Album</c>), or null before it is known.</summary>
     public Rgb? Tint { get; private set; }
+    /// <summary>The cover's colours (灵动) and the 随副歌变色 plan: two colours and when the change lands.</summary>
+    public IReadOnlyList<Swatch> Pool { get; private set; } = [];
+    public SeaPlan Plan { get; private set; } = SeaPlan.Plain;
     public Song? Current => Queue.Current;
 
     public string? Error { get; private set; }
@@ -80,20 +83,36 @@ public sealed class PlaybackService : IDisposable
         _extras?.Cancel();
         var cts = _extras = new CancellationTokenSource();
         Lyrics = LyricSheet.Empty;
+        Plan = SeaPlan.Plain;
         ExtrasChanged?.Invoke(this, EventArgs.Empty);
-        var tint = CoverTint.AlbumAsync(song.ArtworkUrl, cts.Token);
+        var colours = CoverTint.ColoursAsync(song.ArtworkUrl, cts.Token);
+        var chorus = _api.ChorusStartMsAsync(song.Id, cts.Token);
+        int? changeEnd = null;
         try
         {
             var sheet = LyricSheet.Parse(await _api.LyricsAsync(song.Id, cts.Token));
             if (cts.IsCancellationRequested) return;
             Lyrics = sheet;
             ExtrasChanged?.Invoke(this, EventArgs.Empty);
+            var section = SeaClimax.LyricSection(sheet.Lines.Select(l => new SeaClimax.Line(l.StartMs, l.Text)), song.DurationMs);
+            changeEnd = SeaClimax.Choose(await chorus, section, song.DurationMs);
         }
         catch (NcmException) { }
         catch (OperationCanceledException) { return; }
-        var color = await tint;
+        var (pool, album) = await colours;
         if (cts.IsCancellationRequested) return;
-        Tint = color;
+        Tint = album;
+        Pool = pool;
+        // 随副歌变色: the more vivid of the two always comes at the chorus (one of them is the 纯色 colour).
+        if (pool.Count > 0 && album is { } first)
+        {
+            var second = SeaColors.Second(first, pool);
+            Plan = SeaColors.Vivid(second) < SeaColors.Vivid(first) ? new SeaPlan(second, first, changeEnd) : new SeaPlan(first, second, changeEnd);
+        }
+        else
+        {
+            Plan = SeaPlan.Plain with { ChangeEndMs = changeEnd };
+        }
         ExtrasChanged?.Invoke(this, EventArgs.Empty);
     }
 
