@@ -170,7 +170,7 @@ public sealed partial class IslandWindow : Window
     {
         var list = new List<Window>();
         // Every window uses the full recipe and is grown once; each tries one remedy for the grown part.
-        var remedies = new[] { "none", "dwm-again", "backdrop-again", "framechanged", "both" };
+        var remedies = new[] { "none", "prime-big", "prime-big-hidden", "prime-offscreen" };
         for (var i = 0; i < remedies.Length; i++)
         {
             var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
@@ -182,6 +182,15 @@ public sealed partial class IslandWindow : Window
             });
             var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
             Configure(w, WindowSetup.All);
+            if (remedies[i] != "none")
+            {
+                // Shown once at the largest size it will ever need: the see-through area is fixed at that.
+                var at = remedies[i] == "prime-offscreen" ? new RectInt32(-4000, -4000, 900, 600) : new RectInt32(100, 100, 900, 600);
+                w.AppWindow.MoveAndResize(at);
+                w.AppWindow.Show(false);
+                await Task.Delay(250);
+                if (remedies[i] == "prime-big-hidden") { w.AppWindow.Hide(); await Task.Delay(100); }
+            }
             w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 260, 50));
             w.AppWindow.Show(false);
             list.Add(w);
@@ -192,15 +201,6 @@ public sealed partial class IslandWindow : Window
         {
             var w = list[i];
             w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 310, 80));
-            var h = Microsoft.UI.Win32Interop.GetWindowFromWindowId(w.AppWindow.Id);
-            if (remedies[i] is "dwm-again" or "both")
-            {
-                var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                Native.DwmExtendFrameIntoClientArea(h, ref all);
-            }
-            if (remedies[i] is "backdrop-again" or "both") w.SystemBackdrop = new TransparentBackdrop();
-            if (remedies[i] == "framechanged")
-                Native.SetWindowPos(h, 0, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_FRAMECHANGED);
         }
         return list;
     }
