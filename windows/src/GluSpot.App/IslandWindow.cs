@@ -166,39 +166,6 @@ public sealed partial class IslandWindow : Window
         Native.SetWindowPos(h, 0, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_FRAMECHANGED);
     }
 
-    /// <summary>CI only: small see-through windows, one per chrome recipe, to see which leaves white.</summary>
-    private static async Task<List<Window>> ChromeTrialsAsync()
-    {
-        var list = new List<Window>();
-        // Every window uses the full recipe and is grown once; each tries one remedy for the grown part.
-        var b = WindowSetup.NoPresenterChrome | WindowSetup.Popup | WindowSetup.DwmFrame | WindowSetup.NoDwmBorder;
-        var recipes = new[] { b, b | WindowSetup.NullErase, b | WindowSetup.BlackErase, b | WindowSetup.TitleBarExtended, b | WindowSetup.TitleBarExtended | WindowSetup.NullErase, WindowSetup.NoPresenterChrome | WindowSetup.Popup | WindowSetup.NoDwmBorder };
-        var remedies = recipes.Select(r => ((int)r).ToString()).ToArray();
-        for (var i = 0; i < remedies.Length; i++)
-        {
-            var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
-            root.Children.Add(new Border
-            {
-                Width = 140, Height = 22, CornerRadius = new CornerRadius(11),
-                Background = new SolidColorBrush(Color.FromArgb(255, 160, 140, 220)),
-                Child = new TextBlock { Text = remedies[i], FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Colors.Black) },
-            });
-            var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
-            Configure(w, recipes[i]);
-            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 260, 50));
-            w.AppWindow.Show(false);
-            list.Add(w);
-            await Task.Delay(80);
-        }
-        await Task.Delay(400);
-        for (var i = 0; i < list.Count; i++)
-        {
-            var w = list[i];
-            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 310, 80));
-        }
-        return list;
-    }
-
     private static TextBlock Text(double size, global::Windows.UI.Text.FontWeight weight) => new()
     {
         FontSize = size,
@@ -415,6 +382,8 @@ public sealed partial class IslandWindow : Window
             }
             else
             {
+                _drawn = default;
+                _hitArea = default;
                 Refresh();
                 AppWindow.Show(false);
                 Native.SetWindowPos(Hwnd, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
@@ -438,11 +407,9 @@ public sealed partial class IslandWindow : Window
         a.Right + (b.Right - a.Right) * k, a.Bottom + (b.Bottom - a.Bottom) * k);
 
     /// <summary>Room for the shadow around a floating island; none at the screen edge or bare in a bar.</summary>
-    private bool _debugNoMargin;
-
-    private double ShadowMargin(IslandPlacement place) => _debugNoMargin ? 0 :
+    private double ShadowMargin(IslandPlacement place) =>
         place == IslandPlacement.Top || (IsBar(place) && !_expanded) || App.Settings.IslandAppearance == IslandAppearance.Solid && place == IslandPlacement.Top
-            ? 0 : Math.Ceiling(14 * Scale);
+            ? 0 : Math.Ceiling(12 * Scale);
 
     private void Layout()
     {
@@ -478,19 +445,24 @@ public sealed partial class IslandWindow : Window
         var m = ShadowMargin(place);
         var span = morphing ? _from.Union(_to) : shown;
         if (_expanded && IsBar(place)) span = span.Union(compact);
-        var sc = d.Screen;
-        var frame = span.Inflate(m);
-        frame = new Box(Math.Max(sc.Left, frame.Left), Math.Max(sc.Top, frame.Top), Math.Min(sc.Right, frame.Right), Math.Min(sc.Bottom, frame.Bottom));
-        var rect = new RectInt32((int)Math.Floor(frame.Left), (int)Math.Floor(frame.Top),
-            Math.Max(1, (int)Math.Ceiling(frame.Right) - (int)Math.Floor(frame.Left)), Math.Max(1, (int)Math.Ceiling(frame.Bottom) - (int)Math.Floor(frame.Top)));
-        if (!rect.Equals(_drawn))
+        var rect = Place(span.Inflate(m), d.Screen);
+        if (rect.X != _drawn.X || rect.Y != _drawn.Y || rect.Width != _drawn.Width || rect.Height != _drawn.Height)
         {
+            // A new size (another monitor's scale) is only see-through once shown again at it.
+            var resized = _drawn.Width != 0 && (rect.Width != _drawn.Width || rect.Height != _drawn.Height);
             _drawn = rect;
+            if (resized) AppWindow.Hide();
             AppWindow.MoveAndResize(rect);
+            if (resized) AppWindow.Show(false);
         }
+        // Only the island (with its shadow room) takes the pointer; the rest of the window lets clicks through.
+        var hit = shown.Inflate(m);
+        if (_expanded && IsBar(place) && !morphing) hit = hit.Union(compact);
+        SetHitArea(hit, rect);
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
         double x = (shown.Left - rect.X) / k, y = (shown.Top - rect.Y) / k, w = shown.Width / k, h = shown.Height / k;
         _shell.Margin = new Thickness(x, y, 0, 0);
+        _shadow.Margin = _shell.Margin;
         _shell.Width = Math.Max(1, w);
         _shell.Height = Math.Max(1, h);
         _shell.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, Math.Max(1, w), Math.Max(1, h)) };
@@ -510,6 +482,35 @@ public sealed partial class IslandWindow : Window
         _compact.HorizontalAlignment = HorizontalAlignment.Left;
         _compact.VerticalAlignment = VerticalAlignment.Top;
         Shape(place, compact.Height / k, w, h, m > 0 ? m / k : 0);
+    }
+
+    /// <summary>The window never changes size: Windows keeps only the area it was shown at see-through, so a
+    /// window that grew showed white. It is as big as the largest island needs and moves to hold it.</summary>
+    private SizeInt32 FixedSize()
+    {
+        var k = Scale;
+        return new SizeInt32((int)Math.Ceiling((705 + 40) * k), (int)Math.Ceiling((IslandGeometry.OpenHeight + 80) * k));
+    }
+
+    private RectInt32 Place(Box need, Box screen)
+    {
+        var size = FixedSize();
+        double w = size.Width, h = size.Height;
+        var x = Math.Clamp(need.CenterX - w / 2, screen.Left, Math.Max(screen.Left, screen.Right - w));
+        var y = Math.Clamp(need.Top, screen.Top, Math.Max(screen.Top, screen.Bottom - h));
+        if (need.Bottom > y + h) y = Math.Max(screen.Top, need.Bottom - h);
+        return new RectInt32((int)Math.Floor(x), (int)Math.Floor(y), size.Width, size.Height);
+    }
+
+    private Box _hitArea;
+
+    private void SetHitArea(Box area, RectInt32 window)
+    {
+        var local = new Box(Math.Floor(area.Left - window.X), Math.Floor(area.Top - window.Y), Math.Ceiling(area.Right - window.X), Math.Ceiling(area.Bottom - window.Y));
+        if (local == _hitArea) return;
+        _hitArea = local;
+        var rgn = Native.CreateRectRgn((int)local.Left, (int)local.Top, (int)local.Right, (int)local.Bottom);
+        Native.SetWindowRgn(Hwnd, rgn, true);
     }
 
     private IslandPlacement _shapedPlace = (IslandPlacement)(-1);
@@ -944,7 +945,7 @@ public sealed partial class IslandWindow : Window
             try
             {
                 var screen = _desk?.Desk.Screen ?? new Box(0, 0, 1024, 768);
-                var r = full ? screen : new Box(_drawn.X, _drawn.Y, _drawn.X + _drawn.Width, _drawn.Y + _drawn.Height).Inflate(48 * Scale);
+                var r = full ? screen : _shownRect.Inflate(48 * Scale);
                 r = new Box(Math.Max(screen.Left, r.Left), Math.Max(screen.Top, r.Top), Math.Min(screen.Right, r.Right), Math.Min(screen.Bottom, r.Bottom));
                 int w = (int)r.Width, h = (int)r.Height;
                 if (ScreenSampler.Grab((int)r.Left, (int)r.Top, w, h) is { } px)
@@ -998,28 +999,6 @@ public sealed partial class IslandWindow : Window
         }
         Shot("last-full", full: true);
 
-        var trials = await ChromeTrialsAsync();
-        await Task.Delay(800);
-        Shot("chrome-trials", full: true);
-        foreach (var w in trials) w.Close();
-
-        // Diagnosis of the white margin: with and without the shadow room, with and without the invisible background.
-        App.Settings.IslandPlacement = IslandPlacement.Free;
-        _place = IslandPlacement.Free;
-        App.Settings.IslandAppearance = IslandAppearance.Glass;
-        foreach (var (noMargin, clearBg, shadow) in new[] { (false, false, true), (true, false, true), (false, true, true), (false, false, false) })
-        {
-            _debugNoMargin = noMargin;
-            _root.Background = new SolidColorBrush(clearBg ? Colors.Transparent : Color.FromArgb(1, 0, 0, 0));
-            _shadow.Visibility = shadow ? Visibility.Visible : Visibility.Collapsed;
-            _shadowM = -1;
-            Layout();
-            await Task.Delay(700);
-            Shot($"diag-margin{(noMargin ? 0 : 1)}-bg{(clearBg ? 0 : 1)}-shadow{(shadow ? 1 : 0)}");
-        }
-        _debugNoMargin = false;
-        _root.Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
-        _shadow.Visibility = Visibility.Visible;
 
         // Real drags with the mouse: to the top edge, onto the taskbar, back to the middle.
         App.Settings.IslandAppearance = IslandAppearance.Glass;

@@ -73,6 +73,9 @@ public static partial class Native
     public const int GCLP_HBRBACKGROUND = -10;
     [DllImport("gdi32.dll")] public static extern nint GetStockObject(int i);
     public const int BLACK_BRUSH = 4;
+    [DllImport("gdi32.dll")] public static extern nint CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] public static extern int CombineRgn(nint dst, nint a, nint b, int mode);
+    public const int RGN_OR = 2;
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, nint extra);
     public const uint MOUSEEVENTF_LEFTDOWN = 2, MOUSEEVENTF_LEFTUP = 4;
