@@ -4,7 +4,7 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
+using Microsoft.UI.Composition;
 using global::Windows.Foundation;
 using global::Windows.UI;
 
@@ -338,12 +338,13 @@ public sealed partial class IslandCover : Grid
 /// <summary>The island's lights (MacIslandRipples): a soft ring of pearl light with a violet edge. A control's press
 /// sends a short one (0.38 s) out from the control; previous, next and the song change send a long one (1.72 s) from
 /// the cover that reaches the card's far edge.</summary>
-public sealed partial class IslandRipples : Canvas
+public sealed partial class IslandRipples : Grid
 {
-    private sealed record Ripple(DateTime Start, Point Centre, bool Album, double Source, Ellipse Shape, RadialGradientBrush Brush);
+    private sealed record Ripple(DateTime Start, Point Centre, bool Album, double Source, SpriteVisual Shape, CompositionColorGradientStop[] Stops);
 
     private readonly List<Ripple> _list = [];
     private DateTime _lastAlbum = DateTime.MinValue;
+    private ContainerVisual? _layer;
 
     public IslandRipples() => IsHitTestVisible = false;
 
@@ -362,18 +363,32 @@ public sealed partial class IslandRipples : Canvas
 
     private void Add(Point centre, bool album, double source)
     {
-        var brush = new RadialGradientBrush();
-        for (var i = 0; i < 8; i++) brush.GradientStops.Add(new GradientStop());
-        var e = new Ellipse { Fill = brush };
-        Children.Add(e);
-        _list.Add(new Ripple(DateTime.UtcNow, centre, album, source, e, brush));
+        // Drawn on the compositor: its gradient stops change every frame and show at once.
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(this).Compositor;
+        if (_layer is null)
+        {
+            _layer = c.CreateContainerVisual();
+            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(this, _layer);
+        }
+        var brush = c.CreateRadialGradientBrush();
+        var stops = new CompositionColorGradientStop[8];
+        for (var i = 0; i < 8; i++)
+        {
+            stops[i] = c.CreateColorGradientStop(i / 7f, Colors.Transparent);
+            brush.ColorStops.Add(stops[i]);
+        }
+        var sprite = c.CreateSpriteVisual();
+        sprite.Brush = brush;
+        _layer.Children.InsertAtTop(sprite);
+        _list.Add(new Ripple(DateTime.UtcNow, centre, album, source, sprite, stops));
         while (_list.Count > 4) Retire(_list[0]);
     }
 
     private void Retire(Ripple r)
     {
         _list.Remove(r);
-        Children.Remove(r.Shape);
+        _layer?.Children.Remove(r.Shape);
+        r.Shape.Dispose();
     }
 
     /// <summary>One frame, over a card of <paramref name="w"/> × <paramref name="h"/>.</summary>
@@ -415,9 +430,8 @@ public sealed partial class IslandRipples : Canvas
         var radius = startR + (maxR - startR) * expansion;
         var band = Math.Max(8.25, shortSide * (rp.Album ? 0.30 : 0.15));
         var g = radius + band * 1.8;
-        rp.Shape.Width = rp.Shape.Height = g * 2;
-        SetLeft(rp.Shape, c.X - g);
-        SetTop(rp.Shape, c.Y - g);
+        rp.Shape.Size = new System.Numerics.Vector2((float)(g * 2), (float)(g * 2));
+        rp.Shape.Offset = new System.Numerics.Vector3((float)(c.X - g), (float)(c.Y - g), 0);
         var light = Light;
         (double R, double G, double B) pearl = light ? (225, 219, 242) : (255, 252, 248);
         (double R, double G, double B) chroma = light ? (145, 130, 190) : (187, 171, 238);
@@ -439,8 +453,8 @@ public sealed partial class IslandRipples : Canvas
         };
         for (var i = 0; i < 8; i++)
         {
-            rp.Brush.GradientStops[i].Color = stops[i].Item1;
-            rp.Brush.GradientStops[i].Offset = Math.Min(1, stops[i].Item2);
+            rp.Stops[i].Color = stops[i].Item1;
+            rp.Stops[i].Offset = (float)Math.Min(1, stops[i].Item2);
         }
     }
 }
