@@ -460,6 +460,11 @@ public sealed partial class IslandWindow : Window
         if (_expanded && IsBar(place) && !morphing) hit = hit.Union(compact);
         SetHitArea(hit, rect);
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
+        if (Math.Abs(target.Height / k - _faceH) > 0.5)
+        {
+            _faceH = target.Height / k;
+            Paint();
+        }
         double x = (shown.Left - rect.X) / k, y = (shown.Top - rect.Y) / k, w = shown.Width / k, h = shown.Height / k;
         _shell.Margin = new Thickness(x, y, 0, 0);
         _shadow.Margin = _shell.Margin;
@@ -503,6 +508,7 @@ public sealed partial class IslandWindow : Window
     }
 
     private Box _hitArea;
+    private double _faceH = 36;
 
     private void SetHitArea(Box area, RectInt32 window)
     {
@@ -623,7 +629,8 @@ public sealed partial class IslandWindow : Window
         var field = blackTop ? null : Field();
         Rgb face = blackTop ? Rgb.Black : field ?? (Dark || solid ? Rgb.Black : new Rgb(0.957, 0.957, 0.957));
         var ink = blackTop ? Rgb.White : InkFor(face);
-        var h = Math.Max(1, double.IsNaN(_shell.Height) ? 36 : _shell.Height);
+        // The face's fade is laid out for the shape the outline is heading to, not the frame it is in now.
+        var h = Math.Max(1, _faceH);
         var open = _expanded;
         var fade = open ? 15 : 12;
         Rgb? edge = face;
@@ -1005,7 +1012,7 @@ public sealed partial class IslandWindow : Window
         App.Settings.IslandPlacement = IslandPlacement.Free;
         _place = IslandPlacement.Free;
         Layout();
-        await Task.Delay(300);
+        await Task.Delay(1000);
         var screen = _desk?.Desk.Screen ?? new Box(0, 0, 1024, 768);
         var targets = new List<(string Name, double X, double Y)>
         {
