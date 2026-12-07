@@ -71,6 +71,7 @@ public sealed partial class PlayerPage : UserControl
     {
         var chevron = Icons.Make("chevron-up", 16);
         LayoutSlot.Children.Add(_layoutIcon);
+        foreach (var b in new UIElement[] { TranslateButton, LayoutButton, WallButton, MoreButton }) Ui.Springy(b, 0.88f);
         WallSlot.Children.Add(_wallIcon);
         MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
         var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -235,8 +236,38 @@ public sealed partial class PlayerPage : UserControl
             PlayerLayout.Lyrics => PlayerLayout.Queue,
             _ => PlayerLayout.Cover,
         };
+        // The cover travels to its new place and size on a spring (the Mac's matched geometry); the lyrics or the
+        // queue come in beside it.
+        var before = CoverColumn.Visibility == Visibility.Visible && Cover.ActualWidth > 0 ? BodyRect(Cover) : (global::Windows.Foundation.Rect?)null;
         Apply();
+        if (before is not { } from) return;
+        Body.UpdateLayout();
+        if (CoverColumn.Visibility != Visibility.Visible || Cover.ActualWidth <= 0) return;
+        var to = BodyRect(Cover);
+        var k = (float)(from.Width / to.Width);
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var origin = Cover.TransformToVisual(CoverColumn).TransformPoint(default);
+        CoverColumn.CenterPoint = new Vector3((float)(origin.X + to.Width / 2), (float)(origin.Y + to.Height / 2), 0);
+        CoverColumn.Translation = new Vector3((float)(from.X + from.Width / 2 - (to.X + to.Width / 2)), (float)(from.Y + from.Height / 2 - (to.Y + to.Height / 2)), 0);
+        CoverColumn.Scale = new Vector3(k, k, 1);
+        foreach (var (prop, end) in new[] { ("Translation", Vector3.Zero), ("Scale", Vector3.One) })
+        {
+            var a = c.CreateSpringVector3Animation();
+            a.Target = prop;
+            a.FinalValue = end;
+            a.DampingRatio = 0.72f;
+            a.Period = TimeSpan.FromMilliseconds(58);
+            CoverColumn.StartAnimation(a);
+        }
+        if (Side.Visibility == Visibility.Visible) Motion.Arrive(Side, 48, 0);
     }
+
+    private global::Windows.Foundation.Rect BodyRect(FrameworkElement e)
+    {
+        var p = e.TransformToVisual(Body).TransformPoint(default);
+        return new global::Windows.Foundation.Rect(p.X, p.Y, e.ActualWidth, e.ActualHeight);
+    }
+
 
     private void OnLayout(object sender, RoutedEventArgs e) => NextLayout();
     private void OnCoverTapped(object sender, TappedRoutedEventArgs e) => NextLayout();

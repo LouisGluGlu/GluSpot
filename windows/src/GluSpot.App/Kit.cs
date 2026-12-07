@@ -364,37 +364,49 @@ public static class Ui
     /// <summary>SwiftUI's CardPress: a quick spring down to 96 % while pressed; <paramref name="tap"/> on release.</summary>
     public static T Pressable<T>(T e, Action tap) where T : FrameworkElement
     {
-        // Through the element's own Scale (not its hand-out visual), so OpacityTransition etc. still work on it.
         var down = false;
-        void Fit() => e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
-        e.SizeChanged += (_, _) => Fit();
-        void To(float s)
-        {
-            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
-            var a = c.CreateSpringVector3Animation();
-            a.FinalValue = new Vector3(s, s, 1);
-            a.DampingRatio = 0.62f;
-            a.Period = TimeSpan.FromMilliseconds(55);
-            a.Target = "Scale";
-            e.StartAnimation(a);
-        }
-        e.PointerPressed += (_, p) =>
-        {
-            if (!p.GetCurrentPoint(e).Properties.IsLeftButtonPressed) return;
-            down = true;
-            Fit();
-            To(0.96f);
-        };
+        Springy(e);
+        e.PointerPressed += (_, p) => { if (p.GetCurrentPoint(e).Properties.IsLeftButtonPressed) down = true; };
         e.PointerReleased += (_, _) =>
         {
             if (!down) return;
             down = false;
-            To(1);
             tap();
         };
-        e.PointerCanceled += (_, _) => { down = false; To(1); };
-        e.PointerCaptureLost += (_, _) => { down = false; To(1); };
-        e.PointerExited += (_, _) => { if (down) { down = false; To(1); } };
+        e.PointerCanceled += (_, _) => down = false;
+        e.PointerCaptureLost += (_, _) => down = false;
+        e.PointerExited += (_, _) => down = false;
+        return e;
+    }
+
+    /// <summary>Liquid Glass's press on anything, buttons included (their own handling marks the pointer events
+    /// handled, so these listen to handled ones too): squeezed in while held, then a spring back that overshoots.
+    /// Through the element's own Scale, so OpacityTransition and the like still work on it.</summary>
+    public static T Springy<T>(T e, float pressed = 0.93f) where T : UIElement
+    {
+        var down = false;
+        void To(float s, float damping)
+        {
+            if (e is FrameworkElement f) f.CenterPoint = new Vector3((float)f.ActualWidth / 2, (float)f.ActualHeight / 2, 0);
+            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+            var a = c.CreateSpringVector3Animation();
+            a.FinalValue = new Vector3(s, s, 1);
+            a.DampingRatio = damping;
+            a.Period = TimeSpan.FromMilliseconds(s < 1 ? 40 : 62);
+            a.Target = "Scale";
+            e.StartAnimation(a);
+        }
+        void Up() { if (!down) return; down = false; To(1, 0.45f); }
+        e.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, p) =>
+        {
+            if (!p.GetCurrentPoint(e).Properties.IsLeftButtonPressed) return;
+            down = true;
+            To(pressed, 0.9f);
+        }), true);
+        e.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Up()), true);
+        e.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Up()), true);
+        e.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => Up()), true);
+        e.AddHandler(UIElement.PointerExitedEvent, new PointerEventHandler((_, _) => Up()), true);
         return e;
     }
 
@@ -519,6 +531,7 @@ public static class Ui
         if (glyph.Length > 0) row.Children.Add(Icons.Make(glyph, 13, prominent ? Ink.White : Ink.Primary));
         if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, FontSize = 13 });
         var b = new Button { Content = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6) };
+        Springy(b);
         if (prominent)
         {
             b.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -669,5 +682,28 @@ public sealed partial class SeekTrack : Grid
         _track.Height = _fill.Height = thick;
         _track.CornerRadius = _fill.CornerRadius = new CornerRadius(thick / 2.0);
         _fill.Width = Math.Max(0, ActualWidth * Fraction);
+    }
+}
+
+/// <summary>Springs shared by the pages: things arriving settle with a little life rather than easing in.</summary>
+public static class Motion
+{
+    /// <summary>Slides <paramref name="e"/> in from (<paramref name="dx"/>, <paramref name="dy"/>) on a spring, fading up.</summary>
+    public static void Arrive(UIElement e, float dx, float dy, float damping = 0.8f, int periodMs = 60, int fadeMs = 240)
+    {
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        e.Translation = new Vector3(dx, dy, 0);
+        var move = c.CreateSpringVector3Animation();
+        move.Target = "Translation";
+        move.FinalValue = Vector3.Zero;
+        move.DampingRatio = damping;
+        move.Period = TimeSpan.FromMilliseconds(periodMs);
+        e.StartAnimation(move);
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.Target = "Opacity";
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(1, 1);
+        fade.Duration = TimeSpan.FromMilliseconds(fadeMs);
+        e.StartAnimation(fade);
     }
 }

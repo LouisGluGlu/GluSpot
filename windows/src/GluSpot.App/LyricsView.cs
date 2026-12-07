@@ -3,6 +3,7 @@ using GluSpot.Core.Lyrics;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -233,6 +234,25 @@ public sealed partial class LyricsView : UserControl
         if (target >= _rows.Count) return;
         var panel = _rows[target].Panel;
         var y = panel.TransformToVisual(_stack).TransformPoint(default).Y;
-        _scroll.ChangeView(null, Math.Max(0, y - ActualHeight * SungAt), null, !animate);
+        var to = Math.Clamp(y - ActualHeight * SungAt, 0, Math.Max(0, _scroll.ScrollableHeight));
+        var delta = (float)(to - _scroll.VerticalOffset);
+        _scroll.ChangeView(null, to, null, true);
+        if (!animate || Math.Abs(delta) < 0.5) return;
+        // The lines follow one after another on a spring (Apple Music's lyrics): each starts where it was and
+        // settles, the ones further down a little later.
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        for (var k = Math.Max(0, target - 6); k < Math.Min(_rows.Count, target + 12); k++)
+        {
+            var p = _rows[k].Panel;
+            p.Translation = new Vector3(0, delta, 0);
+            var a = c.CreateSpringVector3Animation();
+            a.Target = "Translation";
+            a.FinalValue = Vector3.Zero;
+            a.DampingRatio = 0.82f;
+            a.Period = TimeSpan.FromMilliseconds(68);
+            a.DelayTime = TimeSpan.FromMilliseconds(Math.Max(0, k - target + 1) * 32);
+            a.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+            p.StartAnimation(a);
+        }
     }
 }

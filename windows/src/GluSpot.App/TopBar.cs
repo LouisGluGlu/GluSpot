@@ -24,6 +24,7 @@ public sealed partial class TabsBar : Grid
     private readonly Border _lens = new() { CornerRadius = new CornerRadius(21), Background = Ink.Fill(10) };
     private readonly List<(Grid Hit, IconView Icon, TextBlock Label)> _tabs = [];
     private int _index;
+    private bool _placed;
 
     public event Action<int>? Picked;
 
@@ -33,7 +34,6 @@ public sealed partial class TabsBar : Grid
         Height = 50;
         _row.Padding = new Thickness(4);
         for (var i = 0; i < 4; i++) _row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        _lens.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(380) };
         _row.Children.Add(_lens);
         for (var i = 0; i < 4; i++)
         {
@@ -50,6 +50,7 @@ public sealed partial class TabsBar : Grid
             hit.PointerEntered += (_, _) => { if (at != _index) hit.Background = Ink.Fill(5); };
             hit.PointerExited += (_, _) => hit.Background = new SolidColorBrush(Colors.Transparent);
             hit.Tapped += (_, _) => Picked?.Invoke(at);
+            Ui.Springy(hit, 0.9f);
             _row.Children.Add(hit);
             _tabs.Add((hit, icon, label));
         }
@@ -76,7 +77,19 @@ public sealed partial class TabsBar : Grid
         if (w <= 0) return;
         _lens.Width = w;
         _lens.HorizontalAlignment = HorizontalAlignment.Left;
-        _lens.Translation = new Vector3((float)(w * _index), 0, 0);
+        var to = new Vector3((float)(w * _index), 0, 0);
+        if (!_placed) { _lens.Translation = to; _placed = true; }
+        else
+        {
+            // The lens slides over on a lively spring (.compose(0.62, 380)), overshooting a little.
+            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+            var a = c.CreateSpringVector3Animation();
+            a.Target = "Translation";
+            a.FinalValue = to;
+            a.DampingRatio = 0.62f;
+            a.Period = TimeSpan.FromMilliseconds(60);
+            _lens.StartAnimation(a);
+        }
         Grid.SetColumnSpan(_lens, 4);
     }
 

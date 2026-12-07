@@ -185,9 +185,12 @@ public sealed partial class MainWindow : Window
     {
         // Re-selecting the current tab returns to its top.
         if (i == _tab && Path.Count > 0) Path.Clear();
+        var moved = i != _tab;
         _tab = i;
         _tabs.Index = i;
         Show(animate: false);
+        // The new tab's page rises into place.
+        if (moved && LeftHost.Children.Count > 0) Motion.Arrive(LeftHost.Children[0], 0, 18, 0.84f, 58, 220);
         if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
     }
 
@@ -223,14 +226,7 @@ public sealed partial class MainWindow : Window
             Divider.Visibility = Visibility.Visible;
             var page = path[^1].Build(Pane.Right);
             RightHost.Children.Add(page);
-            if (animate)
-            {
-                page.Opacity = 0;
-                page.Translation = new Vector3(60, 0, 0);
-                page.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(320) };
-                page.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(320) };
-                _ui.TryEnqueue(DispatcherQueuePriority.Low, () => { page.Opacity = 1; page.Translation = Vector3.Zero; });
-            }
+            if (animate) Motion.Arrive(page, 60, 0, 0.86f, 64, 300);
         }
         else
         {

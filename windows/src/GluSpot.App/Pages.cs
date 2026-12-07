@@ -43,6 +43,7 @@ public sealed partial class Segmented : Grid
                 changed(at);
             };
             Grid.SetColumn(part, i);
+            Ui.Springy(part, 0.92f);
             row.Children.Add(part);
             _parts.Add(part);
         }
