@@ -61,6 +61,8 @@ public sealed partial class MainWindow : Window
         IslandSlot.Children.Add(_islandButton);
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
         _bar.OpenRequested += () => { if (App.Playback.Current is not null) OpenPlayer(); };
+        // The capsules sit over the drag strip: they take the pointer themselves.
+        foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot }) e.SizeChanged += (_, _) => Passthrough();
         LeftHost.PointerEntered += (_, _) => _pointer = Pane.Left;
         RightHost.PointerEntered += (_, _) => _pointer = Pane.Right;
 
@@ -242,6 +244,22 @@ public sealed partial class MainWindow : Window
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
 
+    /// <summary>Marks the top bar's capsules as passthrough, so the drag strip under them does not swallow their clicks.</summary>
+    private void Passthrough()
+    {
+        if (Content.XamlRoot is not { } root) return;
+        var scale = root.RasterizationScale;
+        var rects = new List<global::Windows.Graphics.RectInt32>();
+        if (!Player.IsOpen)
+            foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot })
+            {
+                if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0) continue;
+                var at = e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+                rects.Add(new global::Windows.Graphics.RectInt32((int)(at.X * scale), (int)(at.Y * scale), (int)(e.ActualWidth * scale), (int)(e.ActualHeight * scale)));
+            }
+        Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+    }
+
     public void OpenPlayer()
     {
         if (Player.IsOpen) return;
@@ -250,6 +268,7 @@ public sealed partial class MainWindow : Window
         Player.Opened();
         _bar.Covered(true);
         SetTitleBar(Player.DragRegion);
+        Passthrough();
         _ui.TryEnqueue(DispatcherQueuePriority.Low, () => Player.Translation = Vector3.Zero);
     }
 
@@ -260,6 +279,7 @@ public sealed partial class MainWindow : Window
         _bar.Covered(false);
         Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
         SetTitleBar(DragRegion);
+        Passthrough();
         var hide = _ui.CreateTimer();
         hide.Interval = TimeSpan.FromMilliseconds(400);
         hide.IsRepeating = false;

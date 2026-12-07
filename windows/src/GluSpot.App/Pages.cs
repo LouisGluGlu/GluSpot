@@ -336,6 +336,13 @@ public sealed partial class ListsPage : Grid
             item.Click += (_, _) => { App.Settings.SetDouble(SettingKeys.ListCols, cols); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var (label, style) in new[] { ("歌单封面", "cover"), ("歌曲堆叠", "albums"), ("歌单 + 歌曲", "mix") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "cover", IsChecked = Style == style };
+            item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
+            menu.Items.Add(item);
+        }
         var more = new Button { Content = new FontIcon { Glyph = "", FontSize = 14 }, Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
         header.Children.Add(more);
         _column.Children.Add(header);
@@ -345,6 +352,10 @@ public sealed partial class ListsPage : Grid
     }
 
     private static int Cols => (int)(App.Settings.GetDouble(SettingKeys.ListCols) ?? 3);
+    private static string Style => App.Settings.GetString(SettingKeys.ListCover) ?? "cover";
+
+    /// <summary>The first different covers of each list's songs, for the stacked styles; fetched once a run.</summary>
+    private static readonly Dictionary<string, IReadOnlyList<string>> SongArts = [];
 
     public async void Reload()
     {
@@ -385,12 +396,38 @@ public sealed partial class ListsPage : Grid
         }
     }
 
+    private static async Task LoadArts(string id, Action<IReadOnlyList<string>> done)
+    {
+        try
+        {
+            var songs = await App.Netease.PlaylistTracksAsync(id);
+            var arts = songs.Select(x => x.ArtworkUrl).Where(a => !string.IsNullOrEmpty(a)).Distinct().Take(4).ToList();
+            SongArts[id] = arts;
+            done(arts);
+        }
+        catch (NcmException) { }
+        catch (HttpRequestException) { }
+    }
+
     /// <summary>A cover, the name on two lines and the count.</summary>
     private static StackPanel Tile(string title, string sub, string art, double side, Action open, Playlist? p)
     {
         var s = new StackPanel { Spacing = 4, Background = new SolidColorBrush(Colors.Transparent) };
-        var c = new CoverView(art, 14, 400) { Width = side, Height = side };
-        c.WithShadow(8, 0.12f, 2);
+        var c = new Grid { Width = side, Height = side };
+        var single = new CoverView(art, 14, 400);
+        c.Children.Add(single);
+        if (p is not null && Style != "cover")
+        {
+            void Show(IReadOnlyList<string> arts)
+            {
+                var stack = Style == "albums" ? (arts.Count == 0 ? [art] : arts.ToList()) : new[] { art }.Concat(arts).Where(a => a.Length > 0).Take(3).ToList();
+                if (stack.Count < 2) return;
+                c.Children.Remove(single);
+                c.Children.Insert(0, new StackedCovers(stack, side));
+            }
+            if (SongArts.TryGetValue(p.Id, out var known)) Show(known);
+            else _ = LoadArts(p.Id, Show);
+        }
         if (p is not null)
         {
             var mark = Ui.Marks(["netease"]);

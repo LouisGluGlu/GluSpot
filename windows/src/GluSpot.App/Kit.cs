@@ -432,3 +432,27 @@ public sealed partial class SkeletonRows : Grid
         StartAnimation(a);
     }
 }
+
+/// <summary>Up to three covers stacked, the back ones smaller, higher and fainter (StackedCovers).</summary>
+public sealed partial class StackedCovers : Grid
+{
+    public StackedCovers(IReadOnlyList<string> arts, double side)
+    {
+        Width = side;
+        Height = side;
+        var n = Math.Min(3, arts.Count);
+        for (var i = n - 1; i >= 0; i--)
+        {
+            var scale = 0.86 - i * 0.07;
+            var c = new CoverView(arts[i], 14, 400)
+            {
+                Width = side,
+                Height = side,
+                Opacity = 1 - i * 0.22,
+                RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5),
+                RenderTransform = new CompositeTransform { ScaleX = scale, ScaleY = scale, TranslateY = side * (0.07 - i * 0.075) },
+            };
+            Children.Add(c);
+        }
+    }
+}

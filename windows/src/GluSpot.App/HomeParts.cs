@@ -314,7 +314,7 @@ public sealed partial class CoverStack : Canvas
         var radius = small ? 14 : 20;
         var g = new Grid { Width = _size, Height = _size };
         var c = new CoverView(item.Art, radius, 400);
-        c.WithShadow(16, 0.25f, 4);
+        // No composition shadow here: under the plane projection its layer shows as a pale square.
         g.Children.Add(c);
         var shade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
         shade.GradientStops.Add(new GradientStop { Offset = 0.4, Color = Colors.Transparent });

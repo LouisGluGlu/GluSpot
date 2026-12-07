@@ -21,6 +21,7 @@ public static class SettingKeys
     public const string SearchHistory = "searchHistory";
     /// <summary>歌单's cover size: 2 (大), 3 (中) or 4 (小) columns' worth.</summary>
     public const string ListCols = "pl.cols";
+    public const string ListCover = "pl.cover";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";
     public const string UndoMotion = "undo.motion";
