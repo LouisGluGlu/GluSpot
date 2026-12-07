@@ -1,6 +1,7 @@
 using GluSpot.Core.Colors;
 using GluSpot.Core.Island;
 using GluSpot.Core.Lyrics;
+using GluSpot.Core.Net;
 using GluSpot.Core.Settings;
 using GluSpot.Windows.Island;
 using Microsoft.UI;
@@ -203,6 +204,13 @@ public sealed partial class IslandWindow : Window
 
     private double Scale => _desk?.Desk.Scale ?? 1;
 
+    /// <summary>A made-up song for the CI walk-through's screenshots (no account there).</summary>
+    private sealed record DemoSong(Song Song, LyricSheet Sheet, Rgb Tint, int AtMs);
+    private DemoSong? _demo;
+
+    private Song? Song => _demo?.Song ?? App.Playback.Current;
+    private LyricSheet Sheet => _demo?.Sheet ?? App.Playback.Lyrics;
+
     private IslandSettings Stored => new()
     {
         FreeX = App.Settings.GetDouble(SettingKeys.IslandFreeX),
@@ -234,22 +242,26 @@ public sealed partial class IslandWindow : Window
     public void Refresh()
     {
         var p = App.Playback;
-        var key = $"{p.Current?.Id}#{p.Lyrics.Lines.Count}#{App.Settings.ShowTranslation}";
+        var song = Song;
+        var key = $"{song?.Id}#{Sheet.Lines.Count}#{App.Settings.ShowTranslation}";
         if (key != _measureKey)
         {
             _measureKey = key;
-            _measure = IslandMeasure.Of(p.Current, p.Lyrics, App.Settings.ShowTranslation);
+            _measure = IslandMeasure.Of(song, Sheet, App.Settings.ShowTranslation);
             _lineIndex = -2;
         }
-        if (p.Current is { } s && s.ArtworkUrl != _coverUrl)
+        if (song is { } s && s.ArtworkUrl != _coverUrl)
         {
             _coverUrl = s.ArtworkUrl;
             var img = Format.Cover(s.ArtworkUrl, 96);
             _coverBrush.ImageSource = img;
             _openCoverBrush.ImageSource = img;
         }
-        _title.Text = p.Current?.Title ?? "";
-        _artist.Text = p.Current?.Artist ?? "";
+        // No cover yet: a quiet grey square where it will be.
+        _cover.Background = _coverBrush.ImageSource is null ? new SolidColorBrush(Color.FromArgb(90, 128, 128, 128)) : _coverBrush;
+        _openCover.Background = _openCoverBrush.ImageSource is null ? new SolidColorBrush(Color.FromArgb(90, 128, 128, 128)) : _openCoverBrush;
+        _title.Text = song?.Title ?? "";
+        _artist.Text = song?.Artist ?? "";
         ((FontIcon)_pause.Content).Glyph = p.IsPlaying ? "" : "";
         Layout();
     }
@@ -411,6 +423,7 @@ public sealed partial class IslandWindow : Window
     private Rgb? Field()
     {
         var p = App.Playback;
+        if (_demo is { } demo) return Tint.SolidSurface(demo.Tint, Dark, Tint.DefaultSolidMix);
         if (p.Tint is not { } tint) return null;
         var dark = Dark;
         if (App.Settings.Background == BackgroundStyle.SeaLevel && p.Plan.First is not null)
@@ -542,14 +555,14 @@ public sealed partial class IslandWindow : Window
     private void UpdateLyric()
     {
         var p = App.Playback;
-        var lines = p.Lyrics.Lines;
-        var pos = (int)p.Position.TotalMilliseconds + Reading.LeadMs;
-        var i = p.Lyrics.IndexAt(pos);
+        var lines = Sheet.Lines;
+        var pos = _demo is { } demo ? demo.AtMs : (int)p.Position.TotalMilliseconds + Reading.LeadMs;
+        var i = Sheet.IndexAt(pos);
         if (i == _lineIndex) return;
         _lineIndex = i;
         string At(int k) => k >= 0 && k < lines.Count ? lines[k].Text : "";
-        var current = i >= 0 ? At(i) : p.Current?.Title ?? "";
-        if (lines.Count == 0) current = p.Current is { } s ? $"{s.Title} - {s.Artist}" : "";
+        var current = i >= 0 ? At(i) : Song?.Title ?? "";
+        if (lines.Count == 0) current = Song is { } s ? $"{s.Title} - {s.Artist}" : "";
         _line.Text = current;
         _trans.Text = i >= 0 && i < lines.Count ? lines[i].Translation : "";
         _rows[0].Text = At(i - 1);
@@ -723,28 +736,79 @@ public sealed partial class IslandWindow : Window
         Close();
     }
 
-    /// <summary>CI's walk-through: show the island over the main window, every place, open and folded.</summary>
+    /// <summary>CI's walk-through: the main window minimised, a made-up song, every place open and folded in
+    /// both looks, each one photographed into %LOCALAPPDATA%\GluSpot\shots for review.</summary>
     public async Task SmokeAsync()
     {
+        var shots = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GluSpot", "shots");
+        Directory.CreateDirectory(shots);
+        var n = 0;
+        void Shot(string name, bool full = false)
+        {
+            try
+            {
+                var screen = _desk?.Desk.Screen ?? new Box(0, 0, 1024, 768);
+                var r = full ? screen : new Box(_drawn.X, _drawn.Y, _drawn.X + _drawn.Width, _drawn.Y + _drawn.Height).Inflate(48 * Scale);
+                r = new Box(Math.Max(screen.Left, r.Left), Math.Max(screen.Top, r.Top), Math.Min(screen.Right, r.Right), Math.Min(screen.Bottom, r.Bottom));
+                int w = (int)r.Width, h = (int)r.Height;
+                if (ScreenSampler.Grab((int)r.Left, (int)r.Top, w, h) is { } px)
+                    PngFile.Write(Path.Combine(shots, $"{n++:00}-{name}.png"), px, w, h);
+            }
+            catch (Exception e) { CrashLog.Write("shot", e); }
+        }
+
+        var lines = new List<LyricLine>
+        {
+            new(0, 4000, "风吹过山谷的时候", new List<LyricWord>()) { Translation = "When the wind crosses the valley" },
+            new(4000, 8000, "我听见你轻轻唱起那首歌", new List<LyricWord>()) { Translation = "I hear you softly sing that song" },
+            new(8000, 12000, "Under the summer light", new List<LyricWord>()),
+        };
+        _demo = new DemoSong(new Song("demo", "夏日回声 Summer Echo", "GluSpot Demo Band", "Demo", "", 200000),
+            new LyricSheet(lines), new Rgb(0.42, 0.30, 0.78), 5000);
+        var keepPlace = App.Settings.IslandPlacement;
+        var keepLook = App.Settings.IslandAppearance;
+        var main = App.Window?.AppWindow.Presenter as OverlappedPresenter;
+        main?.Minimize();
+        await Task.Delay(600);
         _force = true;
         _lookedAt = DateTime.MinValue;
-        await Task.Delay(400);
-        var keep = App.Settings.IslandPlacement;
+        _measureKey = "";
+        Refresh();
+        await Task.Delay(500);
         var env = _desk?.Desk.Env ?? HostEnv.Native;
-        CrashLog.Write("smoke", $"island env {env}, fullscreen {_desk?.Fullscreen}, taskbar {_desk?.Desk.Taskbar}, occupied {_desk?.Desk.TaskbarOccupied.Count}");
-        foreach (var p in PlacementRules.Available(env))
+        CrashLog.Write("smoke", $"island env {env}, fullscreen {_desk?.Fullscreen}, taskbar {_desk?.Desk.Taskbar}, occupied {_desk?.Desk.TaskbarOccupied.Count}, scale {Scale}");
+        Shot("desktop", full: true);
+        foreach (var look in new[] { IslandAppearance.Glass, IslandAppearance.Solid })
         {
-            _place = p;
-            Layout();
-            await Task.Delay(250);
-            Toggle();
-            await Task.Delay(250);
-            Toggle();
+            App.Settings.IslandAppearance = look;
+            foreach (var p in PlacementRules.Available(env))
+            {
+                _place = p;
+                _shapedPlace = (IslandPlacement)(-1);
+                _lineIndex = -2;
+                UpdateLyric();
+                Layout();
+                Paint();
+                await Task.Delay(400);
+                Shot($"{p}-{look}-compact".ToLowerInvariant());
+                Toggle();
+                Paint();
+                await Task.Delay(400);
+                Shot($"{p}-{look}-open".ToLowerInvariant());
+                Toggle();
+            }
         }
-        App.Settings.IslandPlacement = keep;
-        _place = keep;
+        Shot("last-full", full: true);
+        App.Settings.IslandPlacement = keepPlace;
+        App.Settings.IslandAppearance = keepLook;
+        _place = keepPlace;
+        _demo = null;
         _force = false;
+        _measureKey = "";
         _lookedAt = DateTime.MinValue;
-        CrashLog.Write("smoke", $"island drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}, material {_material?.Kind}");
+        main?.Restore();
+        await Task.Delay(600);
+        Shot("main-settings", full: true);
+        CrashLog.Write("smoke", $"island shots {n}, material {_material?.Kind}");
     }
 }

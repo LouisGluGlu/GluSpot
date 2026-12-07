@@ -14,6 +14,8 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: windows
@@ -55,6 +57,25 @@ jobs:
             ForEach-Object { Note ("$($_.ProviderName) $($_.Id): " + $_.Message) }
           if (-not $alive) { exit 1 }
           if (-not (Test-Path $log) -or -not (Select-String -Path $log -Pattern 'walk-through finished' -Quiet)) { Note "Walk-through did not finish."; exit 1 }
+
+      - name: Island screenshots (pushed to the review branch, since artifacts cannot be fetched there)
+        if: always() && github.event_name == 'push'
+        shell: pwsh
+        run: |
+          $src = Join-Path $env:LOCALAPPDATA 'GluSpot\shots'
+          if (-not (Test-Path $src)) { "::warning::No island screenshots."; exit 0 }
+          "::warning::Island shots: " + ((Get-ChildItem $src -Filter *.png | ForEach-Object Name) -join ', ')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin claude/project-thread-j64m32
+          git worktree add ../../shots FETCH_HEAD
+          Remove-Item ../../shots/ci-shots -Recurse -ErrorAction SilentlyContinue
+          New-Item ../../shots/ci-shots -ItemType Directory | Out-Null
+          Copy-Item "$src/*.png" ../../shots/ci-shots/
+          Set-Location ../../shots
+          git add ci-shots
+          git commit -q -m "CI island screenshots for $($env:GITHUB_SHA.Substring(0,7))"
+          git push origin HEAD:claude/project-thread-j64m32
 
       - uses: actions/upload-artifact@v4
         if: always()
