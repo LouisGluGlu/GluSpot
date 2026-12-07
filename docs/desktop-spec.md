@@ -174,3 +174,4 @@ Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-
 | Status-bar state | 岛态 / 状态栏态 around the notch + menu-bar item (§5) | tray / taskbar (existing) |
 | Haptics | trackpad haptics | none |
 | Outputs | AirPlay + CoreAudio | WASAPI + HomePod sender |
+| 界面风格 (Windows only) | Liquid Glass only | 我的 › 界面风格 · Windows 专有: 玻璃 (hand-drawn glass matching the Mac, default) or Fluent (Windows 11 acrylic cards, corners ≤ 8) |

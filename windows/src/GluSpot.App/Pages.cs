@@ -785,6 +785,7 @@ public sealed partial class MePage : Grid
         Ui.Pressable(history, () => App.Window?.Open(ListPages.History()));
         _form.Children.Add(Form.Section(null, [history]));
         _form.Children.Add(Playing());
+        _form.Children.Add(LookStyle());
 
         _form.Children.Add(Look());
         _form.Children.Add(Island());
@@ -800,6 +801,18 @@ public sealed partial class MePage : Grid
     }
 
     /// <summary>GluSpot 听歌时长, by the hour or the minute, and how it splits between platforms.</summary>
+    /// <summary>界面风格, a choice only the Windows version has: the hand-drawn glass of the Mac, or Windows' own Fluent.</summary>
+    private static StackPanel LookStyle()
+    {
+        var pick = new Segmented(["玻璃", "Fluent"], Glass.Fluent ? 1 : 0, i =>
+        {
+            App.Settings.SetString(SettingKeys.UiStyle, i == 1 ? "fluent" : "glass");
+            App.Settings.Save();
+            Glass.Fluent = i == 1;
+        });
+        return Form.Section("界面风格 · Windows 专有", [Form.Row("风格", pick, "玻璃：和 Mac 版一致的液态玻璃；Fluent：Windows 11 原生的亚克力卡片")]);
+    }
+
     /// <summary>播放: 音质, as the Mac's picker; NetEase gives what the account and the song allow.</summary>
     private static StackPanel Playing()
     {
@@ -870,12 +883,6 @@ public sealed partial class MePage : Grid
         var solid = s.Background != BackgroundStyle.Dynamic;
         var rows = new List<UIElement>
         {
-            Form.Row("界面风格", new Segmented(["玻璃", "Fluent"], Glass.Fluent ? 1 : 0, i =>
-            {
-                s.SetString(SettingKeys.UiStyle, i == 1 ? "fluent" : "glass");
-                s.Save();
-                Glass.Fluent = i == 1;
-            }), "玻璃：自绘的液态玻璃；Fluent：Windows 原生的亚克力卡片"),
             Form.Row("背景样式", new Segmented(["纯色", "灵动"], solid ? 0 : 1, i =>
             {
                 var want = i == 0;
