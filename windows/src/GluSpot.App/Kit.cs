@@ -69,11 +69,14 @@ public static class Ink
     }
 }
 
-/// <summary>Liquid Glass as far as WinUI goes: in-app acrylic (the page scrolls under it, blurred), a tint, and a
-/// thin rim lit from above.</summary>
+/// <summary>Liquid Glass as far as WinUI goes, drawn by hand rather than with the system's acrylic: what is behind
+/// (the page, the covers) blurred and made more vivid, a light veil, a sheen from the top, and a rim lit on the
+/// upper-left and lower-right edges as the Mac's glass is. No lensing at the edges: WinUI's compositor runs no
+/// custom shaders.</summary>
 public static class Glass
 {
     private static readonly List<WeakReference<Border>> All = [];
+    private static CompositionEffectFactory? _factory;
 
     static Glass() => Ink.Changed += Restyle;
 
@@ -81,14 +84,21 @@ public static class Glass
     /// cover colour at 25 %).</summary>
     public static Border Make(UIElement? child, double radius, Color? tint = null)
     {
+        var layers = new Grid();
+        var host = new Border { CornerRadius = new CornerRadius(radius), IsHitTestVisible = false };
+        var sheen = new Border { CornerRadius = new CornerRadius(radius), IsHitTestVisible = false };
         var inner = new Border { CornerRadius = new CornerRadius(radius), Child = child };
         if (tint is { } t) inner.Background = new SolidColorBrush(t);
+        layers.Children.Add(host);
+        layers.Children.Add(sheen);
+        layers.Children.Add(inner);
         var b = new Border
         {
             CornerRadius = new CornerRadius(radius),
             BorderThickness = new Thickness(1),
-            Child = inner,
+            Child = layers,
         };
+        Frost(host, (float)radius);
         Paint(b);
         All.Add(new WeakReference<Border>(b));
         return b;
@@ -97,23 +107,73 @@ public static class Glass
     /// <summary>Changes the tint laid over a glass made by <see cref="Make"/>.</summary>
     public static void SetTint(Border glass, Color? tint)
     {
-        if (glass.Child is Border inner) inner.Background = tint is { } t ? new SolidColorBrush(t) : null;
+        if (glass.Child is Grid { Children.Count: 3 } g && g.Children[2] is Border inner)
+            inner.Background = tint is { } t ? new SolidColorBrush(t) : null;
+    }
+
+    /// <summary>The frosted backdrop: a sprite in <paramref name="host"/> painted with the blurred, saturated backdrop
+    /// and the veil, clipped to the rounded shape.</summary>
+    private static void Frost(Border host, float radius)
+    {
+        var c = ElementCompositionPreview.GetElementVisual(host).Compositor;
+        _factory ??= c.CreateEffectFactory(new Microsoft.Graphics.Canvas.Effects.CompositeEffect
+        {
+            Mode = Microsoft.Graphics.Canvas.CanvasComposite.SourceOver,
+            Sources =
+            {
+                new Microsoft.Graphics.Canvas.Effects.SaturationEffect
+                {
+                    Saturation = 1.7f,
+                    Source = new Microsoft.Graphics.Canvas.Effects.GaussianBlurEffect
+                    {
+                        BlurAmount = 18,
+                        BorderMode = Microsoft.Graphics.Canvas.Effects.EffectBorderMode.Hard,
+                        Source = new CompositionEffectSourceParameter("backdrop"),
+                    },
+                },
+                new Microsoft.Graphics.Canvas.Effects.ColorSourceEffect { Name = "Veil", Color = Colors.Transparent },
+            },
+        }, new[] { "Veil.Color" });
+        var brush = _factory.CreateBrush();
+        brush.SetSourceParameter("backdrop", c.CreateBackdropBrush());
+        var sprite = c.CreateSpriteVisual();
+        sprite.Brush = brush;
+        var geo = c.CreateRoundedRectangleGeometry();
+        geo.CornerRadius = new Vector2(radius, radius);
+        sprite.Clip = c.CreateGeometricClip(geo);
+        ElementCompositionPreview.SetElementChildVisual(host, sprite);
+        host.Tag = brush;
+        void Fit(Size s)
+        {
+            var v = new Vector2((float)s.Width, (float)s.Height);
+            sprite.Size = v;
+            geo.Size = v;
+        }
+        Fit(new Size(host.ActualWidth, host.ActualHeight));
+        host.SizeChanged += (_, e) => Fit(e.NewSize);
     }
 
     private static void Paint(Border b)
     {
         var dark = Ink.Dark;
-        b.Background = new AcrylicBrush
+        if (b.Child is Grid { Children.Count: 3 } g)
         {
-            TintColor = dark ? Color.FromArgb(255, 30, 30, 34) : Color.FromArgb(255, 252, 252, 252),
-            TintOpacity = dark ? 0.32 : 0.42,
-            TintLuminosityOpacity = dark ? 0.42 : 0.62,
-            FallbackColor = dark ? Color.FromArgb(235, 40, 40, 44) : Color.FromArgb(235, 246, 246, 246),
-        };
-        var rim = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(230, 255, 255, 255) });
-        rim.GradientStops.Add(new GradientStop { Offset = 0.5, Color = dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0) });
-        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(28, 0, 0, 0) });
+            if (g.Children[0] is Border { Tag: CompositionEffectBrush brush })
+                brush.Properties.InsertColor("Veil.Color", dark ? Color.FromArgb(70, 18, 18, 22) : Color.FromArgb(92, 255, 255, 255));
+            if (g.Children[1] is Border sheen)
+            {
+                var top = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                top.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb((byte)(dark ? 22 : 60), 255, 255, 255) });
+                top.GradientStops.Add(new GradientStop { Offset = 0.55, Color = Color.FromArgb(0, 255, 255, 255) });
+                sheen.Background = top;
+            }
+        }
+        // Lit where light would catch a rounded edge: upper left strongly, lower right softly; dim between.
+        var rim = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        rim.GradientStops.Add(new GradientStop { Offset = 0, Color = Color.FromArgb((byte)(dark ? 110 : 255), 255, 255, 255) });
+        rim.GradientStops.Add(new GradientStop { Offset = 0.35, Color = Color.FromArgb((byte)(dark ? 26 : 70), 255, 255, 255) });
+        rim.GradientStops.Add(new GradientStop { Offset = 0.65, Color = dark ? Color.FromArgb(18, 255, 255, 255) : Color.FromArgb(22, 0, 0, 0) });
+        rim.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb((byte)(dark ? 70 : 190), 255, 255, 255) });
         b.BorderBrush = rim;
     }
 
