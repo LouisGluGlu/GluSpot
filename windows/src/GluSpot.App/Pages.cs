@@ -485,6 +485,7 @@ public sealed partial class SearchPage : Grid
     public SearchPage()
     {
         _column.Children.Add(Ui.Text("搜索", 30, FontWeights.Bold));
+        Ui.Bare(_field);
         var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(12) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -869,6 +870,12 @@ public sealed partial class MePage : Grid
         var solid = s.Background != BackgroundStyle.Dynamic;
         var rows = new List<UIElement>
         {
+            Form.Row("界面风格", new Segmented(["玻璃", "Fluent"], Glass.Fluent ? 1 : 0, i =>
+            {
+                s.SetString(SettingKeys.UiStyle, i == 1 ? "fluent" : "glass");
+                s.Save();
+                Glass.Fluent = i == 1;
+            }), "玻璃：自绘的液态玻璃；Fluent：Windows 原生的亚克力卡片"),
             Form.Row("背景样式", new Segmented(["纯色", "灵动"], solid ? 0 : 1, i =>
             {
                 var want = i == 0;

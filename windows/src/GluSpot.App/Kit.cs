@@ -1,6 +1,7 @@
 using System.Numerics;
 using GluSpot.Core.Colors;
 using GluSpot.Core.Net;
+using GluSpot.Core.Settings;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
@@ -80,6 +81,19 @@ public static class Glass
 
     static Glass() => Ink.Changed += Restyle;
 
+    /// <summary>界面风格 Fluent: Windows' own card (acrylic fill, the system's stroke, corners no rounder than 8)
+    /// in place of the hand-drawn glass.</summary>
+    public static bool Fluent
+    {
+        get => _fluent ??= App.Settings.GetString(SettingKeys.UiStyle) == "fluent";
+        set
+        {
+            _fluent = value;
+            Restyle();
+        }
+    }
+    private static bool? _fluent;
+
     /// <summary>A glass shape around <paramref name="child"/>; <paramref name="tint"/> is laid over it (the play bar's
     /// cover colour at 25 %).</summary>
     public static Border Make(UIElement? child, double radius, Color? tint = null)
@@ -97,6 +111,7 @@ public static class Glass
             CornerRadius = new CornerRadius(radius),
             BorderThickness = new Thickness(1),
             Child = layers,
+            Tag = radius,
         };
         Frost(host, (float)radius);
         Paint(b);
@@ -156,8 +171,35 @@ public static class Glass
     private static void Paint(Border b)
     {
         var dark = Ink.Dark;
+        var fluent = Fluent;
+        var r = new CornerRadius(fluent ? Math.Min(8, (double)(b.Tag ?? 8.0)) : (double)(b.Tag ?? 8.0));
+        b.CornerRadius = r;
+        if (b.Child is Grid { Children.Count: 3 } layers)
+            foreach (var c in layers.Children) if (c is Border l) l.CornerRadius = r;
+        if (fluent)
+        {
+            if (b.Child is Grid { Children.Count: 3 } fl)
+            {
+                fl.Children[0].Visibility = Visibility.Collapsed;
+                fl.Children[1].Visibility = Visibility.Collapsed;
+            }
+            var res = Application.Current.Resources;
+            b.Background = new AcrylicBrush
+            {
+                TintColor = dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 252, 252, 252),
+                TintOpacity = dark ? 0.15 : 0,
+                TintLuminosityOpacity = dark ? 0.96 : 0.85,
+                FallbackColor = dark ? Color.FromArgb(255, 44, 44, 44) : Color.FromArgb(255, 249, 249, 249),
+            };
+            b.BorderBrush = res.TryGetValue("SurfaceStrokeColorFlyoutBrush", out var stroke) && stroke is Brush sb ? sb
+                : new SolidColorBrush(dark ? Color.FromArgb(51, 0, 0, 0) : Color.FromArgb(15, 0, 0, 0));
+            return;
+        }
+        b.Background = null;
         if (b.Child is Grid { Children.Count: 3 } g)
         {
+            g.Children[0].Visibility = Visibility.Visible;
+            g.Children[1].Visibility = Visibility.Visible;
             if (g.Children[0] is Border { Tag: CompositionEffectBrush brush })
                 brush.Properties.InsertColor("Veil.Color", dark ? Color.FromArgb(70, 18, 18, 22) : Color.FromArgb(92, 255, 255, 255));
             if (g.Children[1] is Border sheen)
@@ -177,7 +219,7 @@ public static class Glass
         b.BorderBrush = rim;
     }
 
-    private static void Restyle()
+    public static void Restyle()
     {
         All.RemoveAll(w => !w.TryGetTarget(out _));
         foreach (var w in All) if (w.TryGetTarget(out var b)) Paint(b);
@@ -362,6 +404,28 @@ public static class Ui
         e.Background ??= new SolidColorBrush(Colors.Transparent);
         e.PointerEntered += (_, _) => { if (keep?.Invoke() != true) e.Background = Ink.Fill(percent); };
         e.PointerExited += (_, _) => { if (keep?.Invoke() != true) e.Background = new SolidColorBrush(Colors.Transparent); };
+    }
+
+    /// <summary>A text box with none of its own chrome (no fill, no focus underline): the glass around it is the field.</summary>
+    public static TextBox Bare(TextBox t)
+    {
+        var clear = new SolidColorBrush(Colors.Transparent);
+        foreach (var key in new[]
+        {
+            "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
+            "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused", "TextControlBorderBrushDisabled",
+        })
+            t.Resources[key] = clear;
+        t.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
+        t.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        t.Resources["TextControlForeground"] = t.Resources["TextControlForegroundPointerOver"] = t.Resources["TextControlForegroundFocused"] = Ink.Primary;
+        t.Resources["TextControlPlaceholderForeground"] = t.Resources["TextControlPlaceholderForegroundPointerOver"] = t.Resources["TextControlPlaceholderForegroundFocused"] = Ink.Tertiary;
+        t.Resources["TextControlSelectionHighlightColor"] = Ink.Accent;
+        t.BorderThickness = new Thickness(0);
+        t.Background = clear;
+        t.CornerRadius = new CornerRadius(0);
+        t.MinHeight = 0;
+        return t;
     }
 
     /// <summary>Switches and sliders in the app's accent (.tint), not the system's.</summary>

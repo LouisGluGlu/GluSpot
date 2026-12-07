@@ -526,6 +526,23 @@ public sealed partial class MainWindow : Window
         OpenPlayer();
         await Task.Delay(800);
         Shot("player");
+        // The same pages in 界面风格 Fluent, for comparing.
+        Glass.Fluent = true;
+        await Task.Delay(400);
+        Shot("fluent-player");
+        ClosePlayer();
+        SelectTab(2);
+        await Task.Delay(1500);
+        Shot("fluent-search");
+        SelectTab(3);
+        await Task.Delay(1000);
+        Shot("fluent-me");
+        SelectTab(0);
+        await Task.Delay(1000);
+        Shot("fluent-home");
+        Glass.Fluent = false;
+        OpenPlayer();
+        await Task.Delay(800);
         await Player.SmokeAsync();
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(700, 700));
         await Task.Delay(300);

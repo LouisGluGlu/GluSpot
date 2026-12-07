@@ -23,6 +23,7 @@ public static class SettingKeys
     public const string ListCols = "pl.cols";
     public const string ListCover = "pl.cover";
     public const string Quality = "quality";
+    public const string UiStyle = "ui.style";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";
     public const string UndoMotion = "undo.motion";
