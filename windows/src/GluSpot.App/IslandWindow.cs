@@ -103,6 +103,19 @@ public sealed partial class IslandWindow : Window
             p.IsAlwaysOnTop = true;
         }
         AppWindow.IsShownInSwitchers = false;
+        // No caption buttons' backplate: it showed as a white 46 px block at the right end.
+        ExtendsContentIntoTitleBar = true;
+        var tb = AppWindow.TitleBar;
+        tb.ExtendsContentIntoTitleBar = true;
+        tb.IconShowOptions = IconShowOptions.HideIconAndSystemMenu;
+        tb.BackgroundColor = Colors.Transparent;
+        tb.InactiveBackgroundColor = Colors.Transparent;
+        tb.ButtonBackgroundColor = Colors.Transparent;
+        tb.ButtonInactiveBackgroundColor = Colors.Transparent;
+        tb.ButtonHoverBackgroundColor = Colors.Transparent;
+        tb.ButtonPressedBackgroundColor = Colors.Transparent;
+        tb.ButtonForegroundColor = Colors.Transparent;
+        tb.ButtonInactiveForegroundColor = Colors.Transparent;
         var h = Hwnd;
         // A tool window that never takes focus from the app the user is in.
         var ex = (long)Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE);
