@@ -339,7 +339,7 @@ public sealed partial class ListsPage : Grid
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (label, style) in new[] { ("歌单封面", "cover"), ("歌曲堆叠", "albums"), ("歌单 + 歌曲", "mix") })
         {
-            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "cover", IsChecked = Style == style };
+            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "cover", IsChecked = CoverStyle == style };
             item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
@@ -352,7 +352,7 @@ public sealed partial class ListsPage : Grid
     }
 
     private static int Cols => (int)(App.Settings.GetDouble(SettingKeys.ListCols) ?? 3);
-    private static string Style => App.Settings.GetString(SettingKeys.ListCover) ?? "cover";
+    private static string CoverStyle => App.Settings.GetString(SettingKeys.ListCover) ?? "cover";
 
     /// <summary>The first different covers of each list's songs, for the stacked styles; fetched once a run.</summary>
     private static readonly Dictionary<string, IReadOnlyList<string>> SongArts = [];
@@ -416,11 +416,11 @@ public sealed partial class ListsPage : Grid
         var c = new Grid { Width = side, Height = side };
         var single = new CoverView(art, 14, 400);
         c.Children.Add(single);
-        if (p is not null && Style != "cover")
+        if (p is not null && CoverStyle != "cover")
         {
             void Show(IReadOnlyList<string> arts)
             {
-                var stack = Style == "albums" ? (arts.Count == 0 ? [art] : arts.ToList()) : new[] { art }.Concat(arts).Where(a => a.Length > 0).Take(3).ToList();
+                var stack = CoverStyle == "albums" ? (arts.Count == 0 ? [art] : arts.ToList()) : new[] { art }.Concat(arts).Where(a => a.Length > 0).Take(3).ToList();
                 if (stack.Count < 2) return;
                 c.Children.Remove(single);
                 c.Children.Insert(0, new StackedCovers(stack, side));

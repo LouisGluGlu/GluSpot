@@ -46,9 +46,9 @@ jobs:
           Note ("Files: " + ((Get-ChildItem $dir -Filter *.pri | ForEach-Object Name) -join ', ') + " / xbf: " + (Get-ChildItem $dir -Recurse -Filter *.xbf).Count)
           $start = Get-Date
           $p = Start-Process "$dir/GluSpot.exe" -ArgumentList '--smoke' -PassThru
-          Start-Sleep -Seconds 45
+          Start-Sleep -Seconds 80
           $alive = -not $p.HasExited
-          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 45 s." }
+          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 80 s." }
           else { Note ("App exited early with code {0} (0x{0:X8})." -f $p.ExitCode) }
           $log = Join-Path $env:LOCALAPPDATA 'GluSpot\crash.log'
           if (Test-Path $log) { Note ("crash.log: " + (Get-Content $log -Raw)) }
