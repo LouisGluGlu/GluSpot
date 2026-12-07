@@ -9,6 +9,9 @@ public static class AppFolders
 
     public static string SettingsFile => SettingsLocation.SettingsFile(RoamingAppData);
 
+    /// <summary>The NetEase session, encrypted for this Windows user, beside the settings.</summary>
+    public static string NeteaseSessionFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "netease.bin");
+
     /// <summary>Opens the 6.53 settings, reading 6.52's in the first time. A failed import is not an
     /// error: the app starts with defaults and leaves the old file alone.</summary>
     public static SettingsStore OpenSettings(string? legacyProgramDirectory = null)

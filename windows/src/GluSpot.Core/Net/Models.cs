@@ -1,0 +1,73 @@
+using System.Text.Json.Nodes;
+
+namespace GluSpot.Core.Net;
+
+/// <summary>A song as the app shows and queues it (<c>Song</c> in the Apple app).</summary>
+public sealed record Song(
+    string Id,
+    string Title,
+    string Artist,
+    string Album,
+    string ArtworkUrl,
+    int DurationMs,
+    bool? Playable = null);
+
+public sealed record Playlist(string Id, string Title, string ArtworkUrl, int TrackCount, bool Owned);
+
+public sealed record Account(string UserId, string Nickname, string AvatarUrl);
+
+/// <summary>A playable address. <c>Trial</c> is set when the service only gives a preview.</summary>
+public sealed record AudioStream(Uri Url, string Level, int Bitrate, string Type, bool Trial);
+
+public enum QrState { Waiting, Scanned, Confirmed, Expired }
+
+public sealed class NcmException(string code, string message) : Exception(message)
+{
+    public string Code { get; } = code;
+}
+
+public static class Art
+{
+    /// <summary>A cover at about <paramref name="px"/> square; NetEase's image server takes ?param=WxH.</summary>
+    public static string Sized(string url, int px) =>
+        string.IsNullOrEmpty(url) ? "" :
+        url.Contains("music.126.net", StringComparison.Ordinal) && !url.Contains('?') ? $"{url}?param={px}y{px}" : url;
+
+    public static string Https(string url) =>
+        url == "null" ? "" : url.StartsWith("http://", StringComparison.Ordinal) ? "https://" + url[7..] : url;
+}
+
+/// <summary>Forgiving readers over parsed JSON: a missing or differently typed field reads as empty,
+/// as the Swift <c>Json</c> helpers do.</summary>
+public static class JsonRead
+{
+    public static JsonObject Obj(this JsonNode? node, string key) => node?[key] as JsonObject ?? [];
+
+    public static IEnumerable<JsonObject> List(this JsonNode? node, string key) =>
+        (node?[key] as JsonArray)?.OfType<JsonObject>() ?? [];
+
+    public static string Str(this JsonNode? node, string key)
+    {
+        if (node?[key] is not JsonValue v) return "";
+        if (v.TryGetValue(out string? s)) return s ?? "";
+        if (v.TryGetValue(out long l)) return l.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (v.TryGetValue(out int i)) return i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (v.TryGetValue(out double d)) return d.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (v.TryGetValue(out bool b)) return b ? "true" : "false";
+        return "";
+    }
+
+    public static long Long(this JsonNode? node, string key, long fallback = 0)
+    {
+        if (node?[key] is not JsonValue v) return fallback;
+        if (v.TryGetValue(out long l)) return l;
+        if (v.TryGetValue(out int i)) return i;
+        if (v.TryGetValue(out double d)) return (long)d;
+        if (v.TryGetValue(out string? s) && long.TryParse(s, out var p)) return p;
+        return fallback;
+    }
+
+    public static int Int(this JsonNode? node, string key, int fallback = 0) => (int)node.Long(key, fallback);
+
+    public static bool Present(this JsonNode? node, string key) => node?[key] is not null;
+}
