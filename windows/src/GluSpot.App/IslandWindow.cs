@@ -48,7 +48,9 @@ public sealed partial class IslandWindow : Window
     private IslandPlacement _preview;
 
     // Visual tree.
-    private readonly Grid _root = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    // Alpha 1/255, not 0: XAML then repaints the whole window on every resize, so no stale pixels from the
+    // previous size stay in the corners the island leaves empty.
+    private readonly Grid _root = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
     private readonly Grid _shell = new();
     private readonly Border _glass = new() { BorderThickness = new Thickness(1) };
     private readonly Border _face = new();
@@ -382,8 +384,8 @@ public sealed partial class IslandWindow : Window
         }
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
         _shell.Margin = new Thickness((shown.Left - frame.Left) / k, (shown.Top - frame.Top) / k, 0, 0);
-        _shell.Width = shown.Width / k;
-        _shell.Height = shown.Height / k;
+        _shell.Width = Math.Round(shown.Width) / k;
+        _shell.Height = Math.Round(shown.Height) / k;
         Shape(place, shown.Height / k);
     }
 
