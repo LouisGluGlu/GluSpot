@@ -380,7 +380,7 @@ public sealed partial class CoverStack : Canvas
 /// <summary>Packing like iOS's Control Center (BlockPacking): each block takes the highest free place, leftmost on a tie.</summary>
 public static class BlockPacking
 {
-    public static (List<(int Col, double Top)> Spots, double Height) Place(IReadOnlyList<(int W, double Height)> items, int cols, double gap)
+    public static (List<(int Col, double Top)> Spots, double Height) Place((int W, double Height)[] items, int cols, double gap)
     {
         var sky = new double[cols];
         var output = new List<(int, double)>();

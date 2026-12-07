@@ -19,7 +19,7 @@ public sealed partial class Segmented : Grid
     private readonly List<Grid> _parts = [];
     private int _index;
 
-    public Segmented(IReadOnlyList<string> labels, int index, Action<int> changed)
+    public Segmented(string[] labels, int index, Action<int> changed)
     {
         _index = index;
         CornerRadius = new CornerRadius(8);
@@ -63,7 +63,7 @@ public sealed partial class Segmented : Grid
 /// <summary>The Mac's grouped form: sections as soft rounded cards, rows split by hairlines.</summary>
 public static class Form
 {
-    public static StackPanel Section(string? header, IEnumerable<UIElement> rows, string? footer = null)
+    public static StackPanel Section(string? header, UIElement[] rows, string? footer = null)
     {
         var s = new StackPanel { Spacing = 6 };
         if (header is not null)
@@ -539,7 +539,7 @@ public sealed partial class SearchPage : Grid
     private void Play(Song s)
     {
         Remember();
-        if (App.Playback.Current is null) _ = App.Playback.PlayAsync([s], 0);
+        if (App.Playback.Current is null) _ = App.Playback.PlayAsync(new[] { s }, 0);
         else _ = PlayNow(s);
     }
 
@@ -858,7 +858,7 @@ public sealed partial class MePage : Grid
             App.ApplyTheme();
         };
         rows.Add(Form.Row("主题", theme));
-        return Form.Section("外观", rows);
+        return Form.Section("外观", rows.ToArray());
     }
 
     /// <summary>配色: follow the playing cover, or a colour of one's own from the swatches or the hue slider.</summary>
@@ -958,6 +958,6 @@ public sealed partial class MePage : Grid
                 _ => "栏能透出桌面时打开。岛在状态栏或任务栏里时会检测，只作建议，以你的选择为准。",
             }),
         };
-        return Form.Section("灵动岛", rows);
+        return Form.Section("灵动岛", rows.ToArray());
     }
 }

@@ -340,7 +340,7 @@ public static class Ui
     };
 
     /// <summary>The platforms a song or list comes from, as small lettered badges (Marks).</summary>
-    public static StackPanel Marks(IEnumerable<string> platforms)
+    public static StackPanel Marks(string[] platforms)
     {
         var look = new Dictionary<string, (string, Color)>
         {
