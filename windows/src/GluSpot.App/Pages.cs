@@ -5,6 +5,7 @@ using GluSpot.Core.Settings;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using FontWeight = global::Windows.UI.Text.FontWeight;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -13,7 +14,7 @@ using global::Windows.UI;
 namespace GluSpot.App;
 
 /// <summary>A row of choices in a soft capsule (SwiftUI's segmented picker).</summary>
-public sealed partial class Segmented : Border
+public sealed partial class Segmented : Grid
 {
     private readonly List<Grid> _parts = [];
     private int _index;
@@ -45,7 +46,7 @@ public sealed partial class Segmented : Border
             row.Children.Add(part);
             _parts.Add(part);
         }
-        Child = row;
+        Children.Add(row);
         Paint();
         Ink.Changed += Paint;
     }

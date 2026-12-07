@@ -724,14 +724,29 @@ public sealed partial class IslandWindow : Window
     /// 0.55 × fade): solid to the lip, then easing into clear glass along the bottom edge only.</summary>
     private static LinearGradientBrush BottomFade(Rgb face, double h, double fade)
     {
-        var lip = Math.Clamp(fade * 0.6 / h, 0.02, 0.4);
-        var feather = Math.Clamp(fade * 0.55 / h, 0.02, 0.3);
+        // A Gaussian edge, as SwiftUI's blur draws it: the mask's edge sits 0.6 × fade above the bottom and is blurred
+        // by 0.55 × fade, so the face is whole until about three sigma above that edge and fades out past it.
+        var edge = h - fade * 0.6;
+        var sigma = fade * 0.55;
         var b = new LinearGradientBrush { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
         b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = 0 });
-        b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = Math.Max(0, 1 - lip - feather) });
-        b.GradientStops.Add(new GradientStop { Color = Ui(face, 0.5), Offset = Math.Max(0, 1 - lip) });
-        b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = Math.Min(1, 1 - lip + feather) });
+        for (var k = 0; k <= 10; k++)
+        {
+            var y = edge - 2.6 * sigma + k * (h - (edge - 2.6 * sigma)) / 10;
+            if (y <= 0) continue;
+            var a = 0.5 * Erfc((y - edge) / (sigma * Math.Sqrt(2)));
+            b.GradientStops.Add(new GradientStop { Color = Ui(face, a), Offset = Math.Clamp(y / h, 0, 1) });
+        }
         return b;
+    }
+
+    /// <summary>The complementary error function (Abramowitz and Stegun 7.1.26), enough for a soft edge.</summary>
+    private static double Erfc(double x)
+    {
+        var z = Math.Abs(x);
+        var t = 1 / (1 + 0.3275911 * z);
+        var erf = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.Exp(-z * z);
+        return x >= 0 ? 1 - erf : 1 + erf;
     }
 
     /// <summary>A hairline of black at the screen edge (min(0.04, 1.5 / h)), the colour from a tenth down.</summary>
@@ -744,11 +759,9 @@ public sealed partial class IslandWindow : Window
         b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = 0.1 });
         if (fadeBottom > 0)
         {
-            var lip = Math.Clamp(fadeBottom * 0.6 / h, 0.02, 0.4);
-            var feather = Math.Clamp(fadeBottom * 0.55 / h, 0.02, 0.3);
-            b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = Math.Max(0.1, 1 - lip - feather) });
-            b.GradientStops.Add(new GradientStop { Color = Ui(face, 0.5), Offset = Math.Max(0.1, 1 - lip) });
-            b.GradientStops.Add(new GradientStop { Color = Ui(face, 0), Offset = Math.Min(1, 1 - lip + feather) });
+            // The same Gaussian edge as BottomFade, below the black line.
+            foreach (var stop in BottomFade(face, h, fadeBottom).GradientStops.Skip(1).Where(g => g.Offset > 0.1).ToList())
+                b.GradientStops.Add(new GradientStop { Color = stop.Color, Offset = stop.Offset });
         }
         else b.GradientStops.Add(new GradientStop { Color = Ui(face), Offset = 1 });
         return b;
