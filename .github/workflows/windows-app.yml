@@ -1,0 +1,42 @@
+name: Windows app (6.53 rewrite)
+
+on:
+  push:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-app.yml"
+  pull_request:
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows-app.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Test core
+        run: dotnet test tests/GluSpot.Core.Tests/GluSpot.Core.Tests.csproj -c Release
+
+      - name: Publish app (win-x64, self-contained)
+        run: dotnet publish src/GluSpot.App/GluSpot.App.csproj -c Release -r win-x64 -p:Platform=x64 -o ../artifacts/GluSpot-win-x64
+
+      - name: Report size
+        shell: pwsh
+        run: |
+          $bytes = (Get-ChildItem ../artifacts/GluSpot-win-x64 -Recurse -File | Measure-Object Length -Sum).Sum
+          "Published folder: {0:N1} MB" -f ($bytes / 1MB) | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GluSpot-6.53-preview-win-x64
+          path: artifacts/GluSpot-win-x64

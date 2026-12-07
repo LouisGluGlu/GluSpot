@@ -1,0 +1,25 @@
+using GluSpot.Core.Settings;
+
+namespace GluSpot.Windows;
+
+/// <summary>The real folders on this machine, handed to the platform-free settings code.</summary>
+public static class AppFolders
+{
+    public static string RoamingAppData => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+    public static string SettingsFile => SettingsLocation.SettingsFile(RoamingAppData);
+
+    /// <summary>Opens the 6.53 settings, reading 6.52's in the first time. A failed import is not an
+    /// error: the app starts with defaults and leaves the old file alone.</summary>
+    public static SettingsStore OpenSettings(string? legacyProgramDirectory = null)
+    {
+        var store = SettingsStore.Load(SettingsFile);
+        var result = LegacySettingsImport.ImportFirstFound(
+            store, LegacySettingsImport.CandidateFiles(RoamingAppData, legacyProgramDirectory));
+        if (result == LegacySettingsImport.Result.Imported)
+        {
+            store.Save();
+        }
+        return store;
+    }
+}

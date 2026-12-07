@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/GluSpot.App/GluSpot.App.csproj">
+      <Platform Project="x64" />
+    </Project>
+    <Project Path="src/GluSpot.Core/GluSpot.Core.csproj" />
+    <Project Path="src/GluSpot.Windows/GluSpot.Windows.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GluSpot.Core.Tests/GluSpot.Core.Tests.csproj" />
+  </Folder>
+</Solution>

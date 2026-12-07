@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- System integration that only runs on Windows: playback engine, SMTC, outputs, credentials,
+       window placement. No UI here; the App project owns the windows. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>GluSpot.Windows</RootNamespace>
+    <!-- Lets the library compile on a non-Windows build machine; it still only runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GluSpot.Core\GluSpot.Core.csproj" />
+  </ItemGroup>
+</Project>
