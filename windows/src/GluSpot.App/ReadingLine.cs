@@ -1,0 +1,145 @@
+using System.Numerics;
+using GluSpot.Core.Lyrics;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using global::Windows.Foundation;
+using global::Windows.UI;
+
+namespace GluSpot.App;
+
+/// <summary>The line being read (the Mac's MacReadingLayer): every word is its own text whose ink fills left to
+/// right with a soft front, rising in a wave through the sentence; a long note floats letter by letter with
+/// the shared glyph wave. Timings, lift and growth come from the shared <see cref="Reading"/>.</summary>
+public sealed partial class ReadingLine : Panel
+{
+    private sealed class Piece
+    {
+        public required int Unit { get; init; }
+        public required int Glyph { get; init; }
+        public required int Glyphs { get; init; }
+        public required int Chars { get; init; }
+        public required TextBlock Text { get; init; }
+        public required GradientStop Front { get; init; }
+        public required GradientStop Back { get; init; }
+    }
+
+    private readonly List<Piece> _pieces = [];
+    private IReadOnlyList<ReadUnit> _units = [];
+    private double _size = 30;
+    private bool _bloom;
+    private Color _ink;
+
+    public ReadingLine() => IsHitTestVisible = false;
+
+    public void Set(IReadOnlyList<ReadUnit> units, double size, Color ink, bool bloom)
+    {
+        _units = units;
+        _size = size;
+        _ink = ink;
+        _bloom = bloom;
+        Children.Clear();
+        _pieces.Clear();
+        for (var i = 0; i < units.Count; i++)
+        {
+            var u = units[i];
+            var spoken = Reading.IsCjk(u.Text) ? u.Text.Length : 1;
+            // A long note floats letter by letter; asides glow whole.
+            var apart = !bloom && (double)u.DurationMs / Math.Max(1, spoken) >= Reading.SparseMsPerUnit && u.Text.Length > 1;
+            var texts = apart ? u.Text.Select(c => c.ToString()).ToList() : [u.Text];
+            for (var k = 0; k < texts.Count; k++)
+            {
+                var front = new GradientStop { Offset = 0 };
+                var back = new GradientStop { Offset = 0 };
+                var t = new TextBlock
+                {
+                    Text = texts[k], FontSize = size, FontWeight = bloom ? FontWeights.SemiBold : FontWeights.Bold,
+                    Foreground = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5), GradientStops = { front, back } },
+                };
+                Children.Add(t);
+                _pieces.Add(new Piece { Unit = i, Glyph = k, Glyphs = texts.Count, Chars = apart ? 1 : Math.Max(1, texts[k].Length), Text = t, Front = front, Back = back });
+            }
+        }
+        InvalidateMeasure();
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        foreach (var p in _pieces) p.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Lay(available.Width, arrange: false);
+    }
+
+    protected override Size ArrangeOverride(Size final)
+    {
+        Lay(final.Width, arrange: true);
+        return final;
+    }
+
+    /// <summary>Words wrap whole; the letters of one word stay together.</summary>
+    private Size Lay(double width, bool arrange)
+    {
+        if (double.IsInfinity(width)) width = 100_000;
+        double x = 0, y = 0, high = 0, widest = 0;
+        var i = 0;
+        while (i < _pieces.Count)
+        {
+            var j = i;
+            double w = 0;
+            while (j < _pieces.Count && _pieces[j].Unit == _pieces[i].Unit) { w += _pieces[j].Text.DesiredSize.Width; j++; }
+            if (x > 0 && x + w > width + 0.5) { widest = Math.Max(widest, x); x = 0; y += high; high = 0; }
+            for (var k = i; k < j; k++)
+            {
+                var d = _pieces[k].Text.DesiredSize;
+                if (arrange)
+                {
+                    _pieces[k].Text.Arrange(new Rect(x, y, d.Width, d.Height));
+                    _pieces[k].Text.CenterPoint = new Vector3((float)d.Width / 2, (float)d.Height / 2, 0);
+                }
+                x += d.Width;
+                high = Math.Max(high, d.Height);
+            }
+            if (_units[_pieces[i].Unit].SpaceAfter && j < _pieces.Count) x += _size * 0.26;
+            i = j;
+        }
+        widest = Math.Max(widest, x);
+        return new Size(Math.Min(width, widest), y + high);
+    }
+
+    /// <summary>Moves every piece to <paramref name="pos"/> (ms).</summary>
+    public void Tick(int pos)
+    {
+        if (_pieces.Count == 0) return;
+        var n = _units.Count;
+        var sentence = _units.Sum(u => u.Progress(pos)) / Math.Max(1, n);
+        var dim = Color.FromArgb((byte)(Reading.Unread * 255), _ink.R, _ink.G, _ink.B);
+        foreach (var p in _pieces)
+        {
+            var u = _units[p.Unit];
+            double lift, grow, read = u.Progress(pos);
+            if (p.Glyphs > 1)
+            {
+                var f = Reading.Glyph((double)(pos - u.StartMs) / Math.Max(1, u.DurationMs), p.Glyph, p.Glyphs);
+                lift = 0.12 * f.Lift;
+                grow = f.Scale;
+                read = f.Read;
+            }
+            else
+            {
+                var level = _bloom && read > 0 ? 0.5 + 0.5 * Reading.Smooth(read) : 0;
+                lift = 0.08 * Reading.Lift(sentence, p.Unit, n);
+                grow = 1 + Reading.SparseGrowth * level;
+                if (_bloom) read = read > 0 ? 1 : 0;
+            }
+            p.Text.Translation = new Vector3(0, (float)(-lift * _size), 0);
+            p.Text.Scale = new Vector3((float)grow, (float)grow, 1);
+            // A finished or untouched word has no front inside it, so no edge of ink shows before it is sung.
+            var feather = 0.75 / p.Chars;
+            var front = (1 + feather) * read;
+            p.Front.Offset = Math.Clamp(front - feather, 0, 1);
+            p.Back.Offset = Math.Clamp(front, 0, 1);
+            p.Front.Color = read <= 0 ? dim : _ink;
+            p.Back.Color = read >= 1 ? _ink : dim;
+        }
+    }
+}

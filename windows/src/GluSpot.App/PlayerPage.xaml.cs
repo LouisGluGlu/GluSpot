@@ -29,6 +29,7 @@ public sealed partial class PlayerPage : UserControl
     private bool _chromeShown = true;
     private double _turn;
     private bool _wall;
+    private bool _playing;
 
     public event EventHandler? CloseRequested;
 
@@ -40,7 +41,8 @@ public sealed partial class PlayerPage : UserControl
         InitializeComponent();
         var ui = DispatcherQueue.GetForCurrentThread();
         _clock = ui.CreateTimer();
-        _clock.Interval = TimeSpan.FromMilliseconds(50);
+        // Words fill and rise on this clock: about one tick a frame.
+        _clock.Interval = TimeSpan.FromMilliseconds(16);
         _clock.Tick += (_, _) => Tick();
         _idle = ui.CreateTimer();
         _idle.Interval = TimeSpan.FromSeconds(5);
@@ -71,6 +73,7 @@ public sealed partial class PlayerPage : UserControl
     public void Closed()
     {
         IsOpen = false;
+        Refresh();
         _clock.Stop();
         _idle.Stop();
     }
@@ -104,6 +107,7 @@ public sealed partial class PlayerPage : UserControl
         Apply();
         await Task.Delay(800);
         Wall.GoBack();
+        Sea.SetDynamic([new GluSpot.Core.Colors.Swatch(Rgb.Hsv(200, 0.7, 0.7), 0.6), new GluSpot.Core.Colors.Swatch(Rgb.Hsv(20, 0.8, 0.8), 0.4)], true, true);
         await Task.Delay(1200);
         if (_wall) OnWallLeave(this, EventArgs.Empty);
     }
@@ -291,6 +295,7 @@ public sealed partial class PlayerPage : UserControl
         HeaderTitle.Text = SongTitle.Text;
         HeaderArtist.Text = SongArtist.Text;
         PlayGlyph.Glyph = p.IsPlaying ? "" : "";
+        if (App.Settings.Background == BackgroundStyle.Dynamic && _playing != (p.IsPlaying && IsOpen)) { _playing = p.IsPlaying && IsOpen; RefreshExtras(); }
         // Paused, the cover sits back a little, as on the phone.
         var s = p.IsPlaying ? 1f : 0.92f;
         Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
@@ -341,7 +346,8 @@ public sealed partial class PlayerPage : UserControl
         var sea = App.Settings.Background == BackgroundStyle.SeaLevel;
         var mix = sea ? Math.Min(SeaColors.SeaMixMost, App.Settings.GetDouble(SettingKeys.SeaMix) ?? 0.4)
             : App.Settings.GetDouble(SettingKeys.SolidMix) ?? Tint.DefaultSolidMix;
-        Sea.Set(App.Playback.Plan, App.Playback.Tint, sea, dark, mix);
+        if (App.Settings.Background == BackgroundStyle.Dynamic) Sea.SetDynamic(App.Playback.Pool, dark, App.Playback.IsPlaying && IsOpen);
+        else Sea.Set(App.Playback.Plan, App.Playback.Tint, sea, dark, mix);
         Lyrics.SetInk(ink);
         if (!ReferenceEquals(_sheet, App.Playback.Lyrics))
         {
@@ -455,6 +461,8 @@ public sealed partial class PlayerPage : UserControl
         LikeItem.Text = liked ? "取消喜欢" : "喜欢";
         LikeItem.IsEnabled = song is not null && App.Account is not null;
         BackSolid.IsChecked = App.Settings.Background != BackgroundStyle.Dynamic;
+        BackDynamic.IsChecked = App.Settings.Background == BackgroundStyle.Dynamic;
+        SeaToggle.IsEnabled = App.Settings.Background != BackgroundStyle.Dynamic;
         SeaToggle.IsChecked = App.Settings.Background == BackgroundStyle.SeaLevel;
         ThemeSystem.IsChecked = App.Settings.Theme == ThemeMode.System;
         ThemeLight.IsChecked = App.Settings.Theme == ThemeMode.Light;
@@ -464,7 +472,9 @@ public sealed partial class PlayerPage : UserControl
 
     private void OnBackground(object sender, RoutedEventArgs e)
     {
-        if (App.Settings.Background == BackgroundStyle.Dynamic) App.Settings.Background = BackgroundStyle.SeaLevel;
+        var dynamic = (string)((FrameworkElement)sender).Tag == "dynamic";
+        if (dynamic) App.Settings.Background = BackgroundStyle.Dynamic;
+        else if (App.Settings.Background == BackgroundStyle.Dynamic) App.Settings.Background = BackgroundStyle.SeaLevel;
         App.Settings.Save();
         RefreshExtras();
     }

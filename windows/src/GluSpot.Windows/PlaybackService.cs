@@ -59,6 +59,15 @@ public sealed class PlaybackService : IDisposable
 
     public Task JumpAsync(int index) => LoadAsync(Queue.Jump(index));
 
+    /// <summary>下一首播放; with nothing playing it plays at once.</summary>
+    public Task PlayNextAsync(Song song)
+    {
+        var idle = Queue.Current is null;
+        Queue.InsertNext(song);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return idle ? LoadAsync(Queue.Current) : Task.CompletedTask;
+    }
+
     public Task NextAsync() => LoadAsync(Queue.Next());
 
     public Task PreviousAsync() => LoadAsync(Queue.Previous());

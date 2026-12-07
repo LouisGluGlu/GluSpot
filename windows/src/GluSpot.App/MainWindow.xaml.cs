@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
         SettingsInfo.Text = AppFolders.SettingsFile;
         _themeLoading = true;
         ThemeChoice.SelectedIndex = App.Settings.Theme switch { ThemeMode.Light => 1, ThemeMode.Dark => 2, _ => 0 };
+        BarLyricsSwitch.IsOn = App.Settings.GetBool(SettingKeys.BarLyrics, false);
         _themeLoading = false;
         App.Playback.StateChanged += (_, _) => _ui.TryEnqueue(UpdatePlayBar);
         _clock = _ui.CreateTimer();
@@ -45,6 +46,7 @@ public sealed partial class MainWindow : Window
         {
             var d = App.Playback.Duration;
             BarProgress.Value = d > TimeSpan.Zero ? Math.Clamp(App.Playback.Position / d, 0, 1) : 0;
+            UpdateBarLine();
         };
         _clock.Start();
         Root.Loaded += async (_, _) =>
@@ -234,6 +236,76 @@ public sealed partial class MainWindow : Window
         if (_paneSongs.Count > 0) _ = App.Playback.PlayAsync(_paneSongs, 0);
     }
 
+    // 显示歌词: the play bar's second row is the line being sung.
+
+    private void UpdateBarLine()
+    {
+        var p = App.Playback;
+        if (p.Current is not { } song) return;
+        var lines = p.Lyrics.Lines;
+        if (BarLyricsSwitch.IsOn && lines.Count > 0)
+        {
+            var i = p.Lyrics.IndexAt((int)p.Position.TotalMilliseconds + GluSpot.Core.Lyrics.Reading.LeadMs);
+            BarArtist.Text = i >= 0 ? lines[i].Text : song.Artist;
+        }
+        else
+        {
+            BarArtist.Text = p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
+        }
+    }
+
+    private void OnBarLyrics(object sender, RoutedEventArgs e)
+    {
+        if (_themeLoading) return;
+        App.Settings.SetBool(SettingKeys.BarLyrics, BarLyricsSwitch.IsOn);
+        App.Settings.Save();
+        UpdateBarLine();
+    }
+
+    // Right-click on a song: the rest of what can be done with it (desktop spec section 2).
+
+    private void OnSongRightTapped(object sender, RightTappedRoutedEventArgs e)
+    {
+        if (sender is not ListView list || (e.OriginalSource as FrameworkElement)?.DataContext is not Song song) return;
+        var menu = new MenuFlyout();
+        void Add(string text, string glyph, Action act, bool enabled = true)
+        {
+            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, IsEnabled = enabled };
+            item.Click += (_, _) => act();
+            menu.Items.Add(item);
+        }
+        Add("播放", "\uE768", () =>
+        {
+            if (list.ItemsSource is IReadOnlyList<Song> songs) _ = App.Playback.PlayAsync(songs, songs.ToList().FindIndex(s => s.Id == song.Id));
+        });
+        Add("下一首播放", "\uE8A0", () => _ = App.Playback.PlayNextAsync(song));
+        var liked = App.Liked.Contains(song.Id);
+        Add(liked ? "取消喜欢" : "喜欢", liked ? "\uEA92" : "\uEB51", async () =>
+        {
+            try
+            {
+                await App.Netease.LikeAsync(song.Id, !liked);
+                if (liked) App.Liked.Remove(song.Id); else App.Liked.Add(song.Id);
+            }
+            catch (NcmException ex) { ShowError(ex.Message); }
+        }, App.Account is not null);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        Add("搜索这位歌手", "\uE721", () =>
+        {
+            SelectTab(2);
+            SearchBox.Text = song.Artist.Split(" / ")[0];
+            _ = SearchForAsync(SearchBox.Text);
+        });
+        Add("复制歌名", "\uE8C8", () =>
+        {
+            var data = new global::Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText($"{song.Title} - {song.Artist}");
+            global::Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        });
+        menu.ShowAt(list, e.GetPosition(list));
+        e.Handled = true;
+    }
+
     private void OnThemeChoice(object sender, SelectionChangedEventArgs e)
     {
         if (_themeLoading) return;
@@ -274,9 +346,11 @@ public sealed partial class MainWindow : Window
         _ = App.Playback.PlayAsync(songs, list.SelectedIndex);
     }
 
-    private async void OnSearch(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    private async void OnSearch(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args) => await SearchForAsync(args.QueryText);
+
+    private async Task SearchForAsync(string text)
     {
-        var query = args.QueryText.Trim();
+        var query = text.Trim();
         if (query.Length == 0) return;
         try
         {

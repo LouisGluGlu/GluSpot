@@ -28,6 +28,13 @@ public sealed partial class SeaBackground : Grid
     private bool _sea;
     private bool _dark;
     private bool _rendering;
+    private readonly ContainerVisual _blobLayer;
+    private readonly List<(SpriteVisual Sprite, Ambient.Blob Blob)> _blobs = [];
+    private bool _dynamic;
+    private bool _moving;
+    private readonly DateTime _start = DateTime.Now;
+    private TimeSpan _lastBlobFrame;
+    private double _spread = 1;
 
     /// <summary>The song's position in ms.</summary>
     public Func<int> Position { get; set; } = () => 0;
@@ -69,10 +76,14 @@ public sealed partial class SeaBackground : Grid
         _root.Children.InsertAtTop(_fieldVisual);
         _root.Children.InsertAtTop(_ballVisual);
         _root.Children.InsertAtTop(_pushVisual);
+        _blobLayer = _c.CreateContainerVisual();
+        _blobLayer.RelativeSizeAdjustment = Vector2.One;
+        _blobLayer.IsVisible = false;
+        _root.Children.InsertAtTop(_blobLayer);
         _root.RelativeSizeAdjustment = Vector2.One;
         ElementCompositionPreview.SetElementChildVisual(this, _root);
 
-        SizeChanged += (_, _) => { Paint(); Draw(); };
+        SizeChanged += (_, _) => { Paint(); if (_dynamic) DrawBlobs(); else Draw(); };
         Unloaded += (_, _) => Render(false);
     }
 
@@ -85,9 +96,62 @@ public sealed partial class SeaBackground : Grid
         return b;
     }
 
+    /// <summary>灵动背景: the cover's colours drifting over the theme's base, soft-edged, moving while playing.</summary>
+    public void SetDynamic(IReadOnlyList<Swatch> pool, bool dark, bool moving)
+    {
+        _dynamic = true;
+        _sea = false;
+        _dark = dark;
+        _moving = moving;
+        var b = dark ? Rgb.DarkBase : Rgb.LightBase;
+        _pair = (b, b);
+        _spread = 1 + 0.45 * Math.Min(1, Rgb.Luminance(b) / Ambient.MaxLuminance);
+        _blobLayer.Children.RemoveAll();
+        _blobs.Clear();
+        foreach (var blob in Ambient.Blobs(pool, dark))
+        {
+            var g = _c.CreateRadialGradientBrush();
+            var color = Ui(blob.Color, 0.92);
+            g.ColorStops.Add(_c.CreateColorGradientStop(0, color));
+            g.ColorStops.Add(_c.CreateColorGradientStop(0.45f, color));
+            g.ColorStops.Add(_c.CreateColorGradientStop(1, Ui(blob.Color, 0)));
+            var sprite = _c.CreateSpriteVisual();
+            sprite.Brush = g;
+            _blobLayer.Children.InsertAtTop(sprite);
+            _blobs.Add((sprite, blob));
+        }
+        _blobLayer.IsVisible = true;
+        _ballVisual.IsVisible = false;
+        _pushVisual.IsVisible = false;
+        Paint();
+        DrawBlobs();
+        Render(moving);
+    }
+
+    private void DrawBlobs()
+    {
+        float w = (float)ActualWidth, h = (float)ActualHeight;
+        if (w <= 0 || h <= 0 || _blobs.Count == 0) return;
+        var t = (DateTime.Now - _start).TotalSeconds * Ambient.Intensity;
+        for (var i = 0; i < _blobs.Count; i++)
+        {
+            var (sprite, blob) = _blobs[i];
+            var shape = Ambient.Shape(w, h, i, t, blob.Strength * _spread);
+            // The soft edge stands in for the blur: the gradient runs a little past the contour.
+            float rx = (float)shape.Rx * 1.3f, ry = (float)shape.Ry * 1.3f;
+            sprite.Size = new Vector2(rx * 2, ry * 2);
+            sprite.CenterPoint = new Vector3(rx, ry, 0);
+            sprite.Offset = new Vector3((float)shape.X - rx, (float)shape.Y - ry, 0);
+            sprite.RotationAngle = (float)shape.Turn;
+        }
+    }
+
     /// <summary>Sets the colours: <paramref name="sea"/> is 随副歌变色; otherwise only 颜色一 (纯色).</summary>
     public void Set(SeaPlan plan, Rgb? solid, bool sea, bool dark, double mix)
     {
+        _dynamic = false;
+        _blobLayer.IsVisible = false;
+        _moving = false;
         _plan = plan;
         _sea = sea && plan.ChangeEndMs is not null;
         _dark = dark;
@@ -128,6 +192,7 @@ public sealed partial class SeaBackground : Grid
     /// <summary>Called on the player's clock: starts frame-by-frame drawing only in the seconds around the change.</summary>
     public void Tick()
     {
+        if (_dynamic) return;
         var near = _sea && _plan.ChangeEndMs is { } end && Math.Abs(Position() - end) < 4000;
         Render(near);
         if (!near) Draw();
@@ -141,7 +206,15 @@ public sealed partial class SeaBackground : Grid
         else CompositionTarget.Rendering -= OnRendering;
     }
 
-    private void OnRendering(object? sender, object e) => Draw();
+    private void OnRendering(object? sender, object e)
+    {
+        if (!_dynamic) { Draw(); return; }
+        // 灵动 moves slowly: thirty frames a second are plenty.
+        var now = ((RenderingEventArgs)e).RenderingTime;
+        if (now - _lastBlobFrame < TimeSpan.FromMilliseconds(33)) return;
+        _lastBlobFrame = now;
+        DrawBlobs();
+    }
 
     private void Draw()
     {

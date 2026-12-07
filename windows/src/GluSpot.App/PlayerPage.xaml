@@ -91,7 +91,7 @@
                                 </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
                                 <RadioMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" GroupName="background" Click="OnBackground" Tag="solid" />
-                                <RadioMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景（即将支持）" GroupName="background" IsEnabled="False" />
+                                <RadioMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景" GroupName="background" Click="OnBackground" Tag="dynamic" />
                                 <ToggleMenuFlyoutItem x:Name="SeaToggle" Text="随副歌变色" Click="OnSeaToggle" />
                                 <MenuFlyoutSeparator />
                                 <RadioMenuFlyoutItem x:Name="ThemeSystem" Text="跟随系统" GroupName="theme" Click="OnTheme" Tag="system" />

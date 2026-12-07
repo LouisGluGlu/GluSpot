@@ -33,6 +33,22 @@ public sealed class PlayQueue
         return Current;
     }
 
+    /// <summary>Puts <paramref name="song"/> right after the current song (下一首播放); an empty queue starts with it.
+    /// A copy already further on moves up rather than doubling.</summary>
+    public void InsertNext(Song song)
+    {
+        var existing = _songs.FindIndex(s => s.Id == song.Id);
+        if (existing >= 0 && existing == Index) return;
+        if (existing >= 0)
+        {
+            _songs.RemoveAt(existing);
+            if (existing < Index) Index--;
+        }
+        if (Index < 0) { _songs.Add(song); Index = _songs.Count - 1; }
+        else _songs.Insert(Index + 1, song);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Moves on; at the end the queue wraps to the first song (sequential playback).</summary>
     public Song? Next()
     {

@@ -49,3 +49,23 @@ public class PlayQueueTests
         Assert.Equal(2, changes);
     }
 }
+
+public class PlayQueueInsertTests
+{
+    private static GluSpot.Core.Net.Song S(string id) => new(id, id, "", "", "", 1000);
+
+    [Fact]
+    public void InsertNextGoesAfterCurrentAndMovesDuplicates()
+    {
+        var q = new GluSpot.Core.Playback.PlayQueue();
+        q.Play([S("a"), S("b"), S("c"), S("d")], 1);
+        q.InsertNext(S("d"));
+        Assert.Equal(["a", "b", "d", "c"], q.Songs.Select(s => s.Id));
+        q.InsertNext(S("a"));
+        Assert.Equal(["b", "a", "d", "c"], q.Songs.Select(s => s.Id));
+        Assert.Equal("b", q.Current!.Id);
+        var empty = new GluSpot.Core.Playback.PlayQueue();
+        empty.InsertNext(S("x"));
+        Assert.Equal("x", empty.Current!.Id);
+    }
+}

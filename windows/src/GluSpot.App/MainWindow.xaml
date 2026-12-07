@@ -154,7 +154,7 @@
                 </Grid.RowDefinitions>
                 <AutoSuggestBox x:Name="SearchBox" PlaceholderText="搜索歌曲、歌手（Ctrl+F）" QueryIcon="Find" MaxWidth="560"
                                 HorizontalAlignment="Stretch" QuerySubmitted="OnSearch" />
-                <ListView x:Name="SearchList" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
+                <ListView x:Name="SearchList" RightTapped="OnSongRightTapped" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
                           DoubleTapped="OnSongDoubleTapped" KeyDown="OnSongKeyDown" />
             </Grid>
 
@@ -178,6 +178,7 @@
                         <x:String>浅色</x:String>
                         <x:String>深色</x:String>
                     </RadioButtons>
+                    <ToggleSwitch x:Name="BarLyricsSwitch" Header="播放条显示歌词" OffContent="关" OnContent="开" Toggled="OnBarLyrics" />
                     <TextBlock Text="设置文件" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
                     <TextBlock x:Name="SettingsInfo" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
@@ -215,7 +216,7 @@
                     </StackPanel>
                 </Grid>
                 <ProgressRing x:Name="PaneLoading" Grid.Row="1" IsActive="False" VerticalAlignment="Top" Margin="0,24,0,0" />
-                <ListView x:Name="PaneList" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
+                <ListView x:Name="PaneList" RightTapped="OnSongRightTapped" Grid.Row="1" ItemTemplate="{StaticResource SongTemplate}"
                           DoubleTapped="OnSongDoubleTapped" KeyDown="OnSongKeyDown" />
             </Grid>
         </Grid>

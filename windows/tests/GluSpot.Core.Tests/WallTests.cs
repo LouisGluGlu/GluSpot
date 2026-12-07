@@ -67,3 +67,26 @@ public class WallTests
         Assert.Equal(["6", "7"], l.First(a => a.Songs.Any(s => s.Song.Id == "6")).Songs.Select(s => s.Song.Id).Order());
     }
 }
+
+/// <summary>GlyphFrameTest: values from the desktop's sparse_glyph_frame (via apple/GluSpotTests).</summary>
+public class GlyphTests
+{
+    [Fact]
+    public void GlyphFrameMatchesDesktop()
+    {
+        (double P, int I, int N, double Scale, double Lift, double Read, double Glow)[] rows =
+        [
+            (0.3, 1, 5, 1.0257, 1.981325 / 5.2, 1, 0.3084), (0.5, 2, 5, 1.0375, 2.6 / 5.2, 1, 0.45),
+            (0.62, 4, 5, 1.006705, 1.359718 / 5.2, 1, 0.080458), (0.9, 0, 3, 1, 1, 1, 0), (0.25, 3, 7, 1, 0.0377 / 5.2, 0.5, 0),
+        ];
+        foreach (var r in rows)
+        {
+            var f = GluSpot.Core.Lyrics.Reading.Glyph(r.P, r.I, r.N);
+            Assert.Equal(r.Scale, f.Scale, 1e-4);
+            Assert.Equal(r.Lift, f.Lift, 1e-4);
+            Assert.Equal(r.Read, f.Read, 1e-4);
+            Assert.Equal(r.Glow, f.Glow, 1e-4);
+        }
+        Assert.Equal(new GluSpot.Core.Lyrics.Reading.GlyphFrame(1, 0, 0, 0), GluSpot.Core.Lyrics.Reading.Glyph(0, 0, 5));
+    }
+}

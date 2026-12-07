@@ -23,6 +23,7 @@ public static class Reading
     public const double Unread = 0.55;
     public const double OtherScale = 0.88;
     public const double BlockGap = 1.75;
+    public const double SparseMsPerUnit = 800.0;
     public const double SparseGrowth = 0.05;
     public const double SparseGlow = 0.60;
     public const int DissolveMs = 1400;
@@ -117,6 +118,31 @@ public static class Reading
         if (progress >= 1) return 1;
         int launch = Math.Max(0, index - 1), landing = Math.Min(count + 2, index + 4);
         return Smooth((progress * (count + 2) - launch) / (landing - launch));
+    }
+
+    public readonly record struct GlyphFrame(double Scale, double Lift, double Read, double Glow);
+
+    private static readonly double[][] Wave =
+    [
+        [0, 0, 0, 0, 0], [1, 0, 0, 0, 0], [2, 1, 0, 0, 0], [2, 2, 1, 0, 0],
+        [2, 2, 2, 1, 0], [1, 2, 2, 2, 1], [0, 1, 1, 1, 0], [0, 0, 0, 0, 0],
+    ];
+
+    /// <summary>A long note read letter by letter: growth, rise, fill and glow of letter <paramref name="index"/>.</summary>
+    public static GlyphFrame Glyph(double progress, int index, int count)
+    {
+        var n = Math.Max(1, count);
+        var i = Math.Clamp(index, 0, n - 1);
+        var p = Math.Clamp(progress, 0, 1);
+        var at = p * (Wave.Length - 1);
+        var left = Math.Min(Wave.Length - 2, (int)at);
+        var blend = Smooth(at - left);
+        var spatial = n == 1 ? 0 : 4.0 * i / (n - 1);
+        var s = Math.Min(3, (int)spatial);
+        var f = spatial - s;
+        double Level(double[] w) => w[s] + (w[s + 1] - w[s]) * f;
+        var shine = (Level(Wave[left]) * (1 - blend) + Level(Wave[left + 1]) * blend) / 2;
+        return new GlyphFrame(1 + SparseGrowth * shine, Lift(p, i, n), Math.Clamp(2 * p * n - i, 0, 1), SparseGlow * shine);
     }
 
     /// <summary>Rows shown: lines, with three-dot rows for the intro and every interlude.</summary>

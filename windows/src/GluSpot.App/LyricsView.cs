@@ -5,7 +5,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using global::Windows.UI;
@@ -46,8 +45,9 @@ public sealed partial class LyricsView : UserControl
         public required TextBlock Main { get; init; }
         public required TextBlock Aside { get; init; }
         public required TextBlock Translation { get; init; }
-        public List<(ReadUnit Unit, Run Run)> Units { get; } = [];
-        public List<(ReadUnit Unit, Run Run)> AsideUnits { get; } = [];
+        public required LyricLine? Next { get; init; }
+        public ReadingLine? Reading { get; set; }
+        public ReadingLine? AsideReading { get; set; }
     }
 
     public LyricsView()
@@ -120,9 +120,11 @@ public sealed partial class LyricsView : UserControl
     private Row MakeRow(LyricLine line, LyricLine? next)
     {
         var brush = new SolidColorBrush(_ink);
-        var main = new TextBlock { FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush };
+        var main = new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush };
         var aside = new TextBlock
         {
+            Text = line.Aside,
+            Foreground = new SolidColorBrush(Color.FromArgb((byte)(GluSpot.Core.Lyrics.Reading.Unread * 255), _ink.R, _ink.G, _ink.B)),
             FontSize = _size * 0.84, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
             Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
@@ -143,22 +145,7 @@ public sealed partial class LyricsView : UserControl
         panel.Children.Add(main);
         panel.Children.Add(aside);
         panel.Children.Add(translation);
-        var row = new Row { Line = line, Panel = panel, Main = main, Aside = aside, Translation = translation };
-        foreach (var u in Reading.Units(line))
-        {
-            var run = new Run { Text = u.SpaceAfter ? u.Text + " " : u.Text, Foreground = new SolidColorBrush(_ink) };
-            row.Units.Add((u, run));
-            main.Inlines.Add(run);
-        }
-        if (line.Aside.Length > 0)
-        {
-            foreach (var u in Reading.AsideUnits(line, Reading.AsideWindow(line, next)))
-            {
-                var run = new Run { Text = u.SpaceAfter ? u.Text + " " : u.Text, Foreground = new SolidColorBrush(_ink) };
-                row.AsideUnits.Add((u, run));
-                aside.Inlines.Add(run);
-            }
-        }
+        var row = new Row { Line = line, Next = next, Panel = panel, Main = main, Aside = aside, Translation = translation };
         panel.Tapped += (_, _) => { SeekRequested?.Invoke(this, line.StartMs); _browsing = false; _back.Stop(); };
         panel.PointerEntered += (_, _) => { if (_browsing) panel.Background = new SolidColorBrush(Color.FromArgb(15, _ink.R, _ink.G, _ink.B)); };
         panel.PointerExited += (_, _) => panel.Background = new SolidColorBrush(Colors.Transparent);
@@ -186,21 +173,27 @@ public sealed partial class LyricsView : UserControl
             Restyle();
             Follow(true);
         }
-        if (i >= 0 && i < _rows.Count) Fill(_rows[i].Units, pos, Reading.Unread * 0.6);
-        // An aside reads on its own clock and may outlast its line.
+        if (i >= 0 && i < _rows.Count) _rows[i].Reading?.Tick(pos);
+        // An aside reads on its own clock and may outlast its line: it glows whole as each part is read.
         for (var k = Math.Max(0, i - 1); k <= Math.Min(_rows.Count - 1, i + 1); k++)
         {
             var r = _rows[k];
-            if (r.AsideUnits.Count > 0) Fill(r.AsideUnits, pos, Reading.Unread * 0.6);
-        }
-    }
-
-    private void Fill(List<(ReadUnit Unit, Run Run)> units, int pos, double unread)
-    {
-        foreach (var (u, run) in units)
-        {
-            var a = unread + (1 - unread) * Reading.Smooth(u.Progress(pos));
-            ((SolidColorBrush)run.Foreground).Color = Color.FromArgb((byte)(a * 255), _ink.R, _ink.G, _ink.B);
+            if (r.Line.Aside.Length == 0) continue;
+            var live = Reading.AsideLive(r.Line, r.Next, pos);
+            if (live && r.AsideReading is null)
+            {
+                r.AsideReading = new ReadingLine { Margin = r.Aside.Margin };
+                r.AsideReading.Set(Reading.AsideUnits(r.Line, Reading.AsideWindow(r.Line, r.Next)), r.Aside.FontSize, _ink, bloom: true);
+                r.Panel.Children.Insert(r.Panel.Children.IndexOf(r.Aside) + 1, r.AsideReading);
+                r.Aside.Visibility = Visibility.Collapsed;
+            }
+            else if (!live && r.AsideReading is not null)
+            {
+                r.Panel.Children.Remove(r.AsideReading);
+                r.AsideReading = null;
+                r.Aside.Visibility = Visibility.Visible;
+            }
+            r.AsideReading?.Tick(pos);
         }
     }
 
@@ -215,10 +208,19 @@ public sealed partial class LyricsView : UserControl
             r.Panel.Opacity = _browsing ? Math.Max(0.5, look) : look;
             var s = current ? 1f : (float)Reading.OtherScale;
             r.Panel.Scale = new Vector3(s, s, 1);
-            if (!current)
+            // The sung line is read word by word; the others are plain text.
+            if (current && r.Reading is null)
             {
-                foreach (var (_, run) in r.Units) ((SolidColorBrush)run.Foreground).Color = _ink;
-                foreach (var (_, run) in r.AsideUnits) ((SolidColorBrush)run.Foreground).Color = Color.FromArgb((byte)(Reading.Unread * 255), _ink.R, _ink.G, _ink.B);
+                r.Reading = new ReadingLine();
+                r.Reading.Set(Reading.Units(r.Line), _size, _ink, bloom: false);
+                r.Panel.Children.Insert(0, r.Reading);
+                r.Main.Visibility = Visibility.Collapsed;
+            }
+            else if (!current && r.Reading is not null)
+            {
+                r.Panel.Children.Remove(r.Reading);
+                r.Reading = null;
+                r.Main.Visibility = Visibility.Visible;
             }
         }
     }
