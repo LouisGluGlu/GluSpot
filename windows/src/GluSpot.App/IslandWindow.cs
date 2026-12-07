@@ -108,7 +108,7 @@ public sealed partial class IslandWindow : Window
     [Flags]
     public enum WindowSetup
     {
-        NoPresenterChrome = 1, TitleBarExtended = 2, Popup = 4, BlackErase = 8, DwmFrame = 16, NoDwmBorder = 32,
+        NoPresenterChrome = 1, TitleBarExtended = 2, Popup = 4, BlackErase = 8, DwmFrame = 16, NoDwmBorder = 32, NullErase = 64,
         All = 63,
     }
 
@@ -150,6 +150,7 @@ public sealed partial class IslandWindow : Window
             var visible = style & Native.WS_VISIBLE;
             Native.SetWindowLongPtr(h, Native.GWL_STYLE, (nint)(Native.WS_POPUP | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS | visible));
         }
+        if (s.HasFlag(WindowSetup.NullErase)) Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, 0);
         if (s.HasFlag(WindowSetup.BlackErase)) Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, Native.GetStockObject(Native.BLACK_BRUSH));
         if (s.HasFlag(WindowSetup.DwmFrame))
         {
@@ -170,7 +171,9 @@ public sealed partial class IslandWindow : Window
     {
         var list = new List<Window>();
         // Every window uses the full recipe and is grown once; each tries one remedy for the grown part.
-        var remedies = new[] { "none", "prime-big", "prime-big-hidden", "prime-offscreen" };
+        var b = WindowSetup.NoPresenterChrome | WindowSetup.Popup | WindowSetup.DwmFrame | WindowSetup.NoDwmBorder;
+        var recipes = new[] { b, b | WindowSetup.NullErase, b | WindowSetup.BlackErase, b | WindowSetup.TitleBarExtended, b | WindowSetup.TitleBarExtended | WindowSetup.NullErase, WindowSetup.NoPresenterChrome | WindowSetup.Popup | WindowSetup.NoDwmBorder };
+        var remedies = recipes.Select(r => ((int)r).ToString()).ToArray();
         for (var i = 0; i < remedies.Length; i++)
         {
             var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
@@ -181,8 +184,8 @@ public sealed partial class IslandWindow : Window
                 Child = new TextBlock { Text = remedies[i], FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Colors.Black) },
             });
             var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
-            Configure(w, WindowSetup.All);
-            if (remedies[i] != "none")
+            Configure(w, recipes[i]);
+            if (false)
             {
                 // Shown once at the largest size it will ever need: the see-through area is fixed at that.
                 var at = remedies[i] == "prime-offscreen" ? new RectInt32(-4000, -4000, 900, 600) : new RectInt32(100, 100, 900, 600);
