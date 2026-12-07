@@ -15,10 +15,19 @@ public partial class App : Application
 
     public App()
     {
-        InitializeComponent();
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => CrashLog.Write("domain", e.ExceptionObject);
+        UnhandledException += (_, e) => CrashLog.Write("xaml", e.Exception);
+        try { InitializeComponent(); }
+        catch (Exception ex) { CrashLog.Write("init", ex); throw; }
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        try { Launch(); }
+        catch (Exception ex) { CrashLog.Write("launch", ex); throw; }
+    }
+
+    private void Launch()
     {
         Settings = AppFolders.OpenSettings();
         var client = new NcmClient(new DpapiCookieVault(AppFolders.NeteaseSessionFile),
