@@ -32,14 +32,16 @@
         <Grid x:Name="TopBar" Height="66" VerticalAlignment="Top" Padding="16,8,150,8" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" MaxWidth="560" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="DragRegion" Grid.ColumnSpan="4" Background="Transparent" />
+            <Grid x:Name="DragRegion" Grid.ColumnSpan="3" Background="Transparent" />
             <Grid x:Name="TabsSlot" />
-            <Grid x:Name="BarSlot" Grid.Column="1" />
-            <Grid x:Name="IslandSlot" Grid.Column="3" />
+            <!-- The play bar takes the free width up to 560 (MacTopBar); the rest stays for dragging. -->
+            <Grid x:Name="BarHost" Grid.Column="1">
+                <Grid x:Name="BarSlot" HorizontalAlignment="Left" />
+            </Grid>
+            <Grid x:Name="IslandSlot" Grid.Column="2" />
         </Grid>
 
         <!-- Notices and errors, for a few seconds at the bottom (MacToast). -->

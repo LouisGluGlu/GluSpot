@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
         Divider.Fill = Ink.Fill(8);
         TabsSlot.Children.Add(_tabs);
         BarSlot.Children.Add(_bar);
+        BarHost.SizeChanged += (_, e) => BarSlot.Width = Math.Min(560, e.NewSize.Width);
         _islandButton = new IslandButton(ShrinkToIsland);
         IslandSlot.Children.Add(_islandButton);
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
