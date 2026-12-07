@@ -63,6 +63,14 @@ public static partial class Native
     [DllImport("gdi32.dll")] public static extern nint CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
     [DllImport("user32.dll")] public static extern int SetWindowRgn(nint hwnd, nint rgn, bool redraw);
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MARGINS { public int Left, Right, Top, Bottom; }
+
+    [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref MARGINS m);
+    [DllImport("user32.dll", EntryPoint = "SetClassLongPtrW")] public static extern nint SetClassLongPtr(nint hwnd, int index, nint value);
+
+    public const long WS_POPUP = 0x80000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000, WS_CLIPSIBLINGS = 0x04000000;
+    public const int GCLP_HBRBACKGROUND = -10;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint ABM_GETSTATE = 4, ABM_GETTASKBARPOS = 5;
     public const int ABS_AUTOHIDE = 1;

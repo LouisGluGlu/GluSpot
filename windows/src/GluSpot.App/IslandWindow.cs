@@ -104,6 +104,15 @@ public sealed partial class IslandWindow : Window
         // A tool window that never takes focus from the app the user is in.
         var ex = (long)Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(h, Native.GWL_EXSTYLE, (nint)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
+        // A bare popup: no caption, no sizing frame (which Windows draws as a light border).
+        var style = (long)Native.GetWindowLongPtr(h, Native.GWL_STYLE);
+        var visible = style & Native.WS_VISIBLE;
+        Native.SetWindowLongPtr(h, Native.GWL_STYLE, (nint)(Native.WS_POPUP | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS | visible));
+        // Nothing painted under the XAML: no class background, and the whole client is DWM frame, so pixels
+        // the island leaves empty show the desktop instead of white.
+        Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, 0);
+        var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        Native.DwmExtendFrameIntoClientArea(h, ref all);
         // No system border or rounding: the island draws its own outline.
         int none = unchecked((int)0xFFFFFFFE), square = 1;
         Native.DwmSetWindowAttribute(h, 34, ref none, 4);
@@ -757,6 +766,21 @@ public sealed partial class IslandWindow : Window
             catch (Exception e) { CrashLog.Write("shot", e); }
         }
 
+        // Transparency check: a pixel just inside the island's rounded corner against the same spot with the
+        // island hidden. Equal means the window lets the desktop through.
+        void Probe(string name)
+        {
+            var x = _drawn.X + _drawn.Width - 2;
+            var y = _drawn.Y + _drawn.Height - 2;
+            var with = ScreenSampler.Grab(x, y, 1, 1);
+            AppWindow.Hide();
+            Thread.Sleep(120);
+            var without = ScreenSampler.Grab(x, y, 1, 1);
+            AppWindow.Show(false);
+            if (with is not null && without is not null)
+                CrashLog.Write("smoke", $"corner {name}: island {with[2]},{with[1]},{with[0]} desktop {without[2]},{without[1]},{without[0]}");
+        }
+
         var lines = new List<LyricLine>
         {
             new(0, 4000, "风吹过山谷的时候", new List<LyricWord>()) { Translation = "When the wind crosses the valley" },
@@ -783,6 +807,7 @@ public sealed partial class IslandWindow : Window
             App.Settings.IslandAppearance = look;
             foreach (var p in PlacementRules.Available(env))
             {
+                App.Settings.IslandPlacement = p;
                 _place = p;
                 _shapedPlace = (IslandPlacement)(-1);
                 _lineIndex = -2;
@@ -791,6 +816,7 @@ public sealed partial class IslandWindow : Window
                 Paint();
                 await Task.Delay(400);
                 Shot($"{p}-{look}-compact".ToLowerInvariant());
+                Probe($"{p}-{look}");
                 Toggle();
                 Paint();
                 await Task.Delay(400);
