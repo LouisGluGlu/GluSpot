@@ -36,7 +36,22 @@ jobs:
           $bytes = (Get-ChildItem ../artifacts/GluSpot-win-x64 -Recurse -File | Measure-Object Length -Sum).Sum
           "Published folder: {0:N1} MB" -f ($bytes / 1MB) | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
+      - name: Smoke test (start the app, keep it 15 s)
+        shell: pwsh
+        run: |
+          $start = Get-Date
+          $p = Start-Process ../artifacts/GluSpot-win-x64/GluSpot.exe -PassThru
+          Start-Sleep -Seconds 15
+          $alive = -not $p.HasExited
+          if ($alive) { Stop-Process -Id $p.Id -Force; "App started and stayed up for 15 s." | Tee-Object -Append $env:GITHUB_STEP_SUMMARY }
+          else { "App exited early with code $($p.ExitCode)." | Tee-Object -Append $env:GITHUB_STEP_SUMMARY }
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $start } -ErrorAction SilentlyContinue |
+            Where-Object { $_.LevelDisplayName -in 'Error', 'Critical' } |
+            ForEach-Object { "---- $($_.ProviderName) $($_.Id)"; $_.Message } | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if (-not $alive) { exit 1 }
+
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: GluSpot-6.53-preview-win-x64
           path: artifacts/GluSpot-win-x64
