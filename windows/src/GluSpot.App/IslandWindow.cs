@@ -102,9 +102,20 @@ public sealed partial class IslandWindow : Window
 
     private nint Hwnd => Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
-    private void SetUpWindow()
+    private void SetUpWindow() => Configure(this, WindowSetup.All);
+
+    /// <summary>The window chrome steps, as flags so the CI walk-through can compare them.</summary>
+    [Flags]
+    public enum WindowSetup
     {
-        if (AppWindow.Presenter is OverlappedPresenter p)
+        NoPresenterChrome = 1, TitleBarExtended = 2, Popup = 4, BlackErase = 8, DwmFrame = 16, NoDwmBorder = 32,
+        All = 63,
+    }
+
+    public static void Configure(Window w, WindowSetup s)
+    {
+        var app = w.AppWindow;
+        if (s.HasFlag(WindowSetup.NoPresenterChrome) && app.Presenter is OverlappedPresenter p)
         {
             p.SetBorderAndTitleBar(false, false);
             p.IsResizable = false;
@@ -112,40 +123,83 @@ public sealed partial class IslandWindow : Window
             p.IsMinimizable = false;
             p.IsAlwaysOnTop = true;
         }
-        AppWindow.IsShownInSwitchers = false;
-        // No caption buttons' backplate: it showed as a white 46 px block at the right end.
-        ExtendsContentIntoTitleBar = true;
-        var tb = AppWindow.TitleBar;
-        tb.ExtendsContentIntoTitleBar = true;
-        tb.IconShowOptions = IconShowOptions.HideIconAndSystemMenu;
-        tb.BackgroundColor = Colors.Transparent;
-        tb.InactiveBackgroundColor = Colors.Transparent;
-        tb.ButtonBackgroundColor = Colors.Transparent;
-        tb.ButtonInactiveBackgroundColor = Colors.Transparent;
-        tb.ButtonHoverBackgroundColor = Colors.Transparent;
-        tb.ButtonPressedBackgroundColor = Colors.Transparent;
-        tb.ButtonForegroundColor = Colors.Transparent;
-        tb.ButtonInactiveForegroundColor = Colors.Transparent;
-        var h = Hwnd;
+        app.IsShownInSwitchers = false;
+        if (s.HasFlag(WindowSetup.TitleBarExtended))
+        {
+            w.ExtendsContentIntoTitleBar = true;
+            var tb = app.TitleBar;
+            tb.ExtendsContentIntoTitleBar = true;
+            tb.IconShowOptions = IconShowOptions.HideIconAndSystemMenu;
+            tb.BackgroundColor = Colors.Transparent;
+            tb.InactiveBackgroundColor = Colors.Transparent;
+            tb.ButtonBackgroundColor = Colors.Transparent;
+            tb.ButtonInactiveBackgroundColor = Colors.Transparent;
+            tb.ButtonHoverBackgroundColor = Colors.Transparent;
+            tb.ButtonPressedBackgroundColor = Colors.Transparent;
+            tb.ButtonForegroundColor = Colors.Transparent;
+            tb.ButtonInactiveForegroundColor = Colors.Transparent;
+        }
+        var h = Microsoft.UI.Win32Interop.GetWindowFromWindowId(app.Id);
         // A tool window that never takes focus from the app the user is in.
         var ex = (long)Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE);
         Native.SetWindowLongPtr(h, Native.GWL_EXSTYLE, (nint)(ex | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE));
-        // A bare popup: no caption, no sizing frame (which Windows draws as a light border).
-        var style = (long)Native.GetWindowLongPtr(h, Native.GWL_STYLE);
-        var visible = style & Native.WS_VISIBLE;
-        Native.SetWindowLongPtr(h, Native.GWL_STYLE, (nint)(Native.WS_POPUP | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS | visible));
-        // Nothing painted under the XAML: no class background, and the whole client is DWM frame, so pixels
-        // the island leaves empty show the desktop instead of white.
-        // Erased black: with the whole client as DWM frame, black reads as clear (white would stay white
-        // wherever the window grows before XAML draws).
-        Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, Native.GetStockObject(Native.BLACK_BRUSH));
-        var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-        Native.DwmExtendFrameIntoClientArea(h, ref all);
-        // No system border or rounding: the island draws its own outline.
-        int none = unchecked((int)0xFFFFFFFE), square = 1;
-        Native.DwmSetWindowAttribute(h, 34, ref none, 4);
-        Native.DwmSetWindowAttribute(h, 33, ref square, 4);
+        if (s.HasFlag(WindowSetup.Popup))
+        {
+            // A bare popup: no caption, no sizing frame (which Windows draws as a light border).
+            var style = (long)Native.GetWindowLongPtr(h, Native.GWL_STYLE);
+            var visible = style & Native.WS_VISIBLE;
+            Native.SetWindowLongPtr(h, Native.GWL_STYLE, (nint)(Native.WS_POPUP | Native.WS_CLIPCHILDREN | Native.WS_CLIPSIBLINGS | visible));
+        }
+        if (s.HasFlag(WindowSetup.BlackErase)) Native.SetClassLongPtr(h, Native.GCLP_HBRBACKGROUND, Native.GetStockObject(Native.BLACK_BRUSH));
+        if (s.HasFlag(WindowSetup.DwmFrame))
+        {
+            var all = new Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+            Native.DwmExtendFrameIntoClientArea(h, ref all);
+        }
+        if (s.HasFlag(WindowSetup.NoDwmBorder))
+        {
+            int none = unchecked((int)0xFFFFFFFE), square = 1;
+            Native.DwmSetWindowAttribute(h, 34, ref none, 4);
+            Native.DwmSetWindowAttribute(h, 33, ref square, 4);
+        }
         Native.SetWindowPos(h, 0, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_FRAMECHANGED);
+    }
+
+    /// <summary>CI only: small see-through windows, one per chrome recipe, to see which leaves white.</summary>
+    private static async Task<List<Window>> ChromeTrialsAsync()
+    {
+        var list = new List<Window>();
+        var recipes = new[]
+        {
+            WindowSetup.All,
+            WindowSetup.All & ~WindowSetup.TitleBarExtended,
+            WindowSetup.All & ~WindowSetup.DwmFrame,
+            WindowSetup.All & ~WindowSetup.Popup,
+            WindowSetup.All & ~WindowSetup.BlackErase,
+            WindowSetup.NoPresenterChrome | WindowSetup.NoDwmBorder,
+            WindowSetup.NoPresenterChrome | WindowSetup.TitleBarExtended | WindowSetup.NoDwmBorder,
+            WindowSetup.Popup | WindowSetup.BlackErase | WindowSetup.DwmFrame | WindowSetup.NoDwmBorder,
+        };
+        for (var i = 0; i < recipes.Length; i++)
+        {
+            var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
+            root.Children.Add(new Border
+            {
+                Width = 140, Height = 22, CornerRadius = new CornerRadius(11),
+                Background = new SolidColorBrush(Color.FromArgb(255, 160, 140, 220)),
+                Child = new TextBlock { Text = ((int)recipes[i]).ToString(), FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Foreground = new SolidColorBrush(Colors.Black) },
+            });
+            var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
+            Configure(w, recipes[i]);
+            w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 80, 300, 60));
+            w.AppWindow.Show(false);
+            list.Add(w);
+            await Task.Delay(80);
+        }
+        // Grow them once, as the island does, to see what a resize leaves behind.
+        await Task.Delay(400);
+        for (var i = 0; i < list.Count; i++) list[i].AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 80, 320, 70));
+        return list;
     }
 
     private static TextBlock Text(double size, global::Windows.UI.Text.FontWeight weight) => new()
@@ -946,6 +1000,11 @@ public sealed partial class IslandWindow : Window
             }
         }
         Shot("last-full", full: true);
+
+        var trials = await ChromeTrialsAsync();
+        await Task.Delay(800);
+        Shot("chrome-trials", full: true);
+        foreach (var w in trials) w.Close();
 
         // Diagnosis of the white margin: with and without the shadow room, with and without the invisible background.
         App.Settings.IslandPlacement = IslandPlacement.Free;
