@@ -766,21 +766,6 @@ public sealed partial class IslandWindow : Window
             catch (Exception e) { CrashLog.Write("shot", e); }
         }
 
-        // Transparency check: a pixel just inside the island's rounded corner against the same spot with the
-        // island hidden. Equal means the window lets the desktop through.
-        void Probe(string name)
-        {
-            var x = _drawn.X + _drawn.Width - 2;
-            var y = _drawn.Y + _drawn.Height - 2;
-            var with = ScreenSampler.Grab(x, y, 1, 1);
-            AppWindow.Hide();
-            Thread.Sleep(120);
-            var without = ScreenSampler.Grab(x, y, 1, 1);
-            AppWindow.Show(false);
-            if (with is not null && without is not null)
-                CrashLog.Write("smoke", $"corner {name}: island {with[2]},{with[1]},{with[0]} desktop {without[2]},{without[1]},{without[0]}");
-        }
-
         var lines = new List<LyricLine>
         {
             new(0, 4000, "风吹过山谷的时候", new List<LyricWord>()) { Translation = "When the wind crosses the valley" },
@@ -816,7 +801,6 @@ public sealed partial class IslandWindow : Window
                 Paint();
                 await Task.Delay(400);
                 Shot($"{p}-{look}-compact".ToLowerInvariant());
-                Probe($"{p}-{look}");
                 Toggle();
                 Paint();
                 await Task.Delay(400);
@@ -825,6 +809,39 @@ public sealed partial class IslandWindow : Window
             }
         }
         Shot("last-full", full: true);
+
+        // Real drags with the mouse: to the top edge, onto the taskbar, back to the middle.
+        App.Settings.IslandAppearance = IslandAppearance.Glass;
+        App.Settings.IslandPlacement = IslandPlacement.Free;
+        _place = IslandPlacement.Free;
+        Layout();
+        await Task.Delay(300);
+        var screen = _desk?.Desk.Screen ?? new Box(0, 0, 1024, 768);
+        var targets = new List<(string Name, double X, double Y)>
+        {
+            ("to-top", screen.CenterX + 120, screen.Top + 12),
+            ("to-taskbar", screen.Left + 160, screen.Bottom - 20),
+            ("to-middle", screen.CenterX, screen.CenterY),
+        };
+        foreach (var (name, tx, ty) in targets)
+        {
+            int sx = _drawn.X + 30, sy = _drawn.Y + _drawn.Height / 2;
+            Native.SetCursorPos(sx, sy);
+            await Task.Delay(120);
+            Native.mouse_event(Native.MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+            await Task.Delay(120);
+            for (var k = 1; k <= 12; k++)
+            {
+                Native.SetCursorPos((int)(sx + (tx - sx) * k / 12), (int)(sy + (ty - sy) * k / 12));
+                await Task.Delay(40);
+            }
+            await Task.Delay(150);
+            var during = _preview;
+            Native.mouse_event(Native.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            await Task.Delay(400);
+            CrashLog.Write("smoke", $"drag {name}: preview {during}, kept {App.Settings.IslandPlacement}, drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}");
+            Shot($"drag-{name}");
+        }
         App.Settings.IslandPlacement = keepPlace;
         App.Settings.IslandAppearance = keepLook;
         _place = keepPlace;

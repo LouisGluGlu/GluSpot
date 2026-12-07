@@ -71,6 +71,9 @@ public static partial class Native
 
     public const long WS_POPUP = 0x80000000, WS_VISIBLE = 0x10000000, WS_CLIPCHILDREN = 0x02000000, WS_CLIPSIBLINGS = 0x04000000;
     public const int GCLP_HBRBACKGROUND = -10;
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, nint extra);
+    public const uint MOUSEEVENTF_LEFTDOWN = 2, MOUSEEVENTF_LEFTUP = 4;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint ABM_GETSTATE = 4, ABM_GETTASKBARPOS = 5;
     public const int ABS_AUTOHIDE = 1;
