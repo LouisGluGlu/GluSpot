@@ -107,7 +107,7 @@ public sealed partial class PlayerPage : UserControl
         Apply();
         await Task.Delay(800);
         Wall.GoBack();
-        Sea.SetDynamic([new GluSpot.Core.Colors.Swatch(Rgb.Hsv(200, 0.7, 0.7), 0.6), new GluSpot.Core.Colors.Swatch(Rgb.Hsv(20, 0.8, 0.8), 0.4)], true, true);
+        Sea.SetDynamic(new List<GluSpot.Core.Colors.Swatch> { new(Rgb.Hsv(200, 0.7, 0.7), 0.6), new(Rgb.Hsv(20, 0.8, 0.8), 0.4) }, true, true);
         await Task.Delay(1200);
         if (_wall) OnWallLeave(this, EventArgs.Empty);
     }
