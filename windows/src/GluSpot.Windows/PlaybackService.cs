@@ -57,7 +57,7 @@ public sealed class PlaybackService : IDisposable
         commands.NextReceived += (sender, e) => { e.Handled = true; _ = NextAsync(); };
         commands.PreviousReceived += (sender, e) => { e.Handled = true; _ = PreviousAsync(); };
         _player.MediaEnded += (_, _) => _ = NextAsync();
-        _player.MediaFailed += (_, e) => Report($"播放失败：{e.ErrorMessage}");
+        _player.MediaFailed += (_, e) => Report(string.IsNullOrWhiteSpace(e.ErrorMessage) ? $"播放失败（{e.Error}）" : $"播放失败：{e.ErrorMessage}");
         _player.PlaybackSession.PlaybackStateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

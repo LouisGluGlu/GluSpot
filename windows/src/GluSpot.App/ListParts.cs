@@ -137,6 +137,8 @@ public sealed partial class ListScaffold : Grid
         if (pane == Pane.Right) _column.Children.Add(Ui.GlassButton("", "返回", () => App.Window?.Back(), 38, "返回（Esc）"));
         _scroll = new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
         _scroll.ViewChanged += (_, _) => Fade();
+        // The drifting covers stay in this pane.
+        SizeChanged += (_, e) => Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
         Children.Add(_scroll);
     }
 
