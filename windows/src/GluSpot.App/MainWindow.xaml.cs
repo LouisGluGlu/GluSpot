@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media.Imaging;
 using QRCoder;
 using global::Windows.Storage.Streams;
-using global::Windows.System;
+using VirtualKey = global::Windows.System.VirtualKey;
 
 namespace GluSpot.App;
 
