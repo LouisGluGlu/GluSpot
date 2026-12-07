@@ -48,7 +48,9 @@ public sealed partial class IslandWindow : Window
     private IslandPlacement _preview;
 
     // Visual tree: the shadow rings, then the island (glass, inner glow, face, compact and open content).
-    private readonly Grid _root = new() { Background = new SolidColorBrush(Colors.Transparent) };
+    // Alpha 1/255, not 0: an empty background is never drawn, and pixels XAML does not draw keep the window's
+    // first white; drawing it (invisibly) lets the desktop through everywhere the island is not.
+    private readonly Grid _root = new() { Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)) };
     private readonly Grid _shadow = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
     private readonly Grid _shell = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly Border _glass = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };

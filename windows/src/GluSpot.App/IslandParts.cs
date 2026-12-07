@@ -84,6 +84,10 @@ public sealed partial class IslandLyric : Grid
         var natural = shown.DesiredSize.Width;
         var w = ActualWidth;
         double x;
+        // The ends fade only while the line is longer than the room and moves through it.
+        var fades = natural > w ? 1 : 0;
+        _fadeLeft.Opacity = fades;
+        _fadeRight.Opacity = fades;
         if (natural <= w) x = Centered ? (w - natural) / 2 : 0;
         else
         {
