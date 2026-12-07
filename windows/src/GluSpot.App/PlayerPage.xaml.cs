@@ -28,6 +28,7 @@ public sealed partial class PlayerPage : UserControl
     private bool _settingSeek;
     private bool _chromeShown = true;
     private double _turn;
+    private bool _wall;
 
     public event EventHandler? CloseRequested;
 
@@ -97,6 +98,61 @@ public sealed partial class PlayerPage : UserControl
         Apply();
         ShowChrome(false);
         ShowChrome(true);
+        var fake = Enumerable.Range(0, 14).Select(i => new Song($"{i}", $"歌 {i}", $"歌手 {i % 5}", $"专辑 {i % 7}", $"https://p1.music.126.net/smoke/{i % 7}.jpg", 200_000)).ToList();
+        _wall = true;
+        Wall.Show(AlbumWall.AlbumsOf(fake), fake[3], WallEntrance.Button);
+        Apply();
+        await Task.Delay(800);
+        Wall.GoBack();
+        await Task.Delay(1200);
+        if (_wall) OnWallLeave(this, EventArgs.Empty);
+    }
+
+    // 专辑块: only for a queue of more than ten songs (desktop spec; 私人漫游 comes with roaming).
+
+    private static bool WallAllowed => App.Playback.Queue.Songs.Count > 10;
+
+    private void OnWallButton(object sender, RoutedEventArgs e)
+    {
+        if (_wall) Wall.GoBack();
+        else if (WallAllowed) EnterWall(WallEntrance.Button);
+    }
+
+    /// <summary>The mouse wheel over the cover: up grows it, down shrinks it, straight into the wall.</summary>
+    private void OnCoverWheel(object sender, PointerRoutedEventArgs e)
+    {
+        e.Handled = true;
+        var up = e.GetCurrentPoint(Cover).Properties.MouseWheelDelta > 0;
+        if (WallAllowed) { EnterWall(up ? WallEntrance.Grow : WallEntrance.Shrink); return; }
+        // Without a long enough queue it only gives a little.
+        var s = up ? 1.04f : 0.96f;
+        Cover.Scale = new Vector3(s, s, 1);
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => { Refresh(); });
+    }
+
+    public void EnterWall(WallEntrance entrance)
+    {
+        if (_wall) return;
+        _wall = true;
+        Wall.Show(AlbumWall.AlbumsOf(App.Playback.Queue.Songs), App.Playback.Current, entrance);
+        Apply();
+    }
+
+    private void OnWallAlbum(object? sender, GluSpot.Core.Library.WallAlbum album)
+    {
+        var songs = App.Playback.Queue.Songs;
+        var pick = album.Songs.Select(e => e.Song).FirstOrDefault(s => songs.Any(q => q.Id == s.Id)) ?? album.Top;
+        for (var i = 0; i < songs.Count; i++)
+            if (songs[i].Id == pick.Id) { _ = App.Playback.JumpAsync(i); return; }
+    }
+
+    /// <summary>Back from the wall: the cover lands a little large and settles.</summary>
+    private void OnWallLeave(object? sender, EventArgs e)
+    {
+        _wall = false;
+        Cover.Scale = new Vector3(1.12f, 1.12f, 1);
+        Apply();
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, Refresh);
     }
 
     // Layouts
@@ -106,6 +162,8 @@ public sealed partial class PlayerPage : UserControl
 
     public void NextLayout()
     {
+        // In 专辑块 button one returns to the layout.
+        if (_wall) { Wall.GoBack(); return; }
         var lyrics = App.Playback.Lyrics.Lines.Count > 0;
         _layout = Effective switch
         {
@@ -129,6 +187,21 @@ public sealed partial class PlayerPage : UserControl
         var narrow = w < NarrowBelow;
         var side = layout != PlayerLayout.Cover;
 
+        Wall.Visibility = _wall ? Visibility.Visible : Visibility.Collapsed;
+        WallGlyph.Glyph = _wall ? "\uF0E3" : "\uF0E2";
+        WallButton.Opacity = WallAllowed || _wall ? 1 : 0.35;
+        ToolTipService.SetToolTip(WallButton, _wall ? "退出专辑块" : WallAllowed ? "专辑块（在封面上滚动滚轮也可进入）" : "专辑块需要超过 10 首的播放列表");
+        if (_wall)
+        {
+            CoverColumn.Visibility = Visibility.Collapsed;
+            Header.Visibility = Visibility.Collapsed;
+            Side.Visibility = Visibility.Collapsed;
+            TranslateButton.Visibility = Visibility.Collapsed;
+            Grid.SetColumn(ControlCard, 0);
+            Grid.SetColumnSpan(ControlCard, 2);
+            ControlCard.Width = Math.Min(560, Math.Max(280, w - 40));
+            return;
+        }
         LayoutGlyph.Glyph = layout switch { PlayerLayout.Cover => "", PlayerLayout.Lyrics => "", _ => "" };
         ToolTipService.SetToolTip(LayoutButton, $"{Label(layout)} · 点击切换版式（Tab）");
         TranslateButton.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
@@ -229,6 +302,12 @@ public sealed partial class PlayerPage : UserControl
             HeaderImage.Source = Format.Cover(_coverUrl ?? "", 120);
         }
         if (Effective == PlayerLayout.Queue) ShowQueue();
+        if (_wall)
+        {
+            // The queue stopped qualifying (a short list started): 专辑块 gives way to the page.
+            if (!WallAllowed) OnWallLeave(this, EventArgs.Empty);
+            else Wall.Now(song);
+        }
         Wake();
     }
 
