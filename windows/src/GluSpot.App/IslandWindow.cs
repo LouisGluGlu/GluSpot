@@ -185,15 +185,6 @@ public sealed partial class IslandWindow : Window
             });
             var w = new Window { SystemBackdrop = new TransparentBackdrop(), Content = root };
             Configure(w, recipes[i]);
-            if (false)
-            {
-                // Shown once at the largest size it will ever need: the see-through area is fixed at that.
-                var at = remedies[i] == "prime-offscreen" ? new RectInt32(-4000, -4000, 900, 600) : new RectInt32(100, 100, 900, 600);
-                w.AppWindow.MoveAndResize(at);
-                w.AppWindow.Show(false);
-                await Task.Delay(250);
-                if (remedies[i] == "prime-big-hidden") { w.AppWindow.Hide(); await Task.Delay(100); }
-            }
             w.AppWindow.MoveAndResize(new RectInt32(300 + (i % 2) * 330, 130 + (i / 2) * 90, 260, 50));
             w.AppWindow.Show(false);
             list.Add(w);
