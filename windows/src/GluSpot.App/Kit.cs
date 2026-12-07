@@ -456,3 +456,82 @@ public sealed partial class StackedCovers : Grid
         }
     }
 }
+
+/// <summary>MacSeekBar's track: a capsule 5 high, 7 under the pointer, 10 while dragged; the played part in the page's
+/// ink. Dragging only seeks when it lets go.</summary>
+public sealed partial class SeekTrack : Grid
+{
+    private readonly Border _track = new() { CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _fill = new() { CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+    private double _fraction;
+    private double? _drag;
+    private bool _over;
+
+    /// <summary>Where the drag let go, 0 to 1.</summary>
+    public event Action<double>? Seeked;
+    /// <summary>The fraction shown while dragging, for the times beside the bar.</summary>
+    public event Action<double>? Dragging;
+
+    public SeekTrack()
+    {
+        Height = 24;
+        Background = new SolidColorBrush(Colors.Transparent);
+        Children.Add(_track);
+        Children.Add(_fill);
+        Paint();
+        Ink.Changed += Paint;
+        SizeChanged += (_, _) => Lay();
+        PointerEntered += (_, _) => { _over = true; Lay(); };
+        PointerExited += (_, _) => { _over = false; Lay(); };
+        PointerPressed += (_, e) =>
+        {
+            CapturePointer(e.Pointer);
+            _drag = At(e);
+            Dragging?.Invoke(_drag.Value);
+            Lay();
+        };
+        PointerMoved += (_, e) =>
+        {
+            if (_drag is null) return;
+            _drag = At(e);
+            Dragging?.Invoke(_drag.Value);
+            Lay();
+        };
+        PointerReleased += (_, e) =>
+        {
+            if (_drag is not { } d) return;
+            ReleasePointerCapture(e.Pointer);
+            _drag = null;
+            _fraction = d;
+            Seeked?.Invoke(d);
+            Lay();
+        };
+        PointerCaptureLost += (_, _) => { _drag = null; Lay(); };
+    }
+
+    public double Fraction
+    {
+        get => _drag ?? _fraction;
+        set
+        {
+            _fraction = Math.Clamp(value, 0, 1);
+            if (_drag is null) Lay();
+        }
+    }
+
+    private double At(PointerRoutedEventArgs e) => ActualWidth <= 0 ? 0 : Math.Clamp(e.GetCurrentPoint(this).Position.X / ActualWidth, 0, 1);
+
+    private void Paint()
+    {
+        _track.Background = Ink.Fill(22);
+        _fill.Background = Ink.Fill(85);
+    }
+
+    private void Lay()
+    {
+        var thick = _drag is not null ? 10 : _over ? 7 : 5;
+        _track.Height = _fill.Height = thick;
+        _track.CornerRadius = _fill.CornerRadius = new CornerRadius(thick / 2.0);
+        _fill.Width = Math.Max(0, ActualWidth * Fraction);
+    }
+}

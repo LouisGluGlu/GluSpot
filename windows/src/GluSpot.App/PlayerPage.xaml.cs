@@ -25,7 +25,6 @@ public sealed partial class PlayerPage : UserControl
     private string? _coverUrl;
     private string? _queueShown;
     private GluSpot.Core.Lyrics.LyricSheet? _sheet;
-    private bool _settingSeek;
     private bool _chromeShown = true;
     private double _turn;
     private bool _wall;
@@ -39,6 +38,7 @@ public sealed partial class PlayerPage : UserControl
     public PlayerPage()
     {
         InitializeComponent();
+        BuildChrome();
         var ui = DispatcherQueue.GetForCurrentThread();
         _clock = ui.CreateTimer();
         // Words fill and rise on this clock: about one tick a frame.
@@ -60,6 +60,61 @@ public sealed partial class PlayerPage : UserControl
     }
 
     public bool IsOpen { get; private set; }
+
+    private Microsoft.UI.Xaml.Shapes.Path _playGlyph = null!;
+
+    /// <summary>The Mac's chrome: a glass chevron capsule, the buttons in one glass capsule with 变为灵动岛 beside it,
+    /// and the control card on glass with drawn transport glyphs.</summary>
+    private void BuildChrome()
+    {
+        var chevron = new FontIcon { Glyph = "\uE70E", FontSize = 15, Foreground = Ink.Primary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        close.Children.Add(chevron);
+        var closeGlass = Glass.Make(close, 17);
+        ToolTipService.SetToolTip(closeGlass, "收起播放页（Esc）");
+        Ui.Pressable(closeGlass, () => CloseRequested?.Invoke(this, EventArgs.Empty));
+        CloseSlot.Children.Add(closeGlass);
+
+        ButtonsSlot.Child = null;
+        ButtonsSlot.Child = Glass.Make(Buttons, 17);
+        RightSlot.Children.Add(new IslandButton(() => App.Window?.ShrinkToIsland()));
+
+        ControlCard.Children.Remove(CardContent);
+        ControlCard.Children.Add(Glass.Make(CardContent, 26));
+        Elapsed.Foreground = Remaining.Foreground = Ink.Secondary;
+        QualityText.Foreground = Ink.Primary;
+        QualityBadge.Background = Ink.Fill(10);
+        SeekBar.Seeked += f =>
+        {
+            var duration = App.Playback.Duration;
+            if (duration > TimeSpan.Zero) App.Playback.Seek(duration * f);
+        };
+        SeekBar.Dragging += f => Times(App.Playback.Duration * f, App.Playback.Duration);
+
+        const double size = 26;
+        Transport.Spacing = size * 1.4;
+        Transport.Children.Add(Key(Ui.Twin(false, size, Ink.Primary), size * 1.6, () => _ = App.Playback.PreviousAsync(), "上一首（Ctrl+←）"));
+        _playGlyph = Ui.Glyph(IslandGlyphs.Kind.Play, size * 1.5, Ink.Primary);
+        Transport.Children.Add(Key(_playGlyph, size * 2, () => App.Playback.TogglePause(), "播放 / 暂停（空格）"));
+        Transport.Children.Add(Key(Ui.Twin(true, size, Ink.Primary), size * 1.6, () => _ = App.Playback.NextAsync(), "下一首（Ctrl+→）"));
+    }
+
+    private static Grid Key(Microsoft.UI.Xaml.Shapes.Path glyph, double width, Action tap, string tip)
+    {
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
+        var hit = new Grid { Width = width, Height = 56, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        hit.Children.Add(glyph);
+        ToolTipService.SetToolTip(hit, tip);
+        Ui.Pressable(hit, tap);
+        return hit;
+    }
+
+    private void Times(TimeSpan pos, TimeSpan duration)
+    {
+        Elapsed.Text = Format.Clock(pos);
+        Remaining.Text = "-" + Format.Clock(duration - pos);
+    }
 
     public void Opened()
     {
@@ -294,7 +349,13 @@ public sealed partial class PlayerPage : UserControl
         SongArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
         HeaderTitle.Text = SongTitle.Text;
         HeaderArtist.Text = SongArtist.Text;
-        PlayGlyph.Glyph = p.IsPlaying ? "" : "";
+        _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 39);
+        if (p.Stream is { } st)
+        {
+            QualityText.Text = Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + st.Type.ToUpperInvariant()) + (st.Trial ? " · 试听" : "");
+            QualityBadge.Visibility = Visibility.Visible;
+        }
+        else QualityBadge.Visibility = Visibility.Collapsed;
         if (App.Settings.Background == BackgroundStyle.Dynamic && _playing != (p.IsPlaying && IsOpen)) { _playing = p.IsPlaying && IsOpen; RefreshExtras(); }
         // Paused, the cover sits back a little, as on the phone.
         var s = p.IsPlaying ? 1f : 0.92f;
@@ -373,22 +434,12 @@ public sealed partial class PlayerPage : UserControl
         var duration = p.Duration;
         if (duration > TimeSpan.Zero)
         {
-            _settingSeek = true;
-            SeekBar.Value = Math.Clamp(pos / duration, 0, 1);
-            _settingSeek = false;
-            GlowLine.Value = SeekBar.Value;
-            Elapsed.Text = Format.Clock(pos);
-            Remaining.Text = "-" + Format.Clock(duration - pos);
+            SeekBar.Fraction = Math.Clamp(pos / duration, 0, 1);
+            GlowLine.Value = SeekBar.Fraction;
+            if (SeekBar.Fraction == Math.Clamp(pos / duration, 0, 1)) Times(pos, duration);
         }
         if (Effective == PlayerLayout.Lyrics) Lyrics.Tick();
         Sea.Tick();
-    }
-
-    private void OnSeekChanged(object sender, RangeBaseValueChangedEventArgs e)
-    {
-        if (_settingSeek) return;
-        var duration = App.Playback.Duration;
-        if (duration > TimeSpan.Zero) App.Playback.Seek(duration * e.NewValue);
     }
 
     // Idle chrome: five seconds after the pointer rests, while playing, the controls go; moving brings them back.
@@ -416,10 +467,6 @@ public sealed partial class PlayerPage : UserControl
 
     // Buttons
 
-    private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
-    private void OnPlayPause(object sender, RoutedEventArgs e) => App.Playback.TogglePause();
-    private void OnNext(object sender, RoutedEventArgs e) => _ = App.Playback.NextAsync();
-    private void OnPrevious(object sender, RoutedEventArgs e) => _ = App.Playback.PreviousAsync();
 
     private void OnTranslate(object sender, RoutedEventArgs e)
     {

@@ -108,3 +108,15 @@ public static class JsonRead
 
     public static bool Present(this JsonNode? node, string key) => node?[key] is not null;
 }
+
+/// <summary>NetEase's quality levels and their names (Quality).</summary>
+public static class Quality
+{
+    public static readonly (string Key, string Label)[] Levels =
+    [
+        ("standard", "标准"), ("higher", "较高"), ("exhigh", "极高"), ("lossless", "无损"), ("hires", "Hi-Res"),
+        ("jyeffect", "高清环绕声"), ("sky", "沉浸环绕声"), ("jymaster", "超清母带"),
+    ];
+
+    public static string Label(string key) => key == "bili" ? "哔哩哔哩" : Array.Find(Levels, l => l.Key == key).Label ?? key;
+}

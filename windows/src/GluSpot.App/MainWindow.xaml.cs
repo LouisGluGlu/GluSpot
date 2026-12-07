@@ -162,7 +162,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>变为灵动岛: the window steps aside and the island takes over.</summary>
-    private void ShrinkToIsland()
+    public void ShrinkToIsland()
     {
         if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
         IslandWindow.Instance?.Refresh();

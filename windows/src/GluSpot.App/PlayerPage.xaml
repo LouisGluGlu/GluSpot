@@ -34,7 +34,7 @@
         <local:SeaBackground x:Name="Sea" Grid.RowSpan="2" />
 
         <!-- Top bar: close on the left, the page's buttons in a capsule on the right; the rest drags the window. -->
-        <Grid x:Name="TopBar" Padding="16,10,150,6" ColumnSpacing="8">
+        <Grid x:Name="TopBar" Padding="16,8,150,8" ColumnSpacing="8">
             <Grid.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.2" />
             </Grid.OpacityTransition>
@@ -43,15 +43,11 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Button x:Name="CloseButton" Click="OnClose" Style="{StaticResource CapsuleButtonStyle}" Width="44"
-                    ToolTipService.ToolTip="收起播放页（Esc）">
-                <FontIcon Glyph="&#xE70E;" FontSize="14" />
-            </Button>
+            <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
             <Grid x:Name="DragArea" Grid.Column="1" Background="Transparent" />
-            <Border Grid.Column="2" CornerRadius="19" Padding="2"
-                    Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
+            <StackPanel x:Name="RightSlot" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Border x:Name="ButtonsSlot">
+                <StackPanel x:Name="Buttons" Orientation="Horizontal">
                     <Button x:Name="TranslateButton" Click="OnTranslate" Style="{StaticResource BarButtonStyle}" Width="40"
                             ToolTipService.ToolTip="翻译">
                         <!-- The 中/A mark: each click turns it half a turn clockwise, 中 and A staying upright. -->
@@ -102,6 +98,7 @@
                     </Button>
                 </StackPanel>
             </Border>
+            </StackPanel>
         </Grid>
 
         <!-- Content: the cover column and the lyrics or the queue; the control card floats over the bottom. -->
@@ -152,35 +149,25 @@
                           ItemTemplate="{StaticResource QueueTemplate}" DoubleTapped="OnQueueDoubleTapped" />
             </Grid>
 
-            <!-- The phone's control card: the seek bar and times over previous / play / next. -->
-            <Border x:Name="ControlCard" Grid.ColumnSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                    MaxWidth="560" Width="560" Margin="20,0,20,18" Padding="18,8,18,10" CornerRadius="26"
-                    Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-                <Border.OpacityTransition>
+            <!-- The phone's control card: the seek bar, times and quality over previous / play / next, on glass
+                 (built in code: Glass.Make around CardContent). -->
+            <Grid x:Name="ControlCard" Grid.ColumnSpan="2" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                  Width="560" Margin="20,0,20,18">
+                <Grid.OpacityTransition>
                     <ScalarTransition Duration="0:0:0.2" />
-                </Border.OpacityTransition>
-                <StackPanel Spacing="2">
-                    <Slider x:Name="SeekBar" Minimum="0" Maximum="1" StepFrequency="0.001" IsThumbToolTipEnabled="False"
-                            ValueChanged="OnSeekChanged" />
-                    <Grid>
-                        <TextBlock x:Name="Elapsed" FontSize="12" Opacity="0.7" Text="0:00" />
-                        <TextBlock x:Name="Remaining" FontSize="12" Opacity="0.7" Text="-0:00" HorizontalAlignment="Right" />
+                </Grid.OpacityTransition>
+                <StackPanel x:Name="CardContent" Spacing="2" Padding="18,8,18,10">
+                    <local:SeekTrack x:Name="SeekBar" />
+                    <Grid Height="28">
+                        <TextBlock x:Name="Elapsed" FontSize="12" Text="0:00" VerticalAlignment="Center" />
+                        <Border x:Name="QualityBadge" HorizontalAlignment="Center" VerticalAlignment="Center" Height="24" CornerRadius="12" Padding="10,0" Visibility="Collapsed">
+                            <TextBlock x:Name="QualityText" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock x:Name="Remaining" FontSize="12" Text="-0:00" HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="28" Height="56">
-                        <Button Click="OnPrevious" Style="{StaticResource TransportButtonStyle}" ToolTipService.ToolTip="上一首（Ctrl+←）">
-                            <FontIcon Glyph="&#xE892;" FontSize="22" />
-                        </Button>
-                        <Button Click="OnPlayPause" Style="{StaticResource TransportButtonStyle}" Width="56" Height="56" CornerRadius="28"
-                                ToolTipService.ToolTip="播放 / 暂停（空格）">
-                            <FontIcon x:Name="PlayGlyph" Glyph="&#xE768;" FontSize="28" />
-                        </Button>
-                        <Button Click="OnNext" Style="{StaticResource TransportButtonStyle}" ToolTipService.ToolTip="下一首（Ctrl+→）">
-                            <FontIcon Glyph="&#xE893;" FontSize="22" />
-                        </Button>
-                    </StackPanel>
+                    <StackPanel x:Name="Transport" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="36" Height="56" />
                 </StackPanel>
-            </Border>
+            </Grid>
         </Grid>
 
         <!-- Idle: the controls hide after five seconds while playing, leaving a thin glowing line. -->
