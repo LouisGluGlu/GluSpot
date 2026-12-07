@@ -27,7 +27,7 @@ public sealed partial class Segmented : Grid
         Background = Ink.Fill(7);
         HorizontalAlignment = HorizontalAlignment.Left;
         var row = new Grid();
-        for (var i = 0; i < labels.Count; i++)
+        for (var i = 0; i < labels.Length; i++)
         {
             var at = i;
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
