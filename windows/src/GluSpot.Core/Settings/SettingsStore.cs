@@ -140,6 +140,10 @@ public sealed class SettingsStore
 
     public void SetBool(string key, bool value) => _values[key] = value;
 
+    public void SetDouble(string key, double value) => _values[key] = value;
+
+    public void Remove(string key) => _values.Remove(key);
+
     public bool GetBool(string key, bool fallback) =>
         _values[key] is JsonValue v && v.TryGetValue(out bool b) ? b : fallback;
 

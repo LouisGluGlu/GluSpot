@@ -26,6 +26,16 @@ public static class SettingKeys
     public const string IslandWatchMyDockFinder = "island.watchMyDockFinder";
     /// <summary>The colour a 纯色 island uses when the song has no cover (6.52's 纯色背景 fallback).</summary>
     public const string IslandFallbackColor = "island.fallbackColor";
+    /// <summary>The free island's top-left corner, physical pixels.</summary>
+    public const string IslandFreeX = "island.freeX";
+    public const string IslandFreeY = "island.freeY";
+    /// <summary>Where along the taskbar the taskbar island sits, 0…1 (thirds rule).</summary>
+    public const string IslandTaskbarCenter = "island.taskbarCenter";
+    /// <summary>Plain Windows: where along the top edge the top island was dropped, 0…1.</summary>
+    public const string IslandTopCenter = "island.topCenter";
+    /// <summary>The bar beside the island lets the desktop through (透明栏). Unset follows the detection;
+    /// once the user sets it, detection only suggests (decision 5, like Mac's 模拟刘海).</summary>
+    public const string IslandClearBar = "island.clearBar";
 
     /// <summary>Set once 6.52's settings have been read in; holds the file they came from.</summary>
     public const string ImportedFrom652 = "imported.v652";

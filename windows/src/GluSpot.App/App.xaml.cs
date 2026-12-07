@@ -13,6 +13,17 @@ public partial class App : Application
     public static NeteaseApi Netease { get; private set; } = null!;
     public static PlaybackService Playback { get; private set; } = null!;
     public static MainWindow? Window { get; private set; }
+    /// <summary>退出 was chosen: the window really closes instead of leaving the island.</summary>
+    public static bool Quitting { get; private set; }
+
+    /// <summary>Quits the app: the island, the window and playback.</summary>
+    public static void Quit()
+    {
+        Quitting = true;
+        try { IslandWindow.Current?.Close2(); } catch (Exception e) { CrashLog.Write("quit", e); }
+        Window?.Close();
+        Current.Exit();
+    }
 
     /// <summary>The signed-in NetEase account, or null.</summary>
     public static Account? Account { get; set; }
@@ -83,5 +94,7 @@ public partial class App : Application
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();
         _window.Activate();
+        try { IslandWindow.Start(); }
+        catch (Exception ex) { CrashLog.Write("island", ex); }
     }
 }

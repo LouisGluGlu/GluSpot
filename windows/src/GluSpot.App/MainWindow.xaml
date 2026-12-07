@@ -179,6 +179,18 @@
                         <x:String>深色</x:String>
                     </RadioButtons>
                     <ToggleSwitch x:Name="BarLyricsSwitch" Header="播放条显示歌词" OffContent="关" OnContent="开" Toggled="OnBarLyrics" />
+                    <TextBlock Text="灵动岛" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
+                    <TextBlock Text="主窗口在屏幕上时岛隐藏；最小化或关闭主窗口后岛出现，点岛上的封面回到窗口。拖动岛可换位置，右键有更多选项。"
+                               TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <ToggleSwitch x:Name="IslandSwitch" Header="显示灵动岛" OffContent="关" OnContent="开" Toggled="OnIslandToggled" />
+                    <ComboBox x:Name="IslandPlaceBox" Header="位置" MinWidth="200" SelectionChanged="OnIslandSetting" />
+                    <RadioButtons x:Name="IslandLookChoice" Header="外观" MaxColumns="2" SelectionChanged="OnIslandSetting">
+                        <x:String>玻璃</x:String>
+                        <x:String>纯色</x:String>
+                    </RadioButtons>
+                    <ToggleSwitch x:Name="IslandFollowSwitch" Header="随栏隐藏（栏自动隐藏或全屏时跟着隐藏）" OffContent="关" OnContent="开" Toggled="OnIslandToggled" />
+                    <ToggleSwitch x:Name="IslandClearSwitch" Header="透明栏（栏能透出桌面时打开）" OffContent="关" OnContent="开" Toggled="OnIslandClear" />
+                    <TextBlock x:Name="IslandDetectInfo" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="设置文件" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,16,0,0" />
                     <TextBlock x:Name="SettingsInfo" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
