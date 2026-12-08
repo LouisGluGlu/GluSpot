@@ -851,6 +851,17 @@ public static class Motion
     }
 
     /// <summary>Fades <paramref name="e"/> up from clear over <paramref name="ms"/>, easing out.</summary>
+    /// <summary>Fades <paramref name="e"/> out on the compositor (its Opacity property stays as it was).</summary>
+    public static void FadeOut(UIElement e, int ms)
+    {
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.Target = "Opacity";
+        fade.InsertKeyFrame(1, 0, c.CreateCubicBezierEasingFunction(new Vector2(0.4f, 0), new Vector2(1, 1)));
+        fade.Duration = TimeSpan.FromMilliseconds(ms);
+        e.StartAnimation(fade);
+    }
+
     public static void FadeIn(UIElement e, int ms)
     {
         var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();

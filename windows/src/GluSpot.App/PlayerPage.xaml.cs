@@ -245,6 +245,29 @@ public sealed partial class PlayerPage : UserControl
         _coverScale = 1;
     }
 
+    private bool _translateShown = true;
+
+    /// <summary>The translate button comes and goes with a fade and a scale from 0.8 (the Mac's
+    /// .opacity.combined(with: .scale(0.8))); it leaves the capsule only once it has faded.</summary>
+    private void ShowTranslate(bool show)
+    {
+        if (show == _translateShown) return;
+        _translateShown = show;
+        // Its own size: while collapsed it has none to measure.
+        TranslateButton.CenterPoint = new System.Numerics.Vector3(20, 17, 0);
+        if (show)
+        {
+            TranslateButton.Visibility = Visibility.Visible;
+            TranslateButton.Scale = new System.Numerics.Vector3(0.8f, 0.8f, 1);
+            Motion.To(TranslateButton, "Scale", System.Numerics.Vector3.One, Motion.Snappy);
+            Motion.FadeIn(TranslateButton, 180);
+            return;
+        }
+        Motion.To(TranslateButton, "Scale", new System.Numerics.Vector3(0.8f, 0.8f, 1), Motion.Snappy);
+        Motion.FadeOut(TranslateButton, 150);
+        Later(160, () => { if (!_translateShown) TranslateButton.Visibility = Visibility.Collapsed; });
+    }
+
     private void Later(int ms, Action then)
     {
         var t = DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -358,7 +381,7 @@ public sealed partial class PlayerPage : UserControl
             CoverColumn.Visibility = Visibility.Collapsed;
             Header.Visibility = Visibility.Collapsed;
             Side.Visibility = Visibility.Collapsed;
-            TranslateButton.Visibility = Visibility.Collapsed;
+            ShowTranslate(false);
             Grid.SetColumn(ControlCard, 0);
             Grid.SetColumnSpan(ControlCard, 2);
             ControlCard.Width = Math.Min(560, Math.Max(280, w - 40));
@@ -366,7 +389,7 @@ public sealed partial class PlayerPage : UserControl
         }
         Swap(_layoutIcon, layout switch { PlayerLayout.Cover => "image", PlayerLayout.Lyrics => "chatbubble-ellipses", _ => "list-outline" });
         ToolTipService.SetToolTip(LayoutButton, $"{Label(layout)} · 点击切换版式（Tab）");
-        TranslateButton.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+        ShowTranslate(layout == PlayerLayout.Lyrics);
 
         Side.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         Lyrics.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
