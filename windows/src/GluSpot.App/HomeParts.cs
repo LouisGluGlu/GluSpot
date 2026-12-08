@@ -218,15 +218,30 @@ public sealed partial class CoverStack : Canvas
         Background = new SolidColorBrush(Colors.Transparent);
         _centre = Loop ? 0 : Math.Min(2, items.Count - 1);
         _at = _target = _centre;
-        SizeChanged += (_, _) => Pose();
-        PointerPressed += (_, e) =>
+        SizeChanged += (_, e) =>
+        {
+            _pad.Width = e.NewSize.Width;
+            _pad.Height = e.NewSize.Height;
+            Pose();
+        };
+        // A horizontal-only scroller over the stack, chained to the page's: a precision touchpad's two fingers (and
+        // touch) are handed to it by the system, sideways to the stack, up and down on to the page
+        // (HomePage.listenWheel: "Up and down on a trackpad stay the page's").
+        _pad.Content = _padContent;
+        _pad.ViewChanging += OnPadChanging;
+        _pad.ViewChanged += OnPadChanged;
+        _pad.Loaded += (_, _) => Recentre();
+        _padContent.PointerWheelChanged += OnWheel;
+        Canvas.SetZIndex(_pad, 5000);
+        Children.Add(_pad);
+        AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
             _from = _at;
             _pressX = e.GetCurrentPoint(this).Position.X;
             _dragged = false;
             CapturePointer(e.Pointer);
-        };
-        PointerMoved += (_, e) =>
+        }), true);
+        AddHandler(PointerMovedEvent, new PointerEventHandler((_, e) =>
         {
             if (_from is not { } from) return;
             var x = e.GetCurrentPoint(this).Position.X - _pressX;
@@ -235,22 +250,106 @@ public sealed partial class CoverStack : Canvas
             _gliding = false;
             _at = Clamp(from - x / (_size * 0.56));
             Pose();
-        };
-        PointerReleased += (_, e) =>
+        }), true);
+        AddHandler(PointerReleasedEvent, new PointerEventHandler((_, e) =>
         {
             ReleasePointerCapture(e.Pointer);
             if (_from is null) return;
             _from = null;
             if (_dragged) Settle(Math.Round(_at));
             else Tap(e.GetCurrentPoint(this).Position);
-        };
-        PointerWheelChanged += (_, e) =>
-        {
-            var d = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
-            Settle(Math.Round(_target) + (d > 0 ? -1 : 1));
-            e.Handled = true;
-        };
+        }), true);
+        PointerCanceled += (_, _) => _from = null;
+        PointerCaptureLost += (_, _) => _from = null;
         Unloaded += (_, _) => Glide(false);
+    }
+
+    private const double PadMiddle = 100_000;
+    private readonly ScrollViewer _pad = new()
+    {
+        HorizontalScrollMode = ScrollMode.Enabled,
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+        VerticalScrollMode = ScrollMode.Disabled,
+        VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        IsHorizontalRailEnabled = true,
+        IsVerticalScrollChainingEnabled = true,
+        IsTabStop = false,
+        ZoomMode = ZoomMode.Disabled,
+    };
+    private readonly Border _padContent = new() { Width = 2 * PadMiddle, Background = new SolidColorBrush(Colors.Transparent) };
+    private bool _padding;
+    private double _padFrom, _padAt;
+    private bool _recentring;
+    private DispatcherTimer? _rest;
+
+    /// <summary>Puts the pad back in the middle without it counting as a move.</summary>
+    private void Recentre()
+    {
+        _recentring = true;
+        _pad.ChangeView(PadMiddle, null, null, true);
+    }
+
+    private void OnPadChanging(object? sender, ScrollViewerViewChangingEventArgs e)
+    {
+        if (_recentring) return;
+        if (!_padding)
+        {
+            _padding = true;
+            _padFrom = _pad.HorizontalOffset;
+            _padAt = _at;
+            Glide(false);
+        }
+        _at = Clamp(_padAt + (e.NextView.HorizontalOffset - _padFrom) / (_size * 0.56));
+        Pose();
+    }
+
+    private void OnPadChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (e.IsIntermediate) return;
+        if (_recentring)
+        {
+            _recentring = false;
+            return;
+        }
+        if (!_padding) return;
+        _padding = false;
+        Settle(Math.Round(_at));
+        Recentre();
+    }
+
+    /// <summary>A mouse wheel steps one cover a notch, either way; a touchpad that sends wheel messages slides the stack
+    /// sideways and it settles when the fingers stop, while up and down go to the page.</summary>
+    private void OnWheel(object sender, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(this);
+        var d = p.Properties.MouseWheelDelta;
+        e.Handled = true;
+        if (d == 0) return;
+        if (!Wheel.Precise(p))
+        {
+            Settle(Math.Round(_target) + (d > 0 ? -1 : 1));
+            return;
+        }
+        if (!p.Properties.IsHorizontalMouseWheel)
+        {
+            // Not ours: on to the page.
+            if (Ui.Ancestor<ScrollViewer>(_pad) is { } page) page.ChangeView(null, page.VerticalOffset - d, null, true);
+            return;
+        }
+        Glide(false);
+        _at = Clamp(_at + d / (_size * 0.56));
+        Pose();
+        _rest ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
+        _rest.Stop();
+        _rest.Tick -= Rest;
+        _rest.Tick += Rest;
+        _rest.Start();
+    }
+
+    private void Rest(object? sender, object e)
+    {
+        _rest?.Stop();
+        Settle(Math.Round(_at));
     }
 
     private double Clamp(double x) => Loop ? x : Math.Min(_items.Count - 0.6, Math.Max(-0.4, x));

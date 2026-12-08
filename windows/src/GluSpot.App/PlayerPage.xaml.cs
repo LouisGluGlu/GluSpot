@@ -26,7 +26,6 @@ public sealed partial class PlayerPage : UserControl
     private string? _queueShown;
     private GluSpot.Core.Lyrics.LyricSheet? _sheet;
     private bool _chromeShown = true;
-    private double _turn;
     private bool _wall;
     private bool _playing;
     private bool? _glyphPlaying;
@@ -159,7 +158,7 @@ public sealed partial class PlayerPage : UserControl
     }
 
     /// <summary>CI's walk-through (<c>--smoke</c>): sample lyrics, every layout, the clock and the translation mark.</summary>
-    public async Task SmokeAsync()
+    public async Task SmokeAsync(Action<string>? shot = null)
     {
         _sheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(
             "[0,2000](0,1000,0)你(1000,1000,0)好 (High)\n[2500,2000](2500,1000,0)Hello (3500,1000,0)world",
@@ -172,7 +171,10 @@ public sealed partial class PlayerPage : UserControl
             Lyrics.Tick();
             await Task.Delay(100);
         }
+        shot?.Invoke("lyrics");
         OnTranslate(this, new RoutedEventArgs());
+        await Task.Delay(700);
+        shot?.Invoke("lyrics-translate-turned");
         OnTranslate(this, new RoutedEventArgs());
         _layout = PlayerLayout.Queue;
         Apply();
@@ -205,8 +207,11 @@ public sealed partial class PlayerPage : UserControl
     /// <summary>The mouse wheel over the cover: up grows it, down shrinks it, straight into the wall.</summary>
     private void OnCoverWheel(object sender, PointerRoutedEventArgs e)
     {
+        // A touchpad scrolls as usual; only a mouse wheel's notch goes into the wall (MacPlayerPage.listenWheel).
+        var pt = e.GetCurrentPoint(Cover);
+        if (Wheel.Precise(pt) || pt.Properties.IsHorizontalMouseWheel) return;
         e.Handled = true;
-        var up = e.GetCurrentPoint(Cover).Properties.MouseWheelDelta > 0;
+        var up = pt.Properties.MouseWheelDelta > 0;
         if (WallAllowed) { EnterWall(up ? WallEntrance.Grow : WallEntrance.Shrink); return; }
         // Without a long enough queue it only gives a little, and springs back.
         if (_entering) return;
@@ -662,31 +667,7 @@ public sealed partial class PlayerPage : UserControl
     private void SetTranslatePose(bool on, bool animate)
     {
         ToolTipService.SetToolTip(TranslateButton, on ? "翻译：开" : "翻译：关");
-        var target = animate ? _turn + 180 : on ? 0 : 180;
-        _turn = target;
-        if (!animate)
-        {
-            TranslateTurn.Angle = target;
-            MarkZhTurn.Angle = -target;
-            MarkATurn.Angle = -target;
-            return;
-        }
-        var sb = new Storyboard();
-        void Turn(DependencyObject o, double to)
-        {
-            var a = new DoubleAnimation
-            {
-                To = to, Duration = TimeSpan.FromMilliseconds(420),
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
-            };
-            Storyboard.SetTarget(a, o);
-            Storyboard.SetTargetProperty(a, "Angle");
-            sb.Children.Add(a);
-        }
-        Turn(TranslateTurn, target);
-        Turn(MarkZhTurn, -target);
-        Turn(MarkATurn, -target);
-        sb.Begin();
+        Mark.Set(on, animate);
     }
 
     private void OnMoreOpening(object sender, object e)

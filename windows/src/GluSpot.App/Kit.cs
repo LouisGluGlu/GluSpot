@@ -342,9 +342,25 @@ public sealed partial class CoverView : Grid
     }
 }
 
+/// <summary>Telling a mouse wheel from a touchpad: the Mac's hasPreciseScrollingDeltas. A wheel moves in notches of
+/// 120; a touchpad sends small steps (or says what it is).</summary>
+public static class Wheel
+{
+    public static bool Precise(Microsoft.UI.Input.PointerPoint p) =>
+        p.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touchpad || p.Properties.MouseWheelDelta % 120 != 0;
+}
+
 /// <summary>Small helpers for building pages in code.</summary>
 public static class Ui
 {
+    /// <summary>The nearest <typeparamref name="T"/> above <paramref name="e"/>, not counting itself.</summary>
+    public static T? Ancestor<T>(DependencyObject e) where T : DependencyObject
+    {
+        for (var p = VisualTreeHelper.GetParent(e); p is not null; p = VisualTreeHelper.GetParent(p))
+            if (p is T t) return t;
+        return null;
+    }
+
     public static TextBlock Text(string text, double size, FontWeight? weight = null, Brush? ink = null, int lines = 1)
     {
         var t = new TextBlock

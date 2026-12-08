@@ -1,4 +1,8 @@
 using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.Geometry;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using GluSpot.Core.Colors;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
@@ -28,8 +32,11 @@ public sealed partial class SeaBackground : Grid
     private bool _sea;
     private bool _dark;
     private bool _rendering;
-    private readonly ContainerVisual _blobLayer;
-    private readonly List<(SpriteVisual Sprite, Ambient.Blob Blob)> _blobs = [];
+    // 灵动: the shapes are drawn with Win2D at a quarter of the size, blurred, and scaled up (BlobBackground).
+    private List<Ambient.Blob> _blobs = [];
+    private string _blobKey = "";
+    private Image? _blobImage;
+    private CanvasImageSource? _blobSource;
     private bool _dynamic;
     private bool _moving;
     private readonly DateTime _start = DateTime.Now;
@@ -76,10 +83,6 @@ public sealed partial class SeaBackground : Grid
         _root.Children.InsertAtTop(_fieldVisual);
         _root.Children.InsertAtTop(_ballVisual);
         _root.Children.InsertAtTop(_pushVisual);
-        _blobLayer = _c.CreateContainerVisual();
-        _blobLayer.RelativeSizeAdjustment = Vector2.One;
-        _blobLayer.IsVisible = false;
-        _root.Children.InsertAtTop(_blobLayer);
         _root.RelativeSizeAdjustment = Vector2.One;
         ElementCompositionPreview.SetElementChildVisual(this, _root);
 
@@ -96,7 +99,8 @@ public sealed partial class SeaBackground : Grid
         return b;
     }
 
-    /// <summary>灵动背景: the cover's colours drifting over the theme's base, soft-edged, moving while playing.</summary>
+    /// <summary>灵动背景: the cover's colours drifting over the theme's base, soft-edged, moving while playing. A new
+    /// cover's colours cross-fade in over 1.2 s, as on the Mac.</summary>
     public void SetDynamic(IReadOnlyList<Swatch> pool, bool dark, bool moving)
     {
         _dynamic = true;
@@ -106,51 +110,118 @@ public sealed partial class SeaBackground : Grid
         var b = dark ? Rgb.DarkBase : Rgb.LightBase;
         _pair = (b, b);
         _spread = 1 + 0.45 * Math.Min(1, Rgb.Luminance(b) / Ambient.MaxLuminance);
-        _blobLayer.Children.RemoveAll();
-        _blobs.Clear();
-        foreach (var blob in Ambient.Blobs(pool, dark))
+        _root.IsVisible = false;
+        if (Background is not SolidColorBrush { } bg || bg.Color != Ui(b)) Background = new SolidColorBrush(Ui(b));
+        var blobs = Ambient.Blobs(pool, dark);
+        var key = $"{dark}|" + string.Join(";", blobs.Select(x => $"{x.Color.Bytes}/{x.Strength:F3}"));
+        if (key != _blobKey)
         {
-            var g = _c.CreateRadialGradientBrush();
-            var color = Ui(blob.Color, 0.92);
-            g.ColorStops.Add(_c.CreateColorGradientStop(0, color));
-            g.ColorStops.Add(_c.CreateColorGradientStop(0.45f, color));
-            g.ColorStops.Add(_c.CreateColorGradientStop(1, Ui(blob.Color, 0)));
-            var sprite = _c.CreateSpriteVisual();
-            sprite.Brush = g;
-            _blobLayer.Children.InsertAtTop(sprite);
-            _blobs.Add((sprite, blob));
+            _blobKey = key;
+            _blobs = blobs;
+            NewBlobImage();
         }
-        _blobLayer.IsVisible = true;
-        _ballVisual.IsVisible = false;
-        _pushVisual.IsVisible = false;
-        Paint();
         DrawBlobs();
         Render(moving);
+    }
+
+    /// <summary>A fresh layer for new colours; the old one fades out above the base as the new one fades in.</summary>
+    private void NewBlobImage()
+    {
+        var first = _blobImage is null;
+        if (_blobImage is { } old)
+        {
+            old.Opacity = 0;
+            _ = Task.Delay(1300).ContinueWith(_ => DispatcherQueue.TryEnqueue(() => Children.Remove(old)), TaskScheduler.Default);
+        }
+        var image = new Image
+        {
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
+            Opacity = first ? 1 : 0,
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(1.2) },
+        };
+        Children.Add(image);
+        _blobImage = image;
+        _blobSource = null;
+        if (!first) DispatcherQueue.TryEnqueue(() => image.Opacity = 1);
+    }
+
+    private void ClearBlobs()
+    {
+        Children.Clear();
+        _blobImage = null;
+        _blobSource = null;
+        _blobKey = "";
+        Background = null;
+        _root.IsVisible = true;
     }
 
     private void DrawBlobs()
     {
         float w = (float)ActualWidth, h = (float)ActualHeight;
-        if (w <= 0 || h <= 0 || _blobs.Count == 0) return;
-        var t = (DateTime.Now - _start).TotalSeconds * Ambient.Intensity;
-        for (var i = 0; i < _blobs.Count; i++)
+        if (w <= 0 || h <= 0 || _blobImage is null) return;
+        float qw = MathF.Ceiling(w / 4), qh = MathF.Ceiling(h / 4);
+        try
         {
-            var (sprite, blob) = _blobs[i];
-            var shape = Ambient.Shape(w, h, i, t, blob.Strength * _spread);
-            // The soft edge stands in for the blur: the gradient runs a little past the contour.
-            float rx = (float)shape.Rx * 1.3f, ry = (float)shape.Ry * 1.3f;
-            sprite.Size = new Vector2(rx * 2, ry * 2);
-            sprite.CenterPoint = new Vector3(rx, ry, 0);
-            sprite.Offset = new Vector3((float)shape.X - rx, (float)shape.Y - ry, 0);
-            sprite.RotationAngle = (float)shape.Turn;
+            var device = CanvasDevice.GetSharedDevice();
+            if (_blobSource is null || _blobSource.Device != device || _blobSource.Size.Width != qw || _blobSource.Size.Height != qh)
+            {
+                _blobSource = new CanvasImageSource(device, qw, qh, 96);
+                _blobImage.Source = _blobSource;
+            }
+            var t = (DateTime.Now - _start).TotalSeconds * Ambient.Intensity;
+            using var shapes = new CanvasCommandList(device);
+            using (var d = shapes.CreateDrawingSession())
+            {
+                for (var i = 0; i < _blobs.Count; i++)
+                {
+                    var p = Ambient.Contour(qw, qh, i, t, _blobs[i].Strength * _spread);
+                    using var geometry = Path(device, p);
+                    d.FillGeometry(geometry, Ui(_blobs[i].Color, 0.92));
+                }
+            }
+            using var blur = new GaussianBlurEffect
+            {
+                Source = shapes,
+                BlurAmount = Math.Max(qw, qh) * 0.055f * 1.6f * 0.577f,
+                BorderMode = EffectBorderMode.Soft,
+                Optimization = EffectOptimization.Speed,
+            };
+            using var ds = _blobSource.CreateDrawingSession(Colors.Transparent);
+            ds.DrawImage(blur);
         }
+        catch (Exception e)
+        {
+            // A lost device: start over on the next frame.
+            _blobSource = null;
+            CrashLog.Write("blobs", e);
+        }
+    }
+
+    /// <summary>The ten points joined by cubics through their neighbours (BlobBackground.path).</summary>
+    private static CanvasGeometry Path(CanvasDevice device, (double X, double Y)[] p)
+    {
+        static Vector2 V(double x, double y) => new((float)x, (float)y);
+        var n = p.Length;
+        using var b = new CanvasPathBuilder(device);
+        b.BeginFigure(V(p[0].X, p[0].Y));
+        for (var v = 0; v < n; v++)
+        {
+            var a = p[(v + n - 1) % n];
+            var s = p[v];
+            var e = p[(v + 1) % n];
+            var f = p[(v + 2) % n];
+            b.AddCubicBezier(V(s.X + (e.X - a.X) / 6, s.Y + (e.Y - a.Y) / 6), V(e.X - (f.X - s.X) / 6, e.Y - (f.Y - s.Y) / 6), V(e.X, e.Y));
+        }
+        b.EndFigure(CanvasFigureLoop.Closed);
+        return CanvasGeometry.CreatePath(b);
     }
 
     /// <summary>Sets the colours: <paramref name="sea"/> is 随副歌变色; otherwise only 颜色一 (纯色).</summary>
     public void Set(SeaPlan plan, Rgb? solid, bool sea, bool dark, double mix)
     {
+        if (_dynamic) ClearBlobs();
         _dynamic = false;
-        _blobLayer.IsVisible = false;
         _moving = false;
         _plan = plan;
         _sea = sea && plan.ChangeEndMs is not null;

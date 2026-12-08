@@ -107,7 +107,7 @@ public sealed partial class AlbumWall : Grid
         PointerMoved += OnMoved;
         PointerReleased += OnReleased;
         PointerCanceled += (_, _) => _dragging = false;
-        PointerWheelChanged += (_, e) => { e.Handled = true; GoBack(); };
+        PointerWheelChanged += OnWheel;
         Unloaded += (_, _) => Run(false);
     }
 
@@ -409,6 +409,22 @@ public sealed partial class AlbumWall : Grid
         _lastDrag = (pt.Position, pt.Timestamp);
         CapturePointer(e.Pointer);
         e.Handled = true;
+    }
+
+    /// <summary>Two fingers on a touchpad pan the wall like a drag; a mouse wheel notch leaves it
+    /// (MacAlbumWall.scrollWheel).</summary>
+    private void OnWheel(object sender, PointerRoutedEventArgs e)
+    {
+        e.Handled = true;
+        var pt = e.GetCurrentPoint(this);
+        if (!Wheel.Precise(pt)) { GoBack(); return; }
+        if (_leaving || _dragging) return;
+        var d = pt.Properties.MouseWheelDelta;
+        _fling = default;
+        if (pt.Properties.IsHorizontalMouseWheel) _eyeX.Snap(_eyeX.X + d / _zoom.X);
+        else _eyeY.Snap(_eyeY.X - d / _zoom.X);
+        Place();
+        Run(true);
     }
 
     private void OnMoved(object sender, PointerRoutedEventArgs e)

@@ -596,7 +596,11 @@ public sealed partial class MainWindow : Window
         Glass.Fluent = false;
         OpenPlayer();
         await Task.Delay(800);
-        await Player.SmokeAsync();
+        await Player.SmokeAsync(Shot);
+        // 灵动背景, which the walk-through leaves on: twice, a second apart, to see it drift.
+        Shot("player-dynamic");
+        await Task.Delay(1000);
+        Shot("player-dynamic-later");
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(700, 700));
         await Task.Delay(300);
         Player.NextLayout();

@@ -50,25 +50,8 @@
                 <StackPanel x:Name="Buttons" Orientation="Horizontal">
                     <Button x:Name="TranslateButton" Click="OnTranslate" Style="{StaticResource BarButtonStyle}" Width="40"
                             ToolTipService.ToolTip="翻译">
-                        <!-- The 中/A mark: each click turns it half a turn clockwise, 中 and A staying upright. -->
-                        <Grid x:Name="TranslateMark" Width="20" Height="20" RenderTransformOrigin="0.5,0.5">
-                            <Grid.RenderTransform>
-                                <RotateTransform x:Name="TranslateTurn" Angle="0" />
-                            </Grid.RenderTransform>
-                            <Ellipse Stroke="{ThemeResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" StrokeDashArray="5,3" />
-                            <TextBlock x:Name="MarkZh" Text="中" FontSize="9" FontWeight="Bold" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                       Margin="1,0,0,0" RenderTransformOrigin="0.5,0.5">
-                                <TextBlock.RenderTransform>
-                                    <RotateTransform x:Name="MarkZhTurn" />
-                                </TextBlock.RenderTransform>
-                            </TextBlock>
-                            <TextBlock x:Name="MarkA" Text="A" FontSize="9" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                       Margin="0,0,2,0" RenderTransformOrigin="0.5,0.5">
-                                <TextBlock.RenderTransform>
-                                    <RotateTransform x:Name="MarkATurn" />
-                                </TextBlock.RenderTransform>
-                            </TextBlock>
-                        </Grid>
+                        <!-- 6.52's 中/A mark: each click turns it half a turn clockwise, 中 and A staying upright. -->
+                        <local:TranslateMark x:Name="Mark" />
                     </Button>
                     <Button x:Name="LayoutButton" Click="OnLayout" Style="{StaticResource BarButtonStyle}" Width="40">
                         <Grid x:Name="LayoutSlot" />

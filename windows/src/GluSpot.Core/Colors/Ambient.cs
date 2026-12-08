@@ -51,6 +51,28 @@ public static class Ambient
         return new Rgb(c.R * lo, c.G * lo, c.B * lo);
     }
 
+    /// <summary>The closed contour of one blob at <paramref name="t"/> seconds: ten points, to be joined by cubics
+    /// (Ambient.contour on the Mac).</summary>
+    public static (double X, double Y)[] Contour(double width, double height, int index, double t, double strength)
+    {
+        double i = index, phase = 0.90 + i * 1.91;
+        var cx = 0.50 + 0.72 * Math.Sin(t * (0.16 + i * 0.009) + phase);
+        var cy = 0.56 + 0.76 * Math.Cos(t * (0.14 + i * 0.011) + phase * 1.45);
+        var rx = width * (0.35 + 0.085 * Math.Sin(t * 0.19 + phase)) * strength;
+        var ry = height * (0.30 + 0.10 * Math.Cos(t * 0.17 + phase)) * strength;
+        var turn = phase * 0.39 + t * 0.16 + 0.25 * Math.Sin(t * 0.11 + phase);
+        double ct = Math.Cos(turn), st = Math.Sin(turn);
+        var p = new (double X, double Y)[10];
+        for (var v = 0; v < 10; v++)
+        {
+            var a = v * 2 * Math.PI / 10;
+            var shape = 1 + 0.17 * Math.Sin(a * 3 + phase + t * 0.19) + 0.12 * Math.Cos(a * 2 - phase + t * 0.13) + 0.06 * Math.Sin(a * 5 + phase * 0.5 - t * 0.11);
+            double x = rx * shape * Math.Cos(a), y = ry * shape * Math.Sin(a);
+            p[v] = (width * cx + x * ct - y * st, height * cy + x * st + y * ct);
+        }
+        return p;
+    }
+
     /// <summary>One blob at <paramref name="t"/> seconds: its centre, radii and turn (radians), the parameters
     /// of the Apple app's ten-point contour without the small wobble of its edge.</summary>
     public static (double X, double Y, double Rx, double Ry, double Turn) Shape(double width, double height, int index, double t, double strength)

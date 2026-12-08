@@ -31,7 +31,7 @@ public sealed partial class MainCover : Grid
         {
             var dir = i == 0 ? 1 : -1;
             var c = new CoverView(behind[i], corner, 400) { Width = size, Height = size, Opacity = Math.Min(1, s * 3) };
-            c.WithShadow(12, (float)(0.16 * s), 3);
+            // No composition shadow: it does not turn with the card, and its black casting shape shows as a square.
             c.RenderTransformOrigin = new Point(0.5, 0.5);
             c.RenderTransform = new CompositeTransform
             {
@@ -156,12 +156,48 @@ public sealed partial class ListScaffold : Grid
         if (arts.Count < 3) return;
         var band = TopInset + 300;
         var g = new Grid { Height = band, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Opacity = 0 };
-        g.Children.Add(new CoverStream(arts));
-        // The mask of the Mac (.55, .62, .3, clear down the band) drawn as the page's own colour over the covers.
-        var veil = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        foreach (var (at, keep) in new[] { (0.0, 0.55), (0.35, 0.62), (0.72, 0.3), (1.0, 0.0) })
-            veil.GradientStops.Add(new GradientStop { Offset = at, Color = Ink.Ui(Ink.Page, 1 - keep) });
-        g.Children.Add(new Border { Background = veil });
+        // The Mac's mask (.55, .62, .3, clear down the band) as a real alpha mask: the covers themselves fade out,
+        // so whatever is behind the page (灵动, 纯色, the sea) shows through and the band has no edge. The stream
+        // is drawn only through the mask; its own copy sits in a holder too faint to see (at 0 the compositor skips it,
+        // and the mask would have nothing to show).
+        var stream = new CoverStream(arts);
+        var holder = new Grid { Opacity = 0.004 };
+        holder.Children.Add(stream);
+        g.Children.Add(holder);
+        var masked = new Grid();
+        g.Children.Add(masked);
+        g.Loaded += (_, _) =>
+        {
+            try
+            {
+                var c = CompositionTarget.GetCompositorForCurrentThread();
+                var surface = c.CreateVisualSurface();
+                surface.SourceVisual = ElementCompositionPreview.GetElementVisual(stream);
+                var source = c.CreateSurfaceBrush(surface);
+                source.Stretch = CompositionStretch.None;
+                source.HorizontalAlignmentRatio = 0;
+                source.VerticalAlignmentRatio = 0;
+                var mask = c.CreateLinearGradientBrush();
+                mask.StartPoint = new Vector2(0.5f, 0);
+                mask.EndPoint = new Vector2(0.5f, 1);
+                foreach (var (at, keep) in new[] { (0f, 0.55), (0.35f, 0.62), (0.72f, 0.3), (1f, 0.0) })
+                    mask.ColorStops.Add(c.CreateColorGradientStop(at, global::Windows.UI.Color.FromArgb((byte)Math.Round(keep * 255), 255, 255, 255)));
+                var brush = c.CreateMaskBrush();
+                brush.Source = source;
+                brush.Mask = mask;
+                var sprite = c.CreateSpriteVisual();
+                sprite.Brush = brush;
+                ElementCompositionPreview.SetElementChildVisual(masked, sprite);
+                g.SizeChanged += (_, e) =>
+                {
+                    var size = new Vector2((float)e.NewSize.Width, (float)e.NewSize.Height);
+                    surface.SourceSize = size;
+                    sprite.Size = size;
+                };
+                surface.SourceSize = sprite.Size = new Vector2((float)g.ActualWidth, (float)g.ActualHeight);
+            }
+            catch (Exception e) { CrashLog.Write("cover-stream mask", e); }
+        };
         g.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromSeconds(1.2) };
         _stream = g;
         Children.Insert(0, g);
