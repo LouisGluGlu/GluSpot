@@ -200,23 +200,35 @@ public sealed partial class MainWindow : Window
     {
         SystemBackdrop = new TransparentBackdrop();
         var h = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        int none = unchecked((int)0xFFFFFFFE), square = 1;
-        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 34, ref none, 4);
-        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 33, ref square, 4);
+        // The see-through backdrop alone left the corners black: as the island does, the frame is pulled over the
+        // whole window and the class erases in black, which the frame shows as clear.
+        int noBackdrop = 1;
+        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 38, ref noBackdrop, 4);
+        var all = new GluSpot.Windows.Island.Native.MARGINS { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        GluSpot.Windows.Island.Native.DwmExtendFrameIntoClientArea(h, ref all);
+        GluSpot.Windows.Island.Native.SetClassLongPtr(h, GluSpot.Windows.Island.Native.GCLP_HBRBACKGROUND,
+            GluSpot.Windows.Island.Native.GetStockObject(GluSpot.Windows.Island.Native.BLACK_BRUSH));
         Canvas.SetZIndex(_rim, 10_000);
         Root.Children.Add(_rim);
         Root.SizeChanged += (_, _) => Shape();
         AppWindow.Changed += (_, e) => { if (e.DidPresenterChange || e.DidSizeChange) Shape(); };
         Ink.Changed += Shape;
+        Glass.StyleChanged += Shape;
     }
 
     private void Shape()
     {
         var square = IsFullScreen || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
-        var r = (float)(square ? 0 : WindowCorner);
+        // 界面风格 Fluent: the window is Windows' own, its corner and border the system's (8, as every other window).
+        var fluent = Glass.Fluent;
+        var h = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        int border = fluent ? unchecked((int)0xFFFFFFFF) : unchecked((int)0xFFFFFFFE), corner = fluent ? 2 : 1;
+        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 34, ref border, 4);
+        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 33, ref corner, 4);
+        var r = (float)(square || fluent ? 0 : WindowCorner);
         Frame.CornerRadius = new CornerRadius(r);
         _rim.RadiusX = _rim.RadiusY = r;
-        _rim.Stroke = new SolidColorBrush(square ? Colors.Transparent : Ink.Dark ? global::Windows.UI.Color.FromArgb(40, 255, 255, 255) : global::Windows.UI.Color.FromArgb(30, 0, 0, 0));
+        _rim.Stroke = new SolidColorBrush(square || fluent ? Colors.Transparent : Ink.Dark ? global::Windows.UI.Color.FromArgb(40, 255, 255, 255) : global::Windows.UI.Color.FromArgb(30, 0, 0, 0));
     }
 
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;

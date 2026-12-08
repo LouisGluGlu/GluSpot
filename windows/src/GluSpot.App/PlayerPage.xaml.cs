@@ -49,6 +49,10 @@ public sealed partial class PlayerPage : UserControl
     public PlayerPage()
     {
         InitializeComponent();
+        foreach (var e in new FrameworkElement[] { Lyrics, TopBar, Header, ControlCard }) e.SizeChanged += (_, _) => LyricEdges();
+        Lyrics.LayoutUpdated += (_, _) => { if (_edgesDue) { _edgesDue = false; LyricEdges(); } };
+        Header.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => _edgesDue = true);
+        Side.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => _edgesDue = true);
         BuildChrome();
         var ui = DispatcherQueue.GetForCurrentThread();
         // Playing, words fill and rise once a frame, in step with the screen (the Mac's TimelineView), not on a
@@ -539,6 +543,20 @@ public sealed partial class PlayerPage : UserControl
     /// <summary>The phone's portrait page (PlayerPage.middle / controls) for a narrow window: the cover as wide as the page
     /// allows with the title left-aligned under it; with lyrics or the queue a 56 cover and the song in a row at the top;
     /// the controls on a card 20 from the sides and 12 from the bottom, corners 30, the three keys sharing its width.</summary>
+    /// <summary>The lyrics fade out below the page's keys (and the narrow header) and above its control card.</summary>
+    private bool _edgesDue = true;
+
+    private void LyricEdges()
+    {
+        if (Lyrics.ActualHeight <= 0 || Lyrics.XamlRoot is null) return;
+        double Bottom(FrameworkElement e) => e.Visibility == Visibility.Visible && e.ActualHeight > 0
+            ? e.TransformToVisual(Lyrics).TransformPoint(new global::Windows.Foundation.Point(0, e.ActualHeight)).Y : 0;
+        var top = Math.Max(Bottom(TopBar), Bottom(Header));
+        var card = ControlCard.Visibility == Visibility.Visible && ControlCard.ActualHeight > 0
+            ? Lyrics.ActualHeight - ControlCard.TransformToVisual(Lyrics).TransformPoint(default).Y : 0;
+        Lyrics.Insets(top + 4, card + 4);
+    }
+
     private void PhoneForm(bool narrow, bool side, double w, double h)
     {
         ControlCard.Margin = narrow ? new Thickness(20, 0, 20, 12) : new Thickness(20, 0, 20, 18);

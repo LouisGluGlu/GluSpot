@@ -40,12 +40,24 @@ public sealed partial class LyricsView : UserControl
     public Func<int> Position { get; set; } = () => 0;
     public event EventHandler<int>? SeekRequested;
 
+    /// <summary>How much of the view's top and bottom the page covers (its keys, its control card): the rows fade out
+    /// before they reach them instead of showing through.</summary>
+    public void Insets(double top, double bottom)
+    {
+        _view.InsertScalar("T", (float)Math.Max(0, top));
+        _view.InsertScalar("B", (float)Math.Max(0, bottom));
+    }
+
     private sealed class Row
     {
         public required LyricLine Line { get; init; }
         public required StackPanel Panel { get; init; }
         public required BlurText Main { get; init; }
-        public required TextBlock Aside { get; init; }
+        public required BlurText Aside { get; init; }
+        /// <summary>When the aside is read (its own clock), and whether it has been: read, it rests blurred.</summary>
+        public (int Start, int End) AsideAt { get; init; }
+        public bool AsideDone { get; set; }
+        public AsideDissolve? AsideDust { get; set; }
         public required BlurText Translation { get; init; }
         public bool Current { get; set; }
         public required LyricLine? Next { get; init; }
@@ -73,6 +85,8 @@ public sealed partial class LyricsView : UserControl
     {
         _view = _c.CreatePropertySet();
         _view.InsertScalar("H", 1);
+        _view.InsertScalar("T", 0);
+        _view.InsertScalar("B", 0);
         _stack.LayoutUpdated += (_, _) => Places();
         _stack.Children.Add(_top);
         _stack.Children.Add(_bottom);
@@ -159,12 +173,16 @@ public sealed partial class LyricsView : UserControl
     {
         var brush = new SolidColorBrush(_ink);
         var main = new BlurText(new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush });
-        var aside = new TextBlock
+        // The bracketed vocal: smaller, in the unread ink, the line's own weight (MacLyricsView.aside).
+        var aside = new BlurText(new TextBlock
         {
             Text = line.Aside,
             Foreground = new SolidColorBrush(Color.FromArgb((byte)(GluSpot.Core.Lyrics.Reading.Unread * 255), _ink.R, _ink.G, _ink.B)),
-            FontSize = _size * 0.84, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
+            FontSize = _size * 0.84, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords,
+        })
+        {
             Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Left,
         };
         var translation = new BlurText(new TextBlock
         {
@@ -198,7 +216,7 @@ public sealed partial class LyricsView : UserControl
         _scrolled ??= ElementCompositionPreview.GetScrollViewerManipulationPropertySet(_scroll);
         // Where the row's middle is drawn in the view, against the faded ends.
         const string at = "(p.Top + p.Half + s.Translation.Y + this.Target.Translation.Y)";
-        var fade = _c.CreateExpressionAnimation($"Clamp(Min({at} / (v.H * 0.12), (v.H - {at}) / (v.H * 0.1)), 0, 1)");
+        var fade = _c.CreateExpressionAnimation($"Clamp(Min(({at} - v.T) / (v.H * 0.12), (v.H - v.B - {at}) / (v.H * 0.1)), 0, 1)");
         fade.SetReferenceParameter("p", place);
         fade.SetReferenceParameter("s", _scrolled);
         fade.SetReferenceParameter("v", _view);
@@ -208,10 +226,11 @@ public sealed partial class LyricsView : UserControl
         var sum = _c.CreateExpressionAnimation("Vector3(0, m.M0 + m.M1 + m.M2 + m.M3, 0)");
         sum.SetReferenceParameter("m", moves);
         visual.StartAnimation("Translation", sum);
-        var row = new Row { Line = line, Next = next, Panel = panel, Main = main, Aside = aside, Translation = translation, Box = box, Visual = visual, Place = place, Moves = moves };
+        var row = new Row { Line = line, Next = next, Panel = panel, Main = main, Aside = aside, AsideAt = line.Aside.Length > 0 ? Reading.AsideWindow(line, next) : (0, 0), Translation = translation, Box = box, Visual = visual, Place = place, Moves = moves };
         panel.Tapped += (_, _) => { SeekRequested?.Invoke(this, line.StartMs); _browsing = false; _back.Stop(); };
         panel.PointerEntered += (_, _) => { if (_browsing) panel.Background = new SolidColorBrush(Color.FromArgb(15, _ink.R, _ink.G, _ink.B)); };
         panel.PointerExited += (_, _) => panel.Background = new SolidColorBrush(Colors.Transparent);
+        aside.SizeChanged += (_, _) => Centre(aside);
         panel.SizeChanged += (_, _) => panel.CenterPoint = new Vector3(0, (float)panel.ActualHeight / 2, 0);
         return row;
     }
@@ -241,28 +260,68 @@ public sealed partial class LyricsView : UserControl
         }
         else Hold();
         if (i >= 0 && i < _rows.Count) _rows[i].Reading?.Tick(pos);
-        // An aside reads on its own clock and may outlast its line: it glows whole as each part is read.
-        for (var k = Math.Max(0, i - 1); k <= Math.Min(_rows.Count - 1, i + 1); k++)
+        // An aside reads on its own clock and may outlast its line: it glows whole as each part is read, then breaks
+        // into grains (MacAsideDissolve) and rests blurred where it was read.
+        for (var k = 0; k < _rows.Count; k++)
         {
             var r = _rows[k];
             if (r.Line.Aside.Length == 0) continue;
-            var live = Reading.AsideLive(r.Line, r.Next, pos);
-            if (live && r.AsideReading is null)
+            var w = r.AsideAt;
+            var near = k >= i - 2 && k <= i + 2;
+            var stage = !near || !Reading.AsideLive(r.Line, r.Next, pos) ? 0 : pos < w.End ? 1 : pos < w.End + Reading.DissolveMs ? 2 : 0;
+            Aside(r, stage);
+            if (stage == 1) r.AsideReading?.Tick(pos);
+            else if (stage == 2 && r.AsideDust is { } dust) dust.Phase = (pos - w.End) / (double)Reading.DissolveMs;
+            var done = pos >= w.End;
+            if (done != r.AsideDone)
             {
-                r.AsideReading = new ReadingLine { Margin = r.Aside.Margin };
-                r.AsideReading.Set(Reading.AsideUnits(r.Line, Reading.AsideWindow(r.Line, r.Next)), r.Aside.FontSize, _ink, bloom: true);
-                r.Panel.Children.Insert(r.Panel.Children.IndexOf(r.Aside) + 1, r.AsideReading);
-                r.Aside.Visibility = Visibility.Collapsed;
+                r.AsideDone = done;
+                Rest(r);
             }
-            else if (!live && r.AsideReading is not null)
-            {
-                r.Panel.Children.Remove(r.AsideReading);
-                r.AsideReading = null;
-                r.Aside.Visibility = Visibility.Visible;
-            }
-            r.AsideReading?.Tick(pos);
         }
     }
+
+    /// <summary>Puts up what the aside is now: plain (0), read word by word (1) or breaking into grains (2).</summary>
+    private void Aside(Row r, int stage)
+    {
+        var now = r.AsideReading is not null ? 1 : r.AsideDust is not null ? 2 : 0;
+        if (now == stage) return;
+        if (r.AsideReading is not null) { r.Panel.Children.Remove(r.AsideReading); r.AsideReading = null; }
+        if (r.AsideDust is not null) { r.Panel.Children.Remove(r.AsideDust); r.AsideDust = null; }
+        var at = r.Panel.Children.IndexOf(r.Aside) + 1;
+        if (stage == 1)
+        {
+            r.AsideReading = new ReadingLine { Margin = r.Aside.Margin };
+            r.AsideReading.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
+            r.Panel.Children.Insert(at, r.AsideReading);
+        }
+        else if (stage == 2)
+        {
+            r.AsideDust = new AsideDissolve(r.Line.Aside, r.Aside.Text.FontSize, _ink, r.Aside.Text.FontWeight) { Margin = r.Aside.Margin };
+            r.AsideDust.SizeChanged += (o, _) => Centre((FrameworkElement)o);
+            Lifted(r.AsideDust, true);
+            r.Panel.Children.Insert(at, r.AsideDust);
+        }
+        r.Aside.Visibility = stage == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>A read aside rests a little up and a little larger (Reading.sparseGrowth), blurred.</summary>
+    private void Rest(Row r)
+    {
+        Lifted(r.Aside, r.AsideDone);
+        r.Aside.Radius = r.AsideDone ? Math.Max(3, r.Main.Radius) : r.Main.Radius;
+    }
+
+    private void Lifted(FrameworkElement e, bool on)
+    {
+        var size = _size * 0.84;
+        e.Translation = new Vector3(0, on ? -(float)(size * 0.08) : 0, 0);
+        var g = on ? 1 + (float)Reading.SparseGrowth : 1f;
+        e.Scale = new Vector3(g, g, 1);
+        Centre(e);
+    }
+
+    private static void Centre(FrameworkElement e) => e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
 
     private void Restyle()
     {
@@ -284,6 +343,7 @@ public sealed partial class LyricsView : UserControl
             var blur = current || _browsing || distance > 8 ? 0 : Reading.Blur(distance) * 0.5;
             r.Main.Radius = blur;
             r.Translation.Radius = blur;
+            if (r.Line.Aside.Length > 0) r.Aside.Radius = r.AsideDone ? Math.Max(3, blur) : blur;
             // The sung line is read word by word; the others are plain text.
             if (current && r.Reading is null)
             {
@@ -311,7 +371,7 @@ public sealed partial class LyricsView : UserControl
         foreach (var r in _rows)
         {
             r.Main.Text.FontSize = _size;
-            r.Aside.FontSize = _size * 0.84;
+            r.Aside.Text.FontSize = _size * 0.84;
             r.Aside.Margin = new Thickness(0, _size * 0.18, 0, 0);
             r.Translation.Text.FontSize = _size * 0.5;
             r.Translation.Margin = new Thickness(0, _size * 0.25, 0, 0);
@@ -320,8 +380,9 @@ public sealed partial class LyricsView : UserControl
             if (r.AsideReading is { } a)
             {
                 a.Margin = r.Aside.Margin;
-                a.Set(Reading.AsideUnits(r.Line, Reading.AsideWindow(r.Line, r.Next)), r.Aside.FontSize, _ink, bloom: true);
+                a.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
             }
+            if (r.AsideDust is not null) { r.Panel.Children.Remove(r.AsideDust); r.AsideDust = null; r.Aside.Visibility = Visibility.Visible; }
         }
     }
 
