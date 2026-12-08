@@ -362,6 +362,9 @@ public sealed partial class MainWindow : Window
     /// <summary>The top strip is the window's title bar, dragged by the system itself (snapping, double-click and all):
     /// the strip, the gaps and the capsules' own edges. Only what takes a click is cut out of it, so most of a capsule
     /// drags too.</summary>
+    /// <summary>The last pass-through rects (physical pixels in the window), for the walk-through's check.</summary>
+    private List<global::Windows.Graphics.RectInt32> _passed = [];
+
     private void Passthrough()
     {
         if (Content.XamlRoot is not { } root) return;
@@ -371,10 +374,15 @@ public sealed partial class MainWindow : Window
         foreach (var e in hits)
         {
             if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0 || e.XamlRoot is null) continue;
-            var at = e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            // The player page's keys are measured against the page, not the window: while it slides in it is moved
+            // off by its own height, and rects taken then left its close key under the caption (no click reached it).
+            var at = Player.IsOpen
+                ? e.TransformToVisual(Player).TransformPoint(new global::Windows.Foundation.Point(Player.ActualOffset.X, Player.ActualOffset.Y))
+                : e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
             rects.Add(new global::Windows.Graphics.RectInt32((int)Math.Floor(at.X * scale), (int)Math.Floor(at.Y * scale),
                 (int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)));
         }
+        _passed = rects;
         Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
     }
 
@@ -686,6 +694,14 @@ public sealed partial class MainWindow : Window
         Glass.Fluent = false;
         OpenPlayer();
         await Task.Delay(800);
+        {
+            // The player's close key must take clicks once the page has slid in (its rect inside the window).
+            var k = Content.XamlRoot!.RasterizationScale;
+            var cx = (int)(45 * k);
+            var cy = (int)(34 * k);
+            var hit = _passed.Any(r => cx >= r.X && cx < r.X + r.Width && cy >= r.Y && cy < r.Y + r.Height);
+            CrashLog.Write("smoke", $"player close key passes clicks: {hit} ({string.Join("; ", _passed.Select(r => $"{r.X},{r.Y} {r.Width}x{r.Height}"))})");
+        }
         await Player.SmokeAsync(Shot);
         // 灵动背景, which the walk-through leaves on: twice, a second apart, to see it drift.
         Shot("player-dynamic");

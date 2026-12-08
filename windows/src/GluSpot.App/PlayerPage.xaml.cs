@@ -60,7 +60,10 @@ public sealed partial class PlayerPage : UserControl
         _idle.Interval = TimeSpan.FromSeconds(5);
         _idle.IsRepeating = false;
         _idle.Tick += (_, _) => { if (App.Playback.IsPlaying) ShowChrome(false); };
-        Lyrics.Position = () => (int)App.Playback.Position.TotalMilliseconds;
+        // The player reports its position coarsely and with jitter: words would rise in steps and twitch back.
+        var smooth = new GluSpot.Core.Playback.SmoothClock();
+        var steady = System.Diagnostics.Stopwatch.StartNew();
+        Lyrics.Position = () => (int)smooth.Read(App.Playback.Position.TotalMilliseconds, steady.Elapsed.TotalMilliseconds, App.Playback.IsPlaying);
         Sea.Position = Lyrics.Position;
         Lyrics.SeekRequested += (_, ms) => App.Playback.Seek(TimeSpan.FromMilliseconds(ms));
         Lyrics.ShowTranslation = App.Settings.ShowTranslation;
@@ -177,9 +180,11 @@ public sealed partial class PlayerPage : UserControl
     /// <summary>CI's walk-through (<c>--smoke</c>): sample lyrics, every layout, the clock and the translation mark.</summary>
     public async Task SmokeAsync(Action<string>? shot = null)
     {
-        _sheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(
-            "[0,2000](0,1000,0)你(1000,1000,0)好 (High)\n[2500,2000](2500,1000,0)Hello (3500,1000,0)world",
-            "", "[00:00.00]你好\n[00:02.50]世界"));
+        _smoking = true;
+        // Enough lines to reach both faded ends of the view.
+        var yrc = "[0,2000](0,1000,0)你(1000,1000,0)好 (High)\n[2500,2000](2500,1000,0)Hello (3500,1000,0)world\n"
+            + string.Join("\n", Enumerable.Range(0, 14).Select(i => $"[{5000 + i * 2500},2000]({5000 + i * 2500},1000,0)Line ({6000 + i * 2500},1000,0){i + 3}"));
+        _sheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(yrc, "", "[00:00.00]你好\n[00:02.50]世界"));
         Lyrics.SetLyrics(_sheet);
         _layout = PlayerLayout.Lyrics;
         Apply();
@@ -189,6 +194,7 @@ public sealed partial class PlayerPage : UserControl
             await Task.Delay(100);
         }
         shot?.Invoke("lyrics");
+        CrashLog.Write("smoke", "lyrics: " + Lyrics.Describe());
         OnTranslate(this, new RoutedEventArgs());
         await Task.Delay(700);
         shot?.Invoke("lyrics-translate-turned");
@@ -221,6 +227,7 @@ public sealed partial class PlayerPage : UserControl
         Sea.SetDynamic(new List<GluSpot.Core.Colors.Swatch> { new(Rgb.Hsv(200, 0.7, 0.7), 0.6), new(Rgb.Hsv(20, 0.8, 0.8), 0.4) }, true, true);
         await Task.Delay(1200);
         if (_wall) OnWallLeave(this, EventArgs.Empty);
+        _smoking = false;
     }
 
     // 专辑块: only for a queue of more than ten songs (desktop spec; 私人漫游 comes with roaming).
@@ -339,7 +346,9 @@ public sealed partial class PlayerPage : UserControl
     // Layouts
 
     /// <summary>No lyrics: 专辑外歌词 shows the cover instead, and button one toggles 仅专辑封面 ↔ 播放列表.</summary>
-    private PlayerLayout Effective => _layout == PlayerLayout.Lyrics && App.Playback.Lyrics.Lines.Count == 0 ? PlayerLayout.Cover : _layout;
+    private PlayerLayout Effective => _layout == PlayerLayout.Lyrics && (_smoking ? _sheet! : App.Playback.Lyrics).Lines.Count == 0 ? PlayerLayout.Cover : _layout;
+    /// <summary>The walk-through shows made-up lyrics with no song playing.</summary>
+    private bool _smoking;
 
     public void NextLayout()
     {
@@ -422,7 +431,6 @@ public sealed partial class PlayerPage : UserControl
 
         Side.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         Lyrics.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
-        LyricsEdge.Visibility = Lyrics.Visibility;
         QueueList.Visibility = layout == PlayerLayout.Queue ? Visibility.Visible : Visibility.Collapsed;
         Header.Visibility = side && narrow ? Visibility.Visible : Visibility.Collapsed;
         CoverColumn.Visibility = side && narrow ? Visibility.Collapsed : Visibility.Visible;
@@ -470,50 +478,6 @@ public sealed partial class PlayerPage : UserControl
         if (side && !narrow) CoverColumn.Margin = new Thickness(0);
         ControlCard.Width = Math.Min(560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
         if (layout == PlayerLayout.Queue) ShowQueue();
-        if (layout == PlayerLayout.Lyrics) DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, EdgeMask);
-    }
-
-    private Microsoft.UI.Composition.CompositionVisualSurface? _edgeSurface;
-    private Microsoft.UI.Composition.SpriteVisual? _edgeSprite;
-
-    private void OnLyricsEdgeSized(object sender, SizeChangedEventArgs e) => EdgeMask();
-
-    /// <summary>MacLyricsView's mask (clear over the top 12 % and the bottom 10 %), done the other way round: WinUI
-    /// cannot mask a scrolling view without taking its input away, so the page's own background is laid over the
-    /// ends, opaque at the edge and gone by 12 % / 90 %. It is the live background, so the sea and blobs match.</summary>
-    private void EdgeMask()
-    {
-        var w = LyricsEdge.ActualWidth;
-        var h = LyricsEdge.ActualHeight;
-        if (w <= 0 || h <= 0 || Sea.ActualWidth <= 0) return;
-        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(LyricsEdge).Compositor;
-        if (_edgeSurface is null)
-        {
-            _edgeSurface = c.CreateVisualSurface();
-            _edgeSurface.SourceVisual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(Sea);
-            var source = c.CreateSurfaceBrush(_edgeSurface);
-            source.Stretch = Microsoft.UI.Composition.CompositionStretch.None;
-            source.HorizontalAlignmentRatio = 0;
-            source.VerticalAlignmentRatio = 0;
-            var mask = c.CreateLinearGradientBrush();
-            mask.StartPoint = new Vector2(0.5f, 0);
-            mask.EndPoint = new Vector2(0.5f, 1);
-            var clear = Color.FromArgb(0, 255, 255, 255);
-            mask.ColorStops.Add(c.CreateColorGradientStop(0, Microsoft.UI.Colors.White));
-            mask.ColorStops.Add(c.CreateColorGradientStop(0.12f, clear));
-            mask.ColorStops.Add(c.CreateColorGradientStop(0.9f, clear));
-            mask.ColorStops.Add(c.CreateColorGradientStop(1, Microsoft.UI.Colors.White));
-            var brush = c.CreateMaskBrush();
-            brush.Source = source;
-            brush.Mask = mask;
-            _edgeSprite = c.CreateSpriteVisual();
-            _edgeSprite.Brush = brush;
-            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(LyricsEdge, _edgeSprite);
-        }
-        var at = LyricsEdge.TransformToVisual(Sea).TransformPoint(default);
-        _edgeSurface.SourceOffset = new Vector2((float)at.X, (float)at.Y);
-        _edgeSurface.SourceSize = new Vector2((float)w, (float)h);
-        _edgeSprite!.Size = new Vector2((float)w, (float)h);
     }
 
     private float _coverScale = 1;
@@ -561,10 +525,48 @@ public sealed partial class PlayerPage : UserControl
 
     // Song
 
+    private string? _songId;
+    private int _songIndex = -1;
+
+    /// <summary>A song change pushes the cover and the title in from the side it came from: from the right for a
+    /// later song, from the left for an earlier one (the phone's `.push`, .compose(0.86, 340) / (0.86, 380)).</summary>
+    private void Push(int direction, ImageSource? oldCover)
+    {
+        var w = (float)Math.Max(1, Cover.ActualWidth);
+        CoverOld.Source = oldCover;
+        CoverOld.Visibility = oldCover is null ? Visibility.Collapsed : Visibility.Visible;
+        CoverOld.Translation = Vector3.Zero;
+        Motion.To(CoverOld, "Translation", new Vector3(-direction * w, 0, 0), Spring.Compose(0.86, 340));
+        CoverImage.Translation = new Vector3(direction * w, 0, 0);
+        Motion.To(CoverImage, "Translation", Vector3.Zero, Spring.Compose(0.86, 340));
+        foreach (var t in new FrameworkElement[] { TitleBlock, Header })
+        {
+            t.Translation = new Vector3(direction * 48, 0, 0);
+            Motion.To(t, "Translation", Vector3.Zero, Spring.Compose(0.86, 380));
+            Motion.FadeIn(t, 260);
+        }
+    }
+
     private void Refresh()
     {
         var p = App.Playback;
         var song = p.Current;
+        if (song?.Id != _songId)
+        {
+            var index = p.Queue.Index;
+            var pushed = _songId is not null && song is not null && IsOpen;
+            var direction = _songIndex >= 0 && index >= 0 && index < _songIndex ? -1 : 1;
+            var old = CoverImage.Source;
+            _songId = song?.Id;
+            _songIndex = index;
+            if (pushed)
+            {
+                _coverUrl = song!.ArtworkUrl;
+                CoverImage.Source = Format.Cover(_coverUrl ?? "", 800);
+                HeaderImage.Source = Format.Cover(_coverUrl ?? "", 120);
+                Push(direction, old);
+            }
+        }
         SongTitle.Text = song?.Title ?? "未在播放";
         SongArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
         HeaderTitle.Text = SongTitle.Text;
@@ -644,7 +646,7 @@ public sealed partial class PlayerPage : UserControl
         else Sea.Set(App.Playback.Plan, App.Playback.Tint, sea, dark, mix);
         Lyrics.SetInk(ink);
         Marker();
-        if (!ReferenceEquals(_sheet, App.Playback.Lyrics))
+        if (!_smoking && !ReferenceEquals(_sheet, App.Playback.Lyrics))
         {
             _sheet = App.Playback.Lyrics;
             Lyrics.SetLyrics(_sheet);

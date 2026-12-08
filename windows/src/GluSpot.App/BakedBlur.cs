@@ -69,8 +69,11 @@ public sealed partial class BlurText : Grid
             try
             {
                 var room = Math.Ceiling(_radius * 3);
+                // Win2D measures a little wider than XAML: laid out at the XAML width the last word wrapped onto a line
+                // below the bitmap and vanished, so the layout (and the bitmap) get some slack.
+                var slack = Math.Ceiling(w * 0.06) + 6;
                 var device = CanvasDevice.GetSharedDevice();
-                var image = new CanvasImageSource(device, (float)(w + 2 * room), (float)(h + 2 * room), (float)(96 * scale));
+                var image = new CanvasImageSource(device, (float)(w + slack + 2 * room), (float)(h + 2 * room), (float)(96 * scale));
                 var family = Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
                 using var format = new CanvasTextFormat
                 {
@@ -79,7 +82,7 @@ public sealed partial class BlurText : Grid
                     FontFamily = family,
                     WordWrapping = Text.TextWrapping == TextWrapping.NoWrap ? CanvasWordWrapping.NoWrap : CanvasWordWrapping.WholeWord,
                 };
-                using var layout = new CanvasTextLayout(device, Text.Text, format, (float)w + 1, (float)h);
+                using var layout = new CanvasTextLayout(device, Text.Text, format, (float)(w + slack), (float)h);
                 using var text = new CanvasCommandList(device);
                 using (var d = text.CreateDrawingSession()) d.DrawTextLayout(layout, (float)room, (float)room, color);
                 using var blur = new GaussianBlurEffect { Source = text, BlurAmount = (float)_radius, BorderMode = EffectBorderMode.Soft };

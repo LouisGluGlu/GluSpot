@@ -103,7 +103,11 @@
                 <Border x:Name="Cover" CornerRadius="16" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Tapped="OnCoverTapped"
                         PointerWheelChanged="OnCoverWheel"
                         HorizontalAlignment="Center">
-                    <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                    <!-- The old cover stays to slide out as the new one pushes in (the phone's .push on a song change). -->
+                    <Grid>
+                        <Image x:Name="CoverOld" Stretch="UniformToFill" />
+                        <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                    </Grid>
                 </Border>
                 <StackPanel x:Name="TitleBlock" Spacing="4">
                     <TextBlock x:Name="SongTitle" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
@@ -129,8 +133,6 @@
 
             <Grid x:Name="Side" Grid.Column="1" Padding="0,0,40,0" Visibility="Collapsed">
                 <local:LyricsView x:Name="Lyrics" />
-                <!-- The lyrics' ends fade into the page: the background itself, shown over the top and bottom edges. -->
-                <Border x:Name="LyricsEdge" IsHitTestVisible="False" SizeChanged="OnLyricsEdgeSized" />
                 <ListView x:Name="QueueList" Visibility="Collapsed" SelectionMode="Single" Padding="0,20,0,150"
                           ItemTemplate="{StaticResource QueueTemplate}" DoubleTapped="OnQueueDoubleTapped" />
             </Grid>

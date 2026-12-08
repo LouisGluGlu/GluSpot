@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Hosting;
 using global::Windows.UI;
 
 namespace GluSpot.App;
@@ -50,10 +51,23 @@ public sealed partial class LyricsView : UserControl
         public required LyricLine? Next { get; init; }
         public ReadingLine? Reading { get; set; }
         public ReadingLine? AsideReading { get; set; }
+        /// <summary>The row's slot in the list: it carries the row's moves and its fade at the view's edges.</summary>
+        public required Border Box { get; init; }
+        public required Visual Visual { get; init; }
+        /// <summary>"Top" (in the list) and "Half" (height), kept current for the edge fade.</summary>
+        public required CompositionPropertySet Place { get; init; }
     }
+
+    private readonly Compositor _c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+    /// <summary>"H": the view's height, for the edge fade.</summary>
+    private readonly CompositionPropertySet _view;
+    private CompositionPropertySet? _scrolled;
 
     public LyricsView()
     {
+        _view = _c.CreatePropertySet();
+        _view.InsertScalar("H", 1);
+        _stack.LayoutUpdated += (_, _) => Places();
         _stack.Children.Add(_top);
         _stack.Children.Add(_bottom);
         _scroll.Content = _stack;
@@ -66,6 +80,7 @@ public sealed partial class LyricsView : UserControl
         _back.Tick += (_, _) => { _browsing = false; Restyle(); Follow(true); };
         SizeChanged += (_, e) =>
         {
+            _view.InsertScalar("H", (float)Math.Max(1, e.NewSize.Height));
             _top.Height = e.NewSize.Height * SungAt;
             _bottom.Height = e.NewSize.Height * 0.5;
             var size = Math.Min(40, Math.Max(24, e.NewSize.Width * 0.045));
@@ -73,7 +88,8 @@ public sealed partial class LyricsView : UserControl
             if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
             Follow(false);
         };
-        // The edges fade through the player page's mask over this view (PlayerPage.EdgeMask).
+        // The ends fade as MacLyricsView's mask does (clear over the top 12 % and the bottom 10 %): each row fades
+        // itself by where it is drawn, on the compositor, so nothing is laid over the page's background.
         _scroll.Padding = new Thickness(8, 0, 8, 0);
     }
 
@@ -127,7 +143,7 @@ public sealed partial class LyricsView : UserControl
             var line = lines[i];
             var row = MakeRow(line, i + 1 < lines.Count ? lines[i + 1] : null);
             _rows.Add(row);
-            _stack.Children.Insert(_stack.Children.Count - 1, row.Panel);
+            _stack.Children.Insert(_stack.Children.Count - 1, row.Box);
         }
         _shown = -2;
         Restyle();
@@ -166,7 +182,22 @@ public sealed partial class LyricsView : UserControl
         panel.Children.Add(main);
         panel.Children.Add(aside);
         panel.Children.Add(translation);
-        var row = new Row { Line = line, Next = next, Panel = panel, Main = main, Aside = aside, Translation = translation };
+        var box = new Border { Child = panel };
+        ElementCompositionPreview.SetIsTranslationEnabled(box, true);
+        var visual = ElementCompositionPreview.GetElementVisual(box);
+        visual.Properties.InsertVector3("Translation", Vector3.Zero);
+        var place = _c.CreatePropertySet();
+        place.InsertScalar("Top", 0);
+        place.InsertScalar("Half", 0);
+        _scrolled ??= ElementCompositionPreview.GetScrollViewerManipulationPropertySet(_scroll);
+        // Where the row's middle is drawn in the view, against the faded ends.
+        const string at = "(p.Top + p.Half + s.Translation.Y + this.Target.Translation.Y)";
+        var fade = _c.CreateExpressionAnimation($"Clamp(Min({at} / (v.H * 0.12), (v.H - {at}) / (v.H * 0.1)), 0, 1)");
+        fade.SetReferenceParameter("p", place);
+        fade.SetReferenceParameter("s", _scrolled);
+        fade.SetReferenceParameter("v", _view);
+        visual.StartAnimation("Opacity", fade);
+        var row = new Row { Line = line, Next = next, Panel = panel, Main = main, Aside = aside, Translation = translation, Box = box, Visual = visual, Place = place };
         panel.Tapped += (_, _) => { SeekRequested?.Invoke(this, line.StartMs); _browsing = false; _back.Stop(); };
         panel.PointerEntered += (_, _) => { if (_browsing) panel.Background = new SolidColorBrush(Color.FromArgb(15, _ink.R, _ink.G, _ink.B)); };
         panel.PointerExited += (_, _) => panel.Background = new SolidColorBrush(Colors.Transparent);
@@ -278,6 +309,57 @@ public sealed partial class LyricsView : UserControl
 
     private double Top(UIElement e) => e.TransformToVisual(_stack).TransformPoint(default).Y;
 
+    /// <summary>For the walk-through's log: where the sung row is and where the view is scrolled.</summary>
+    public string Describe()
+    {
+        var t = Math.Clamp(_shown, 0, Math.Max(0, _rows.Count - 1));
+        return _rows.Count == 0 ? "no rows" : $"shown {_shown} top {Top(_rows[t].Box):0} offset {_scroll.VerticalOffset:0} scrollable {_scroll.ScrollableHeight:0} height {ActualHeight:0} browsing {_browsing} translation {_rows[t].Visual.Properties.TryGetVector3("Translation", out var v)} {v}";
+    }
+
+    /// <summary>Each row's place in the list for its edge fade (rows stack, so a running sum).</summary>
+    private void Places()
+    {
+        var y = _top.ActualHeight;
+        double sung = -1;
+        for (var k = 0; k < _rows.Count; k++)
+        {
+            var r = _rows[k];
+            var h = r.Box.ActualHeight;
+            r.Place.InsertScalar("Top", (float)y);
+            r.Place.InsertScalar("Half", (float)(h / 2));
+            if (k == Math.Max(0, _shown)) sung = y;
+            y += h;
+        }
+        // Rows that change height after the view followed (the sung row becoming a reading line, a new text size, rows
+        // laid out late) would leave the sung line off its place: hold it there, without a move.
+        if (!_browsing && sung >= 0 && ActualHeight > 0 && _scroll.ScrollableHeight > 0)
+        {
+            var to = Math.Clamp(sung - ActualHeight * SungAt, 0, _scroll.ScrollableHeight);
+            if (Math.Abs(to - _scroll.VerticalOffset) > 1 && Math.Abs(to - _pinned) > 1)
+            {
+                _pinned = to;
+                _scroll.ChangeView(null, to, null, true);
+            }
+        }
+    }
+
+    /// <summary>The last offset asked for by <see cref="Places"/> (ChangeView lands a layout pass later).</summary>
+    private double _pinned = -1;
+
+    /// <summary>Carries a row from <paramref name="from"/> (px below its place) back to it on a spring.</summary>
+    private void Settle(Row r, float from, Spring s, TimeSpan delay = default)
+    {
+        r.Visual.Properties.InsertVector3("Translation", new Vector3(0, from, 0));
+        var a = _c.CreateSpringVector3Animation();
+        a.InitialValue = new Vector3(0, from, 0);
+        a.FinalValue = Vector3.Zero;
+        a.DampingRatio = (float)s.Damping;
+        a.Period = s.Period;
+        a.DelayTime = delay;
+        a.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+        r.Visual.StartAnimation("Translation", a);
+    }
+
     /// <summary>Runs <paramref name="change"/> (rows growing or shrinking), then carries the rows near the sung line
     /// from where they were to where they now are on the 翻译 spring, the sung line held at its place.</summary>
     private void Flip(Action change)
@@ -287,22 +369,20 @@ public sealed partial class LyricsView : UserControl
         var lo = Math.Max(0, target - 6);
         var hi = Math.Min(_rows.Count, target + 12);
         var before = new double[hi - lo];
-        for (var k = lo; k < hi; k++) before[k - lo] = Top(_rows[k].Panel) - _scroll.VerticalOffset;
+        for (var k = lo; k < hi; k++) before[k - lo] = Top(_rows[k].Box) - _scroll.VerticalOffset;
         change();
         _scroll.UpdateLayout();
         var to = _scroll.VerticalOffset;
         if (!_browsing)
         {
-            to = Math.Clamp(Top(_rows[target].Panel) - ActualHeight * SungAt, 0, Math.Max(0, _scroll.ScrollableHeight));
+            to = Math.Clamp(Top(_rows[target].Box) - ActualHeight * SungAt, 0, Math.Max(0, _scroll.ScrollableHeight));
             _scroll.ChangeView(null, to, null, true);
         }
         for (var k = lo; k < hi; k++)
         {
-            var p = _rows[k].Panel;
-            var d = (float)(before[k - lo] - (Top(p) - to));
+            var d = (float)(before[k - lo] - (Top(_rows[k].Box) - to));
             if (Math.Abs(d) < 0.5) continue;
-            p.Translation = new Vector3(0, d, 0);
-            Motion.To(p, "Translation", Vector3.Zero, Motion.LyricToggle);
+            Settle(_rows[k], d, Motion.LyricToggle);
         }
     }
 
@@ -312,27 +392,14 @@ public sealed partial class LyricsView : UserControl
         if (_browsing || _rows.Count == 0) return;
         var target = Math.Max(0, _shown);
         if (target >= _rows.Count) return;
-        var panel = _rows[target].Panel;
-        var y = panel.TransformToVisual(_stack).TransformPoint(default).Y;
+        var y = Top(_rows[target].Box);
         var to = Math.Clamp(y - ActualHeight * SungAt, 0, Math.Max(0, _scroll.ScrollableHeight));
         var delta = (float)(to - _scroll.VerticalOffset);
         _scroll.ChangeView(null, to, null, true);
         if (!animate || Math.Abs(delta) < 0.5) return;
         // The lines follow one after another on a spring (Apple Music's lyrics): each starts where it was and
         // settles, the ones further down a little later.
-        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
         for (var k = Math.Max(0, target - 6); k < Math.Min(_rows.Count, target + 12); k++)
-        {
-            var p = _rows[k].Panel;
-            p.Translation = new Vector3(0, delta, 0);
-            var a = c.CreateSpringVector3Animation();
-            a.Target = "Translation";
-            a.FinalValue = Vector3.Zero;
-            a.DampingRatio = (float)Motion.LyricFollow.Damping;
-            a.Period = Motion.LyricFollow.Period;
-            a.DelayTime = TimeSpan.FromMilliseconds(Math.Max(0, k - target + 1) * 32);
-            a.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
-            p.StartAnimation(a);
-        }
+            Settle(_rows[k], delta, Motion.LyricFollow, TimeSpan.FromMilliseconds(Math.Max(0, k - target + 1) * 32));
     }
 }
