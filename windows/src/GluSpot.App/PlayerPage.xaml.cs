@@ -107,7 +107,8 @@ public sealed partial class PlayerPage : UserControl
         CloseSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
 
         ControlCard.Children.Remove(CardContent);
-        ControlCard.Children.Add(Glass.Make(CardContent, 26));
+        _cardGlass = Glass.Make(CardContent, 26);
+        ControlCard.Children.Add(_cardGlass);
         Elapsed.Foreground = Remaining.Foreground = Ink.Secondary;
         QualityText.Foreground = Ink.Primary;
         QualityBadge.Background = Ink.Fill(10);
@@ -178,13 +179,25 @@ public sealed partial class PlayerPage : UserControl
     }
 
     /// <summary>CI's walk-through (<c>--smoke</c>): sample lyrics, every layout, the clock and the translation mark.</summary>
+    /// <summary>The walk-through's narrow pass: the made-up lyrics (<paramref name="lyrics"/>) or the cover alone.</summary>
+    private GluSpot.Core.Lyrics.LyricSheet? _smokeSheet;
+
+    public void SmokeLayout(bool lyrics)
+    {
+        _smoking = lyrics;
+        if (lyrics && _smokeSheet is { } sheet) { _sheet = sheet; Lyrics.SetLyrics(sheet); }
+        _layout = lyrics ? PlayerLayout.Lyrics : PlayerLayout.Cover;
+        Apply();
+        for (var i = 0; i < 3; i++) Lyrics.Tick();
+    }
+
     public async Task SmokeAsync(Action<string>? shot = null)
     {
         _smoking = true;
         // Enough lines to reach both faded ends of the view.
         var yrc = "[0,2000](0,1000,0)你(1000,1000,0)好 (High)\n[2500,2000](2500,1000,0)Hello (3500,1000,0)world\n"
             + string.Join("\n", Enumerable.Range(0, 14).Select(i => $"[{5000 + i * 2500},2000]({5000 + i * 2500},1000,0)Line ({6000 + i * 2500},1000,0){i + 3}"));
-        _sheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(yrc, "", "[00:00.00]你好\n[00:02.50]世界"));
+        _sheet = _smokeSheet = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(yrc, "", "[00:00.00]你好\n[00:02.50]世界"));
         Lyrics.SetLyrics(_sheet);
         _layout = PlayerLayout.Lyrics;
         Apply();
@@ -476,11 +489,32 @@ public sealed partial class PlayerPage : UserControl
             Grid.SetColumnSpan(ControlCard, 2);
         }
         if (side && !narrow) CoverColumn.Margin = new Thickness(0);
-        ControlCard.Width = Math.Min(560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
+        ControlCard.Width = Math.Min(narrow ? double.PositiveInfinity : 560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
+        PhoneForm(narrow, side, w, h);
         if (layout == PlayerLayout.Queue) ShowQueue();
     }
 
     private float _coverScale = 1;
+    private Border? _cardGlass;
+
+    /// <summary>The phone's portrait page (PlayerPage.middle / controls) for a narrow window: the cover as wide as the page
+    /// allows with the title left-aligned under it; with lyrics or the queue a 56 cover and the song in a row at the top;
+    /// the controls on a card 20 from the sides and 12 from the bottom, corners 30, the three keys sharing its width.</summary>
+    private void PhoneForm(bool narrow, bool side, double w, double h)
+    {
+        ControlCard.Margin = narrow ? new Thickness(20, 0, 20, 12) : new Thickness(20, 0, 20, 18);
+        if (_cardGlass is not null) Glass.SetRadius(_cardGlass, narrow ? 30 : 26);
+        Transport.Spacing = narrow ? Math.Max(36, (ControlCard.Width - 36) / 3 - 52) : 26 * 1.4;
+        Transport.Height = narrow ? 72 : 56;
+        SongTitle.FontSize = narrow ? 22 : 24;
+        if (!narrow || side) return;
+        var card = ControlCard.ActualHeight > 0 ? ControlCard.ActualHeight + 12 : 160;
+        var big = Math.Max(80, Math.Min(w - 64, h - card - 28 - 56 - 24));
+        SizeCover(big);
+        SetTitleAlign(center: false, big);
+        TitleBlock.Width = Math.Max(big, w - 64);
+        CoverColumn.Margin = new Thickness(0, 0, 0, card);
+    }
 
     /// <summary>The cover's size on a spring, started only when the target changes (restarting it on every refresh
     /// would throw away its speed).</summary>

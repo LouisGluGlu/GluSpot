@@ -46,6 +46,9 @@
             <Grid x:Name="IslandSlot" Grid.Column="2" />
         </Grid>
 
+        <!-- A narrow window is the phone (RootView.barsView, portrait): the play bar over the tab bar along the bottom. -->
+        <StackPanel x:Name="BottomBars" VerticalAlignment="Bottom" Margin="16,0,16,12" Spacing="10" Visibility="Collapsed" />
+
         <!-- Notices and errors, for a few seconds at the bottom (MacToast). -->
         <Grid x:Name="Toast" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,84" Opacity="0" IsHitTestVisible="False">
             <Grid.OpacityTransition>

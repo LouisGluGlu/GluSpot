@@ -59,7 +59,8 @@ public sealed partial class MainWindow : Window
         Divider.Fill = Ink.Fill(8);
         TabsSlot.Children.Add(_tabs);
         BarSlot.Children.Add(_bar);
-        BarHost.SizeChanged += (_, e) => BarSlot.Width = Math.Min(560, e.NewSize.Width);
+        BarHost.SizeChanged += (_, e) => { if (!_phone) BarSlot.Width = Math.Min(560, e.NewSize.Width); };
+        Root.SizeChanged += (_, e) => Arrange(e.NewSize.Width);
         _keys = new WindowKeys(glass: true);
         IslandSlot.Children.Add(_keys);
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
@@ -270,6 +271,45 @@ public sealed partial class MainWindow : Window
         if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
     }
 
+    /// <summary>Below this width the window is laid out as the phone in portrait (desktop spec § 2: "a landscape Android
+    /// GluSpot" — narrowed, it is the phone again).</summary>
+    public const double PhoneBelow = 760;
+    private bool _phone;
+
+    /// <summary>Phone: the tab bar and the play bar go to the bottom (the play bar over the tabs), the window keys stay at
+    /// the top right, and an opened page takes the whole width instead of the right pane.</summary>
+    private void Arrange(double width)
+    {
+        var phone = width < PhoneBelow;
+        if (phone == _phone) return;
+        _phone = phone;
+        TopBar.Children.Remove(TabsSlot);
+        BarHost.Children.Remove(BarSlot);
+        BottomBars.Children.Remove(BarSlot);
+        BottomBars.Children.Remove(TabsSlot);
+        if (phone)
+        {
+            BottomBars.Children.Add(BarSlot);
+            BottomBars.Children.Add(TabsSlot);
+            BarSlot.Width = double.NaN;
+            BarSlot.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+        else
+        {
+            TopBar.Children.Insert(1, TabsSlot);
+            BarHost.Children.Add(BarSlot);
+            BarSlot.HorizontalAlignment = HorizontalAlignment.Left;
+            BarSlot.Width = Math.Min(560, BarHost.ActualWidth);
+        }
+        _tabs.Phone(phone);
+        _bar.Phone(phone);
+        BottomBars.Visibility = phone ? Visibility.Visible : Visibility.Collapsed;
+        // The pages end above the bars, so their last rows can be reached.
+        Panes.Margin = new Thickness(0, 0, 0, phone ? 64 + 56 + 10 + 12 : 0);
+        if (LeftHost.Children.Count > 0) Show();
+        Passthrough();
+    }
+
     /// <summary>Opens a page: from the left pane it replaces the right one; from the right it moves that one left.</summary>
     public void Open(Route r)
     {
@@ -304,7 +344,21 @@ public sealed partial class MainWindow : Window
         var key = n >= 1 ? path[^1].Key : null;
         if (key != _rightKey && RightHost.Children.Count > 0 && RightHost.Children[0] is FrameworkElement old) Fade(old);
         if (key != _rightKey || n == 0) Detach(RightHost);
-        if (n >= 1)
+        if (n >= 1 && _phone)
+        {
+            // The phone pushes: the opened page alone, Esc / back returns.
+            LeftColumn.Width = new GridLength(0);
+            DividerColumn.Width = new GridLength(0);
+            RightColumn.Width = new GridLength(1, GridUnitType.Star);
+            Divider.Visibility = Visibility.Collapsed;
+            if (key != _rightKey)
+            {
+                var page = path[^1].Build(Pane.Right);
+                RightHost.Children.Add(page);
+                Motion.Arrive(page, 60, 0, Spring.Compose(0.9, 320), 260);
+            }
+        }
+        else if (n >= 1)
         {
             LeftColumn.Width = new GridLength(44, GridUnitType.Star);
             DividerColumn.Width = new GridLength(1);
@@ -712,8 +766,20 @@ public sealed partial class MainWindow : Window
         Player.NextLayout();
         Player.NextLayout();
         await Task.Delay(300);
-        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
+        // The phone's portrait form: a narrow window, the player with the cover and with lyrics, then the library.
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(460, 880));
+        await Task.Delay(600);
+        Player.SmokeLayout(lyrics: false);
+        await Task.Delay(700);
+        Shot("phone-player-cover");
+        Player.SmokeLayout(lyrics: true);
+        await Task.Delay(1200);
+        Shot("phone-player-lyrics");
+        Player.SmokeLayout(lyrics: false);
         ClosePlayer();
+        await Task.Delay(800);
+        Shot("phone-home");
+        AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         await Task.Delay(500);
         if (IslandWindow.Instance is { } island) await island.SmokeAsync();
         SelectTab(0);

@@ -24,6 +24,7 @@ public sealed partial class TabsBar : Grid
     private readonly Grid _row = new();
     private readonly Border _lens = new() { CornerRadius = new CornerRadius(21), Background = Ink.Fill(10) };
     private readonly List<(Grid Hit, IconView Icon, TextBlock Label)> _tabs = [];
+    private readonly Border _glass;
     private int _index;
     private bool _placed;
 
@@ -45,6 +46,7 @@ public sealed partial class TabsBar : Grid
             var icon = Icons.Make(Symbols[i], 15);
             var label = Ui.Text(Labels[i], 13, FontWeights.Medium);
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _contents.Add(content);
             content.Children.Add(icon);
             content.Children.Add(label);
             var hit = new Grid
@@ -62,7 +64,8 @@ public sealed partial class TabsBar : Grid
             _row.Children.Add(hit);
             _tabs.Add((hit, icon, label));
         }
-        Children.Add(Glass.Make(_row, 25));
+        _glass = Glass.Make(_row, 25);
+        Children.Add(_glass);
         _row.SizeChanged += (_, _) => Place();
         Ink.Changed += Paint;
         Glass.StyleChanged += Shape;
@@ -70,11 +73,38 @@ public sealed partial class TabsBar : Grid
         Paint();
     }
 
+    private readonly List<StackPanel> _contents = [];
+    private bool _phone;
+
+    /// <summary>The phone's tab bar (RootView.TabsBar) for a narrow window: across the bottom, 64 tall, the icon over its
+    /// label; otherwise the desktop's capsule beside the play bar.</summary>
+    public void Phone(bool on)
+    {
+        if (on == _phone) return;
+        _phone = on;
+        Width = on ? double.NaN : 330;
+        Height = on ? 64 : 50;
+        HorizontalAlignment = on ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+        foreach (var c in _contents)
+        {
+            c.Orientation = on ? Orientation.Vertical : Orientation.Horizontal;
+            c.Spacing = on ? 2 : 5;
+        }
+        foreach (var t in _tabs)
+        {
+            t.Icon.Size = on ? 20 : 15;
+            t.Label.FontSize = on ? 11 : 13;
+            t.Icon.HorizontalAlignment = on ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+        }
+        Glass.SetRadius(_glass, on ? 32 : 25);
+        Shape();
+    }
+
     /// <summary>Glass: the lens is a capsule, as on the Mac. Fluent: Windows 11's small corners (4 inside the card's 8),
     /// as a selected item in its navigation.</summary>
     private void Shape()
     {
-        var r = new CornerRadius(Glass.Fluent ? 4 : 21);
+        var r = new CornerRadius(Glass.Fluent ? 4 : _phone ? 28 : 21);
         _lens.CornerRadius = r;
         foreach (var t in _tabs) t.Hit.CornerRadius = r;
     }
@@ -141,6 +171,14 @@ public sealed partial class MusicBar : Grid
 
     /// <summary>What takes a click (the song, the keys); the capsule's edges drag the window.</summary>
     public IEnumerable<FrameworkElement> Hits => _hits;
+
+    /// <summary>The phone's mini player (RootView.MiniPlayer) for a narrow window: across the width, over the tab bar.</summary>
+    public void Phone(bool on)
+    {
+        Height = on ? 56 : 50;
+        MaxWidth = on ? double.PositiveInfinity : 560;
+        Glass.SetRadius(_glass, on ? 28 : 25);
+    }
 
     public MusicBar()
     {

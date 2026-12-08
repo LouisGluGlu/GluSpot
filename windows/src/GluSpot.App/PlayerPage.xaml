@@ -116,18 +116,18 @@
             </StackPanel>
 
             <!-- Narrow layouts' header: a small cover and the song; clicking it steps the layout. -->
-            <Grid x:Name="Header" Grid.ColumnSpan="2" VerticalAlignment="Top" Padding="22,8" ColumnSpacing="12" Visibility="Collapsed"
+            <Grid x:Name="Header" Grid.ColumnSpan="2" VerticalAlignment="Top" Padding="28,8" ColumnSpacing="12" Visibility="Collapsed"
                   Tapped="OnCoverTapped" Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="56" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Width="56" Height="56" CornerRadius="10" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                <Border Width="56" Height="56" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                     <Image x:Name="HeaderImage" Stretch="UniformToFill" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock x:Name="HeaderTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                    <TextBlock x:Name="HeaderArtist" FontSize="13" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="HeaderTitle" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="HeaderArtist" FontSize="14" Opacity="0.65" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
 

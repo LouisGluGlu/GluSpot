@@ -170,6 +170,16 @@ public static class Glass
         }
         Fit(new Size(host.ActualWidth, host.ActualHeight));
         host.SizeChanged += (_, e) => Fit(e.NewSize);
+        // A glass whose corners change (a bar growing into the phone's taller form) keeps its frost inside them.
+        host.RegisterPropertyChangedCallback(Border.CornerRadiusProperty, (_, _) =>
+            geo.CornerRadius = new Vector2((float)host.CornerRadius.TopLeft, (float)host.CornerRadius.TopLeft));
+    }
+
+    /// <summary>New corners for a glass made by <see cref="Make"/>.</summary>
+    public static void SetRadius(Border glass, double radius)
+    {
+        glass.Tag = radius;
+        Paint(glass);
     }
 
     private static void Paint(Border b)
