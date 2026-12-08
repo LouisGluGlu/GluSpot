@@ -133,6 +133,41 @@ public sealed class NeteaseApi(NcmClient client)
             o.Int("trackCount"), false)).ToList();
     }
 
+    // Artists and albums (apple/GluSpot/Net/Artists.swift)
+
+    public async Task<(ArtistInfo Info, IReadOnlyList<Song> Hot)> ArtistAsync(string id, CancellationToken ct = default)
+    {
+        var b = Ok(await Client.RequestAsync($"/api/v1/artist/{id}", [], NcmClient.Crypto.Weapi, ct));
+        var a = b.Obj("artist");
+        var info = new ArtistInfo(a.Str("id"), a.Str("name"), Art.Https(a.Str("picUrl").Length > 0 ? a.Str("picUrl") : a.Str("img1v1Url")),
+            a["alias"] is JsonArray al ? al.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList() : [],
+            a.Int("musicSize"), a.Int("albumSize"));
+        return (info, b.List("hotSongs").Select(ParseSong).ToList());
+    }
+
+    public async Task<IReadOnlyList<Album>> ArtistAlbumsAsync(string id, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync($"/api/artist/albums/{id}", new() { ["limit"] = 30, ["offset"] = 0, ["total"] = true }, NcmClient.Crypto.Weapi, ct))
+            .List("hotAlbums").Select(o => new Album(o.Str("id"), o.Str("name"), Art.Https(o.Str("picUrl")), o.Long("publishTime"), o.Int("size"))).ToList();
+
+    /// <summary>The short bio, then its sections.</summary>
+    public async Task<string> ArtistIntroAsync(string id, CancellationToken ct = default)
+    {
+        var b = Ok(await Client.RequestAsync("/api/artist/introduction", new() { ["id"] = id }, NcmClient.Crypto.Weapi, ct));
+        var parts = new[] { b.Str("briefDesc") }.Concat(b.List("introduction").Select(o => (o.Str("ti").Length == 0 ? "" : $"【{o.Str("ti")}】{Environment.NewLine}") + o.Str("txt")));
+        var gap = Environment.NewLine + Environment.NewLine;
+        return string.Join(gap, parts.Where(x => x.Trim().Length > 0));
+    }
+
+    /// <summary>An album's songs; a song without its own cover takes the album's.</summary>
+    public async Task<(Album Album, IReadOnlyList<Song> Songs)> AlbumAsync(string id, CancellationToken ct = default)
+    {
+        var b = Ok(await Client.RequestAsync($"/api/v1/album/{id}", [], NcmClient.Crypto.Weapi, ct));
+        var a = b.Obj("album");
+        var art = Art.Https(a.Str("picUrl"));
+        var album = new Album(a.Str("id"), a.Str("name"), art, a.Long("publishTime"), a.Int("size"));
+        return (album, b.List("songs").Select(ParseSong).Select(s => s.ArtworkUrl.Length == 0 ? s with { ArtworkUrl = art } : s).ToList());
+    }
+
     /// <summary>私人漫游 (网易云漫游), the default style: a few songs at a time.</summary>
     public async Task<IReadOnlyList<Song>> PersonalFmAsync(CancellationToken ct = default) =>
         Ok(await Client.RequestAsync("/api/v1/radio/get", [], NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();
@@ -248,6 +283,7 @@ public sealed class NeteaseApi(NcmClient client)
         return new Song(
             o.Str("id"), o.Str("name"), string.Join(" / ", artists.Select(a => a.Str("name"))),
             album.Str("name"), Art.Https(album.Str("picUrl")),
-            o.Present("dt") ? o.Int("dt") : o.Int("duration"), playable);
+            o.Present("dt") ? o.Int("dt") : o.Int("duration"), playable,
+            artists.FirstOrDefault()?.Str("id") ?? "", album.Str("id"));
     }
 }

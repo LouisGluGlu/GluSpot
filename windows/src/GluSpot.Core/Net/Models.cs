@@ -10,7 +10,15 @@ public sealed record Song(
     string Album,
     string ArtworkUrl,
     int DurationMs,
-    bool? Playable = null);
+    bool? Playable = null,
+    string ArtistId = "",
+    string AlbumId = "");
+
+/// <summary>An artist's head: name, picture and how much they have (ArtistInfo in Artists.swift).</summary>
+public sealed record ArtistInfo(string Id, string Name, string Avatar, IReadOnlyList<string> Alias, int SongCount, int AlbumCount);
+
+/// <summary>An album as an artist's page lists it.</summary>
+public sealed record Album(string Id, string Name, string ArtworkUrl, long PublishTime, int Size);
 
 public sealed record Playlist(string Id, string Title, string ArtworkUrl, int TrackCount, bool Owned);
 

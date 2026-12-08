@@ -475,26 +475,3 @@ public sealed partial class CoverStack : Canvas
         }
     }
 }
-
-/// <summary>Packing like iOS's Control Center (BlockPacking): each block takes the highest free place, leftmost on a tie.</summary>
-public static class BlockPacking
-{
-    public static (List<(int Col, double Top)> Spots, double Height) Place((int W, double Height)[] items, int cols, double gap)
-    {
-        var sky = new double[cols];
-        var output = new List<(int, double)>();
-        foreach (var item in items)
-        {
-            var w = Math.Min(cols, Math.Max(1, item.W));
-            var best = (Col: 0, Top: double.PositiveInfinity);
-            for (var x = 0; x <= cols - w; x++)
-            {
-                var top = sky.Skip(x).Take(w).Max();
-                if (top < best.Top - 0.5) best = (x, top);
-            }
-            for (var c = best.Col; c < best.Col + w; c++) sky[c] = best.Top + item.Height + gap;
-            output.Add(best);
-        }
-        return (output, Math.Max(0, sky.Max() - gap));
-    }
-}

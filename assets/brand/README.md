@@ -32,3 +32,11 @@ shrinking a pre-existing bitmap. PNG/ICO frames contain pixels only.
 
 Older brand files are historical assets. Default resolution and packaging no
 longer select them. User-selected custom icons retain their existing behavior.
+
+## The C# Windows app (6.53, `windows/`)
+
+`gluspot-cat.ico` is the same cat-and-wordmark icon as the Mac, iOS and Android
+apps (`apple/GluSpot/Assets.xcassets/AppIcon.appiconset/mac_512x512@2x.png`, its
+transparent margin trimmed), packed as PNG frames at 16–256 px. It is the C#
+app's exe, window, taskbar and tray icon. The GLU icons above stay with the
+Python app.

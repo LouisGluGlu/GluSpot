@@ -850,7 +850,6 @@ public static class Motion
         e.StartAnimation(fade);
     }
 
-    /// <summary>Fades <paramref name="e"/> up from clear over <paramref name="ms"/>, easing out.</summary>
     /// <summary>Fades <paramref name="e"/> out on the compositor (its Opacity property stays as it was).</summary>
     public static void FadeOut(UIElement e, int ms)
     {
@@ -862,6 +861,7 @@ public static class Motion
         e.StartAnimation(fade);
     }
 
+    /// <summary>Fades <paramref name="e"/> up from clear over <paramref name="ms"/>, easing out.</summary>
     public static void FadeIn(UIElement e, int ms)
     {
         var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();

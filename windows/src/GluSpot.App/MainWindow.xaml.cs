@@ -79,6 +79,12 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             AppWindow.Hide();
         };
+        // Minimised by any way (Win+Down, the taskbar, a shortcut) is the island too: off the taskbar, in the tray.
+        AppWindow.Changed += (_, e) =>
+        {
+            if (AppWindow.IsVisible && AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+                _ui.TryEnqueue(ShrinkToIsland);
+        };
         App.Playback.StateChanged += (_, _) => _ui.TryEnqueue(OnPlayback);
         App.Playback.ExtrasChanged += (_, _) => _ui.TryEnqueue(Restyle);
         Root.ActualThemeChanged += (_, _) => Restyle();
@@ -197,9 +203,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>变为灵动岛: the window steps aside and the island takes over.</summary>
+    /// <summary>最小化 is the island: the window leaves the screen and the taskbar; the tray icon and the island bring it
+    /// back. A minimised window is put back to normal first, so it comes back as it was.</summary>
     public void ShrinkToIsland()
     {
-        if (AppWindow.Presenter is OverlappedPresenter p) p.Minimize();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore(false);
+        AppWindow.Hide();
         IslandWindow.Instance?.Refresh();
     }
 
@@ -589,6 +598,14 @@ public sealed partial class MainWindow : Window
         catch (Exception e) { CrashLog.Write("smoke search", e); }
         await Task.Delay(2500);
         Shot("home");
+        if (_tabPages[0] is HomePage home)
+        {
+            home.SmokeEdit(true);
+            await Task.Delay(900);
+            Shot("home-edit");
+            home.SmokeEdit(false);
+            await Task.Delay(500);
+        }
         SelectTab(1);
         await Task.Delay(1200);
         Shot("lists");

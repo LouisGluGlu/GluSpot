@@ -101,7 +101,8 @@ public sealed partial class SongTable : UserControl
         Add("播放", () => Start(i));
         Add("下一首播放", () => _ = App.Playback.PlayNextAsync(s));
         var who = s.Artist.Split(" / ")[0].Trim();
-        if (who.Length > 0) Add($"歌手：{who}", () => App.Window?.SearchFor(who));
+        if (who.Length > 0) Add($"歌手：{who}", () => ArtistPages.OpenArtist(s));
+        if (s.AlbumId.Length > 0 && s.AlbumId != "0" && s.Album.Length > 0) Add($"专辑：{s.Album}", () => App.Window?.Open(ArtistPages.Album(s.AlbumId, s.Album, s.ArtworkUrl)));
         menu.Items.Add(new MenuFlyoutSeparator());
         var liked = App.Liked.Contains(s.Id);
         Add(liked ? "取消喜欢" : "喜欢", () => _ = App.ToggleLikeAsync(s), App.Account is not null);
