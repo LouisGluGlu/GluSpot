@@ -82,8 +82,8 @@ public static class IslandGeometry
             case IslandPlacement.Top:
             {
                 var h = (TopHeight + (m.Translated ? 15 : 0)) * k;
-                // E1/E2: locked to the centre; plain Windows keeps where it was dropped along the edge.
-                var cx = d.Env == HostEnv.Native && s.TopCenterRatio is { } r ? sc.Left + sc.Width * r : sc.CenterX;
+                // One place on every host: the middle of the top edge (decided 2026-12-08).
+                var cx = sc.CenterX;
                 var x = Math.Clamp(cx - wide / 2, sc.Left, sc.Right - wide);
                 return Box.At(x, sc.Top, wide, h);
             }

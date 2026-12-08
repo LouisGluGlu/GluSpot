@@ -41,8 +41,9 @@ public static class PlacementRules
         _ => mode,
     };
 
-    /// <summary>MyDockFinder's top band while dragging (§ 3.2): below the band is free; in it only the exact middle is
-    /// the centred top island and anywhere else is the status bar. <paramref name="probeX"/> is the island's centre.</summary>
+    /// <summary>MyDockFinder's top band while dragging (§ 3.2), as on the Mac: below the band is free; in it, the pointer
+    /// over where the centred top island hangs is the top island and anywhere else is the status bar.
+    /// <paramref name="probeX"/> is the pointer.</summary>
     /// <param name="u">Pixels per design unit (the monitor's scale).</param>
     public static IslandPlacement TopBandZone(Box screen, Box? finderBar, double topIslandWidth, double probeX, double anchorTop,
         double releaseY, IslandPlacement current, double u)
@@ -51,24 +52,25 @@ public static class PlacementRules
         var slopY = current == IslandPlacement.Free ? 14 * u : 22 * u;
         var probeY = Math.Min(anchorTop, releaseY);
         if (probeY > bandBottom + slopY) return IslandPlacement.Free;
-        return Centred(probeX, screen, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
+        return OverTop(probeX, screen, topIslandWidth, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
     }
 
-    /// <summary>The top island has one place, the middle of the screen: once its centre leaves that (a small band, a little
-    /// wider while it is the top island so the hand's tremble does not flip it), it is the status bar.</summary>
-    public static bool Centred(double centreX, Box screen, IslandPlacement current, double u) =>
-        Math.Abs(centreX - screen.CenterX) <= (current == IslandPlacement.Top ? 16 : 10) * u;
+    /// <summary>The top island has one place, the middle of the screen (macOS `MacIsland.zone`): the pointer over where it
+    /// hangs, with some slack (more while it is already the top island, so it does not flick at the edge), keeps it there;
+    /// anywhere else on the top edge is the status bar.</summary>
+    public static bool OverTop(double pointerX, Box screen, double topIslandWidth, IslandPlacement current, double u) =>
+        Math.Abs(pointerX - screen.CenterX) <= topIslandWidth / 2 + (current == IslandPlacement.Top ? 36 : 8) * u;
 
     /// <summary>Plain Windows while dragging (§ 3.3): near the top edge, only the middle is the top island and the
     /// sides are the status bar (as in MyDockFinder's band); touching the taskbar is the taskbar place; anywhere
     /// else free.</summary>
-    public static IslandPlacement NativeZone(Box screen, Box? taskbar, Box island, double topIslandWidth, IslandPlacement current, double u)
+    public static IslandPlacement NativeZone(Box screen, Box? taskbar, Box island, double pointerX, double topIslandWidth, IslandPlacement current, double u)
     {
         var near = current is IslandPlacement.Top or IslandPlacement.Finder ? 36 : 18;
         var snap = Math.Clamp(near * u, 18 * u, 84 * u);
         if (island.Top <= screen.Top + snap)
         {
-            return Centred(island.CenterX, screen, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
+            return OverTop(pointerX, screen, topIslandWidth, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
         }
         if (taskbar is { } t)
         {

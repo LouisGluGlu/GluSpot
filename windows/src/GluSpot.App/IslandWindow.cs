@@ -56,6 +56,15 @@ public sealed partial class IslandWindow : Window
     private readonly IslandRipples _ripples = new();
     private string? _rippleSong;
     private readonly Grid _shell = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    /// <summary>While open, the folded island's area still takes the pointer (under the card): a click there folds it,
+    /// as a click on the card's empty part does, so the click that opened it can close it from the same place.</summary>
+    private readonly Border _foldZone = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+        Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)), Visibility = Visibility.Collapsed,
+    };
+    /// <summary>The folded island's place on screen (pixels), kept while open.</summary>
+    private Box _foldRect;
     private readonly Border _glass = new() { BorderThickness = new Thickness(1), IsHitTestVisible = false };
     private readonly Border _glow = new() { BorderThickness = new Thickness(3), IsHitTestVisible = false };
     private readonly Border _face = new();
@@ -264,8 +273,11 @@ public sealed partial class IslandWindow : Window
         _shell.Children.Add(_ripples);
         _shell.Children.Add(_compact);
         _shell.Children.Add(_open);
+        _root.Children.Add(_foldZone);
         _root.Children.Add(_shadow);
         _root.Children.Add(_shell);
+        _foldZone.PointerPressed += (_, e) => e.Handled = true;
+        _foldZone.PointerReleased += (_, e) => { e.Handled = true; if (_expanded && !_dragging) Toggle(); };
 
         _shell.PointerPressed += OnPressed;
         _shell.PointerReleased += OnReleased;
@@ -491,7 +503,8 @@ public sealed partial class IslandWindow : Window
         if (_hidden || _desk is null) return;
         var d = _desk.Desk;
         var place = _dragging ? _preview : _place;
-        var compact = _dragging ? _dragRect : IslandGeometry.Compact(place, d, _measure, Stored);
+        // While carried it follows the pointer, except over the top island's place, where it is held in the middle (as on the Mac).
+        var compact = _dragging && place != IslandPlacement.Top ? _dragRect : IslandGeometry.Compact(place, d, _measure, Stored);
         if (!_dragging)
         {
             // Follow a bar that slides 1:1 (§ 5.1): the live rectangle against the resting one.
@@ -547,7 +560,7 @@ public sealed partial class IslandWindow : Window
         // Between places far apart (top ↔ a bar) the span outgrows the window: the window then follows the outline.
         var room = FixedSize();
         if (morphing && (span.Width + 2 * ShadowMargin(place) > room.Width || span.Height + 2 * ShadowMargin(place) > room.Height)) span = shown;
-        if (_expanded && IsBar(place)) span = span.Union(compact);
+        if (_expanded) span = span.Union(compact);
         var rect = Place(span.Inflate(m), d.Screen);
         if (rect.X != _drawn.X || rect.Y != _drawn.Y || rect.Width != _drawn.Width || rect.Height != _drawn.Height)
         {
@@ -563,7 +576,8 @@ public sealed partial class IslandWindow : Window
         // While the outline springs the clickable area is the whole span it moves in: a new window region every
         // frame made Windows redraw the whole window each time and the morph stutter.
         var hit = morphing ? span.Inflate(m) : shown.Inflate(m);
-        if (_expanded && IsBar(place) && !morphing) hit = hit.Union(compact);
+        if (_expanded && !morphing) hit = hit.Union(compact);
+        _foldRect = compact;
         SetHitArea(hit, rect);
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
         if (Math.Abs(target.Height / k - _faceH) > 0.5)
@@ -574,6 +588,10 @@ public sealed partial class IslandWindow : Window
         double x = (shown.Left - rect.X) / k, y = (shown.Top - rect.Y) / k, w = shown.Width / k, h = shown.Height / k;
         _shell.Margin = new Thickness(x, y, 0, 0);
         _shadow.Margin = _shell.Margin;
+        _foldZone.Visibility = _expanded ? Visibility.Visible : Visibility.Collapsed;
+        _foldZone.Margin = new Thickness((compact.Left - rect.X) / k, (compact.Top - rect.Y) / k, 0, 0);
+        _foldZone.Width = Math.Max(1, compact.Width / k);
+        _foldZone.Height = Math.Max(1, compact.Height / k);
         _shell.Width = Math.Max(1, w);
         _shell.Height = Math.Max(1, h);
         _shell.Clip = new RectangleGeometry { Rect = new global::Windows.Foundation.Rect(0, 0, Math.Max(1, w), Math.Max(1, h)) };
@@ -944,8 +962,8 @@ public sealed partial class IslandWindow : Window
         var d = _desk.Desk;
         var u = d.U;
         _preview = d.Env == HostEnv.Native
-            ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _preview, u)
-            : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _dragRect.CenterX, _dragRect.Top, at.Y, _preview, u);
+            ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, at.X, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _preview, u)
+            : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, at.X, _dragRect.Top, at.Y, _preview, u);
         _shapedPlace = (IslandPlacement)(-1);
     }
 
@@ -953,6 +971,9 @@ public sealed partial class IslandWindow : Window
     {
         if (!_pressed || _dragging) return;
         _pressed = false;
+        // Open: the folded island's place counts as the card's empty part, whatever of the card is drawn there.
+        Native.GetCursorPos(out var at);
+        if (_expanded && _foldRect.Contains(at.X, at.Y)) { Toggle(); e.Handled = true; return; }
         var c = _expanded ? _openCover : _cover;
         var pt = e.GetCurrentPoint(c).Position;
         if (c.ActualWidth > 0 && pt.X >= 0 && pt.Y >= 0 && pt.X <= c.ActualWidth && pt.Y <= c.ActualHeight) OpenMain();
@@ -983,9 +1004,6 @@ public sealed partial class IslandWindow : Window
                 break;
             case IslandPlacement.Tasker when d.Taskbar is { } t:
                 App.Settings.SetDouble(SettingKeys.IslandTaskbarCenter, Math.Clamp((_dragRect.CenterX - t.Left) / t.Width, 0, 1));
-                break;
-            case IslandPlacement.Top when d.Env == HostEnv.Native:
-                App.Settings.SetDouble(SettingKeys.IslandTopCenter, Math.Clamp((_dragRect.CenterX - d.Screen.Left) / d.Screen.Width, 0, 1));
                 break;
         }
         SetPlace(place);

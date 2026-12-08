@@ -32,10 +32,11 @@ public class IslandPlacementTests
         Assert.Equal(IslandPlacement.Top, PlacementRules.TopBandZone(Screen, bar, 300, 960, 10, 10, IslandPlacement.Free, 1));
         Assert.Equal(IslandPlacement.Finder, PlacementRules.TopBandZone(Screen, bar, 300, 300, 10, 10, IslandPlacement.Free, 1));
         Assert.Equal(IslandPlacement.Free, PlacementRules.TopBandZone(Screen, bar, 300, 960, 200, 200, IslandPlacement.Top, 1));
-        // Only the exact middle is top: a little off centre it is the status bar; the top island keeps a small tremble band.
-        Assert.Equal(IslandPlacement.Finder, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 40, 10, 10, IslandPlacement.Top, 1));
-        Assert.Equal(IslandPlacement.Top, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 14, 10, 10, IslandPlacement.Top, 1));
-        Assert.Equal(IslandPlacement.Finder, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 14, 10, 10, IslandPlacement.Finder, 1));
+        // As on the Mac: the pointer over the top island's place (300 wide) is top; the top island keeps 36 of slack, others 8.
+        Assert.Equal(IslandPlacement.Top, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 180, 10, 10, IslandPlacement.Top, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 190, 10, 10, IslandPlacement.Top, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 170, 10, 10, IslandPlacement.Finder, 1));
+        Assert.Equal(IslandPlacement.Top, PlacementRules.TopBandZone(Screen, bar, 300, 960 + 150, 10, 10, IslandPlacement.Finder, 1));
     }
 
     [Fact]
@@ -43,12 +44,13 @@ public class IslandPlacementTests
     {
         var bar = new Box(0, 1032, 1920, 1080);
         // Top edge: only the middle is the top island; slid to either side it is the status bar.
-        Assert.Equal(IslandPlacement.Top, PlacementRules.NativeZone(Screen, bar, Box.At(810, 10, 300, 36), 300, IslandPlacement.Free, 1));
-        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(100, 10, 300, 36), 300, IslandPlacement.Free, 1));
-        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(1500, 10, 300, 36), 300, IslandPlacement.Top, 1));
-        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(850, 10, 300, 36), 300, IslandPlacement.Top, 1));
-        Assert.Equal(IslandPlacement.Tasker, PlacementRules.NativeZone(Screen, bar, Box.At(500, 1000, 300, 36), 300, IslandPlacement.Free, 1));
-        Assert.Equal(IslandPlacement.Free, PlacementRules.NativeZone(Screen, bar, Box.At(500, 500, 300, 36), 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Top, PlacementRules.NativeZone(Screen, bar, Box.At(810, 10, 300, 36), 960, 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(100, 10, 300, 36), 250, 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(1500, 10, 300, 36), 1650, 300, IslandPlacement.Top, 1));
+        Assert.Equal(IslandPlacement.Top, PlacementRules.NativeZone(Screen, bar, Box.At(850, 10, 300, 36), 1000, 300, IslandPlacement.Top, 1));
+        Assert.Equal(IslandPlacement.Finder, PlacementRules.NativeZone(Screen, bar, Box.At(850, 10, 300, 36), 1200, 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Tasker, PlacementRules.NativeZone(Screen, bar, Box.At(500, 1000, 300, 36), 650, 300, IslandPlacement.Free, 1));
+        Assert.Equal(IslandPlacement.Free, PlacementRules.NativeZone(Screen, bar, Box.At(500, 500, 300, 36), 650, 300, IslandPlacement.Free, 1));
     }
 
     [Fact]
