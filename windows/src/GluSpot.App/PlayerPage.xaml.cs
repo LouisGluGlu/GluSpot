@@ -178,6 +178,18 @@ public sealed partial class PlayerPage : UserControl
         await Task.Delay(700);
         shot?.Invoke("lyrics-translate-turned");
         OnTranslate(this, new RoutedEventArgs());
+        // A held word being sung now: its letters float one by one and glow (Reading.Glyph).
+        var now = Lyrics.Position();
+        var held = GluSpot.Core.Lyrics.LyricSheet.Parse(new GluSpot.Core.Lyrics.LyricSource(
+            $"[{now - 400},3000]({now - 400},2400,0)Forever ({now + 2000},600,0)young", "", ""));
+        Lyrics.SetLyrics(held);
+        for (var i = 0; i < 9; i++)
+        {
+            Lyrics.Tick();
+            await Task.Delay(100);
+        }
+        shot?.Invoke("lyrics-held");
+        Lyrics.SetLyrics(_sheet);
         _layout = PlayerLayout.Queue;
         Apply();
         await Task.Delay(300);

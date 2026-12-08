@@ -1,9 +1,14 @@
 using System.Numerics;
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.Effects;
+using Microsoft.Graphics.Canvas.Text;
+using Microsoft.Graphics.Canvas.UI.Xaml;
 using GluSpot.Core.Lyrics;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using global::Windows.Foundation;
 using global::Windows.UI;
 
@@ -23,6 +28,9 @@ public sealed partial class ReadingLine : Panel
         public required TextBlock Text { get; init; }
         public required GradientStop Front { get; init; }
         public required GradientStop Back { get; init; }
+        /// <summary>A long note's letters (and asides) glow as they are sung: a blurred copy behind, in the ink.</summary>
+        public Image? Glow { get; init; }
+        public double Room { get; set; }
     }
 
     private readonly List<Piece> _pieces = [];
@@ -57,8 +65,14 @@ public sealed partial class ReadingLine : Panel
                     Text = texts[k], FontSize = size, FontWeight = bloom ? FontWeights.SemiBold : FontWeights.Bold,
                     Foreground = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5), GradientStops = { front, back } },
                 };
+                Image? glow = null;
+                if (apart || bloom)
+                {
+                    glow = new Image { Stretch = Stretch.None, Opacity = 0, IsHitTestVisible = false };
+                    Children.Add(glow);
+                }
                 Children.Add(t);
-                _pieces.Add(new Piece { Unit = i, Glyph = k, Glyphs = texts.Count, Chars = apart ? 1 : Math.Max(1, texts[k].Length), Text = t, Front = front, Back = back });
+                _pieces.Add(new Piece { Unit = i, Glyph = k, Glyphs = texts.Count, Chars = apart ? 1 : Math.Max(1, texts[k].Length), Text = t, Front = front, Back = back, Glow = glow });
             }
         }
         InvalidateMeasure();
@@ -66,7 +80,11 @@ public sealed partial class ReadingLine : Panel
 
     protected override Size MeasureOverride(Size available)
     {
-        foreach (var p in _pieces) p.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        foreach (var p in _pieces)
+        {
+            p.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            p.Glow?.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        }
         return Lay(available.Width, arrange: false);
     }
 
@@ -95,6 +113,13 @@ public sealed partial class ReadingLine : Panel
                 {
                     _pieces[k].Text.Arrange(new Rect(x, y, d.Width, d.Height));
                     _pieces[k].Text.CenterPoint = new Vector3((float)d.Width / 2, (float)d.Height / 2, 0);
+                    if (_pieces[k].Glow is { } g)
+                    {
+                        var room = Math.Ceiling(_size * 0.2 * 3);
+                        _pieces[k].Room = room;
+                        g.Arrange(new Rect(x - room, y - room, d.Width + 2 * room, d.Height + 2 * room));
+                        g.CenterPoint = new Vector3((float)(d.Width / 2 + room), (float)(d.Height / 2 + room), 0);
+                    }
                 }
                 x += d.Width;
                 high = Math.Max(high, d.Height);
@@ -104,6 +129,35 @@ public sealed partial class ReadingLine : Panel
         }
         widest = Math.Max(widest, x);
         return new Size(Math.Min(width, widest), y + high);
+    }
+
+    /// <summary>The glow of one piece: its text in the ink, blurred (sigma = 0.2 of the size, as on the Mac), drawn once.</summary>
+    private void Bake(Piece p)
+    {
+        if (p.Glow is not { } g || XamlRoot is null) return;
+        var d = p.Text.DesiredSize;
+        if (d.Width <= 0 || d.Height <= 0) return;
+        try
+        {
+            var room = p.Room > 0 ? p.Room : Math.Ceiling(_size * 0.2 * 3);
+            var device = CanvasDevice.GetSharedDevice();
+            var scale = XamlRoot.RasterizationScale;
+            var image = new CanvasImageSource(device, (float)(d.Width + 2 * room), (float)(d.Height + 2 * room), (float)(96 * scale));
+            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
+            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, FontFamily = family, WordWrapping = CanvasWordWrapping.NoWrap };
+            using var layout = new CanvasTextLayout(device, p.Text.Text, format, (float)d.Width + 4, (float)d.Height);
+            using var text = new CanvasCommandList(device);
+            using (var ds = text.CreateDrawingSession()) ds.DrawTextLayout(layout, (float)room, (float)room, _ink);
+            using var blur = new GaussianBlurEffect { Source = text, BlurAmount = (float)(_size * 0.2), BorderMode = EffectBorderMode.Soft };
+            using (var ds = image.CreateDrawingSession(Microsoft.UI.Colors.Transparent)) ds.DrawImage(blur);
+            g.Source = image;
+        }
+        catch (Exception e)
+        {
+            // No glow is better than no line.
+            CrashLog.Write("reading-glow", e);
+            g.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>Moves every piece to <paramref name="pos"/> (ms).</summary>
@@ -116,23 +170,34 @@ public sealed partial class ReadingLine : Panel
         foreach (var p in _pieces)
         {
             var u = _units[p.Unit];
-            double lift, grow, read = u.Progress(pos);
-            if (p.Glyphs > 1)
+            double lift, grow, glow, read = u.Progress(pos);
+            if (p.Glyphs > 1 || (p.Glow is not null && !_bloom))
             {
                 var f = Reading.Glyph((double)(pos - u.StartMs) / Math.Max(1, u.DurationMs), p.Glyph, p.Glyphs);
                 lift = 0.12 * f.Lift;
                 grow = f.Scale;
                 read = f.Read;
+                glow = f.Glow;
             }
             else
             {
                 var level = _bloom && read > 0 ? 0.5 + 0.5 * Reading.Smooth(read) : 0;
                 lift = 0.08 * Reading.Lift(sentence, p.Unit, n);
                 grow = 1 + Reading.SparseGrowth * level;
+                glow = Reading.SparseGlow * level;
                 if (_bloom) read = read > 0 ? 1 : 0;
             }
-            p.Text.Translation = new Vector3(0, (float)(-lift * _size), 0);
-            p.Text.Scale = new Vector3((float)grow, (float)grow, 1);
+            var move = new Vector3(0, (float)(-lift * _size), 0);
+            var size = new Vector3((float)grow, (float)grow, 1);
+            p.Text.Translation = move;
+            p.Text.Scale = size;
+            if (p.Glow is { } g)
+            {
+                if (glow > 0.01 && g.Source is null) Bake(p);
+                g.Opacity = glow;
+                g.Translation = move;
+                g.Scale = size;
+            }
             // A finished or untouched word has no front inside it, so no edge of ink shows before it is sung.
             var feather = 0.75 / p.Chars;
             var front = (1 + feather) * read;
