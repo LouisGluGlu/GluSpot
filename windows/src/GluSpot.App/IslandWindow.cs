@@ -78,10 +78,11 @@ public sealed partial class IslandWindow : Window
     private int _lineIndex = -2;
 
     // The outline's spring between folded and open (MacIsland.spring: response 0.34 s, damping 0.76).
-    private Box _shownRect, _from, _to;
-    private DateTime _morphAt = DateTime.MinValue;
-    private bool _morphWanted;
-    private const double MorphSeconds = 0.7;
+    // It is stepped as a spring with a velocity, so a click mid-flight carries on from where and how fast the
+    // outline is going (as SwiftUI does) instead of starting again from rest.
+    private Box _shownRect, _from, _to, _vel;
+    private DateTime _morphAt = DateTime.MinValue, _stepAt;
+    private bool _morphWanted, _morphing, _framed;
 
     public IslandWindow()
     {
@@ -432,18 +433,41 @@ public sealed partial class IslandWindow : Window
 
     // Layout
 
-    /// <summary>Spring step response (response 0.34 s, damping 0.76): 0 → 1 with a slight overshoot.</summary>
-    private static double Spring(double t)
+    /// <summary>Advances the outline <paramref name="dt"/> seconds on MacIsland.spring (response 0.34 s, damping 0.76)
+    /// toward <paramref name="to"/>; true once it has come to rest there.</summary>
+    private static bool Step(ref Box x, ref Box v, Box to, double dt)
     {
-        if (t <= 0) return 0;
         const double zeta = 0.76;
-        var w = 2 * Math.PI / 0.34;
-        var wd = w * Math.Sqrt(1 - zeta * zeta);
-        return 1 - Math.Exp(-zeta * w * t) * (Math.Cos(wd * t) + zeta * w / wd * Math.Sin(wd * t));
+        const double w = 2 * Math.PI / 0.34;
+        double[] p = [x.Left, x.Top, x.Right, x.Bottom], s = [v.Left, v.Top, v.Right, v.Bottom], g = [to.Left, to.Top, to.Right, to.Bottom];
+        var steps = Math.Max(1, (int)Math.Ceiling(dt * 240));
+        var h = dt / steps;
+        var rest = true;
+        for (var i = 0; i < 4; i++)
+        {
+            for (var n = 0; n < steps; n++)
+            {
+                var a = -w * w * (p[i] - g[i]) - 2 * zeta * w * s[i];
+                s[i] += a * h;
+                p[i] += s[i] * h;
+            }
+            if (Math.Abs(p[i] - g[i]) > 0.3 || Math.Abs(s[i]) > 6) rest = false;
+        }
+        x = new Box(p[0], p[1], p[2], p[3]);
+        v = new Box(s[0], s[1], s[2], s[3]);
+        return rest;
     }
 
-    private static Box Lerp(Box a, Box b, double k) => new(a.Left + (b.Left - a.Left) * k, a.Top + (b.Top - a.Top) * k,
-        a.Right + (b.Right - a.Right) * k, a.Bottom + (b.Bottom - a.Bottom) * k);
+    /// <summary>Per frame while the outline moves, in step with the screen.</summary>
+    private void OnMorphFrame(object? sender, object e)
+    {
+        if (_morphing && !_hidden) Layout();
+        if (!_morphing || _hidden)
+        {
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnMorphFrame;
+            _framed = false;
+        }
+    }
 
     /// <summary>Room for the shadow around a floating island; none at the screen edge or bare in a bar.</summary>
     private double ShadowMargin(IslandPlacement place) =>
@@ -468,17 +492,42 @@ public sealed partial class IslandWindow : Window
         var target = _expanded ? open : compact;
 
         // A click springs the outline from where it is drawn to the new shape.
+        var now = DateTime.UtcNow;
         if (_morphWanted)
         {
             _morphWanted = false;
             _from = _shownRect.Width > 0 ? _shownRect : target;
-            _to = target;
-            _morphAt = DateTime.UtcNow;
+            if (!_morphing) _vel = default;
+            _morphAt = _stepAt = now;
+            _morphing = _shownRect.Width > 0;
         }
-        var t = (DateTime.UtcNow - _morphAt).TotalSeconds;
-        var morphing = t < MorphSeconds && !_dragging;
-        if (morphing) _to = target;
-        var shown = morphing ? Lerp(_from, _to, Spring(t)) : target;
+        var t = (now - _morphAt).TotalSeconds;
+        var morphing = _morphing && !_dragging;
+        Box shown;
+        if (morphing)
+        {
+            _to = target;
+            shown = _shownRect;
+            var rested = Step(ref shown, ref _vel, target, Math.Min(0.05, (now - _stepAt).TotalSeconds));
+            _stepAt = now;
+            if (rested)
+            {
+                morphing = _morphing = false;
+                shown = target;
+                _vel = default;
+            }
+            else if (!_framed)
+            {
+                _framed = true;
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnMorphFrame;
+            }
+        }
+        else
+        {
+            _morphing = false;
+            _vel = default;
+            shown = target;
+        }
         _shownRect = shown;
 
         var m = ShadowMargin(place);

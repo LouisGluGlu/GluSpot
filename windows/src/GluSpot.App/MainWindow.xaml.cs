@@ -190,7 +190,7 @@ public sealed partial class MainWindow : Window
         _tabs.Index = i;
         Show(animate: false);
         // The new tab's page rises into place.
-        if (moved && LeftHost.Children.Count > 0) Motion.Arrive(LeftHost.Children[0], 0, 18, 0.84f, 58, 220);
+        if (moved && LeftHost.Children.Count > 0) Motion.Arrive(LeftHost.Children[0], 0, 18, Motion.Snappy, 220);
         if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
     }
 
@@ -226,7 +226,7 @@ public sealed partial class MainWindow : Window
             Divider.Visibility = Visibility.Visible;
             var page = path[^1].Build(Pane.Right);
             RightHost.Children.Add(page);
-            if (animate) Motion.Arrive(page, 60, 0, 0.86f, 64, 300);
+            if (animate) Motion.Arrive(page, 60, 0, Spring.Compose(0.9, 320), 300);
         }
         else
         {
@@ -261,12 +261,17 @@ public sealed partial class MainWindow : Window
     {
         if (Player.IsOpen) return;
         Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
+        Player.Opacity = 0;
         Player.Visibility = Visibility.Visible;
         Player.Opened();
         _bar.Covered(true);
         SetTitleBar(Player.DragRegion);
         Passthrough();
-        _ui.TryEnqueue(DispatcherQueuePriority.Low, () => Player.Translation = Vector3.Zero);
+        _ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            Player.Opacity = 1;
+            Motion.To(Player, "Translation", Vector3.Zero, Motion.Sheet);
+        });
     }
 
     public void ClosePlayer()
@@ -274,7 +279,8 @@ public sealed partial class MainWindow : Window
         if (!Player.IsOpen) return;
         Player.Closed();
         _bar.Covered(false);
-        Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
+        Player.Opacity = 0;
+        Motion.To(Player, "Translation", new Vector3(0, -(float)Root.ActualHeight, 0), Motion.Sheet);
         SetTitleBar(DragRegion);
         Passthrough();
         var hide = _ui.CreateTimer();

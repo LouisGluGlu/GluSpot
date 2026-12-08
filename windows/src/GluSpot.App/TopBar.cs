@@ -3,6 +3,7 @@ using GluSpot.Core.Lyrics;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using FontWeight = global::Windows.UI.Text.FontWeight;
 using Microsoft.UI.Xaml.Controls;
@@ -50,7 +51,7 @@ public sealed partial class TabsBar : Grid
             hit.PointerEntered += (_, _) => { if (at != _index) hit.Background = Ink.Fill(5); };
             hit.PointerExited += (_, _) => hit.Background = new SolidColorBrush(Colors.Transparent);
             hit.Tapped += (_, _) => Picked?.Invoke(at);
-            Ui.Springy(hit, 0.9f);
+            Ui.Springy(hit, 0.94f);
             _row.Children.Add(hit);
             _tabs.Add((hit, icon, label));
         }
@@ -82,13 +83,7 @@ public sealed partial class TabsBar : Grid
         else
         {
             // The lens slides over on a lively spring (.compose(0.62, 380)), overshooting a little.
-            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
-            var a = c.CreateSpringVector3Animation();
-            a.Target = "Translation";
-            a.FinalValue = to;
-            a.DampingRatio = 0.62f;
-            a.Period = TimeSpan.FromMilliseconds(60);
-            _lens.StartAnimation(a);
+            Motion.To(_lens, "Translation", to, Spring.Compose(0.62, 380));
         }
         Grid.SetColumnSpan(_lens, 4);
     }
@@ -114,6 +109,7 @@ public sealed partial class MusicBar : Grid
     private readonly TextBlock _line = Ui.Text("", 11, null, Ink.Secondary);
     private readonly Grid _prev;
     private readonly Path _playGlyph;
+    private bool? _glyphPlaying;
     private readonly Border _glass;
     private readonly Border _hairline = new() { Height = 2, CornerRadius = new CornerRadius(1), Background = Ink.Accent, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Grid _hairTrack = new() { Height = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(22, 0, 22, 3), IsHitTestVisible = false };
@@ -166,8 +162,19 @@ public sealed partial class MusicBar : Grid
         _glass = Glass.Make(inside, 25);
         Children.Add(_glass);
 
-        PointerEntered += (_, _) => { _prev.Visibility = Visibility.Visible; _prev.Opacity = 1; };
-        PointerExited += (_, _) => { _prev.Opacity = 0; _prev.Visibility = Visibility.Collapsed; };
+        // 上一首 fades in under the pointer and fades out before it gives its room back.
+        var over = false;
+        PointerEntered += (_, _) => { over = true; _prev.Visibility = Visibility.Visible; _prev.Opacity = 1; };
+        PointerExited += (_, _) =>
+        {
+            over = false;
+            _prev.Opacity = 0;
+            var later = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            later.Interval = TimeSpan.FromMilliseconds(160);
+            later.IsRepeating = false;
+            later.Tick += (_, _) => { if (!over) _prev.Visibility = Visibility.Collapsed; };
+            later.Start();
+        };
         Ink.Changed += Refresh;
         Loaded += (_, _) =>
         {
@@ -195,7 +202,13 @@ public sealed partial class MusicBar : Grid
         var s = p.Current;
         _title.Text = s?.Title ?? "";
         _cover.Url = s?.ArtworkUrl ?? "";
-        _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 15);
+        if (_glyphPlaying != p.IsPlaying)
+        {
+            var first = _glyphPlaying is null;
+            _glyphPlaying = p.IsPlaying;
+            _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 15);
+            if (!first) Motion.Replaced(_playGlyph);
+        }
         Glass.SetTint(_glass, p.Tint is { } t ? Ink.Ui(t, 0.25) : null);
         _lineIndex = -2;
         Tick();

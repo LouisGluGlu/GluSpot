@@ -51,11 +51,11 @@
             </Grid.OpacityTransition>
         </Grid>
 
-        <!-- The player page, over everything; it comes down from the top. -->
+        <!-- The player page, over everything; it comes down from the top on .appleSheet, fading in. -->
         <local:PlayerPage x:Name="Player" Visibility="Collapsed" CloseRequested="OnPlayerCloseRequested">
-            <local:PlayerPage.TranslationTransition>
-                <Vector3Transition Duration="0:0:0.38" />
-            </local:PlayerPage.TranslationTransition>
+            <local:PlayerPage.OpacityTransition>
+                <ScalarTransition Duration="0:0:0.3" />
+            </local:PlayerPage.OpacityTransition>
         </local:PlayerPage>
     </Grid>
 </Window>

@@ -379,29 +379,24 @@ public static class Ui
         return e;
     }
 
-    /// <summary>Liquid Glass's press on anything, buttons included (their own handling marks the pointer events
-    /// handled, so these listen to handled ones too): squeezed in while held, then a spring back that overshoots.
+    /// <summary>The Mac's CardPress on anything, buttons included (their own handling marks the pointer events
+    /// handled, so these listen to handled ones too): 96 % while held, back on .appleBouncy.
     /// Through the element's own Scale, so OpacityTransition and the like still work on it.</summary>
-    public static T Springy<T>(T e, float pressed = 0.93f) where T : UIElement
+    public static T Springy<T>(T e, float pressed = 0.96f) where T : UIElement
     {
         var down = false;
-        void To(float s, float damping)
+        // CardPress: down and back on .appleBouncy, both ways (a calm settle, not a wobble).
+        void To(float s)
         {
             if (e is FrameworkElement f) f.CenterPoint = new Vector3((float)f.ActualWidth / 2, (float)f.ActualHeight / 2, 0);
-            var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
-            var a = c.CreateSpringVector3Animation();
-            a.FinalValue = new Vector3(s, s, 1);
-            a.DampingRatio = damping;
-            a.Period = TimeSpan.FromMilliseconds(s < 1 ? 40 : 62);
-            a.Target = "Scale";
-            e.StartAnimation(a);
+            Motion.To(e, "Scale", new Vector3(s, s, 1), Motion.Bouncy);
         }
-        void Up() { if (!down) return; down = false; To(1, 0.45f); }
+        void Up() { if (!down) return; down = false; To(1); }
         e.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, p) =>
         {
             if (!p.GetCurrentPoint(e).Properties.IsLeftButtonPressed) return;
             down = true;
-            To(pressed, 0.9f);
+            To(pressed);
         }), true);
         e.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Up()), true);
         e.AddHandler(UIElement.PointerCanceledEvent, new PointerEventHandler((_, _) => Up()), true);
@@ -606,15 +601,33 @@ public sealed partial class StackedCovers : Grid
     }
 }
 
-/// <summary>MacSeekBar's track: a capsule 5 high, 7 under the pointer, 10 while dragged; the played part in the page's
-/// ink. Dragging only seeks when it lets go.</summary>
+/// <summary>MacSeekBar's track: a capsule 5 high, 7 under the pointer, 10 while dragged, moving between them on
+/// SwiftUI's .snappy; the played part in the page's ink. The dot is where the sea changes colour: once the song
+/// passes it the played part takes that colour over 1.3 s. Dragging only seeks when it lets go.</summary>
 public sealed partial class SeekTrack : Grid
 {
     private readonly Border _track = new() { CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _fill = new() { CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Border _fill = new()
+    {
+        CornerRadius = new CornerRadius(5), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
+        BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromSeconds(1.3) },
+    };
+    private readonly Border _dot = new()
+    {
+        Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), BorderThickness = new Thickness(1.5),
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed,
+        IsHitTestVisible = false,
+    };
     private double _fraction;
     private double? _drag;
     private bool _over;
+    private double? _marker;
+    private Color _markerColor;
+    private bool? _passed;
+    // The thickness and its speed, stepped once a frame while it moves.
+    private double _thick = 5, _speed;
+    private bool _framed;
+    private DateTime _stepAt;
 
     /// <summary>Where the drag let go, 0 to 1.</summary>
     public event Action<double>? Seeked;
@@ -627,8 +640,9 @@ public sealed partial class SeekTrack : Grid
         Background = new SolidColorBrush(Colors.Transparent);
         Children.Add(_track);
         Children.Add(_fill);
+        Children.Add(_dot);
         Paint();
-        Ink.Changed += Paint;
+        Ink.Changed += () => { _passed = null; Paint(); };
         SizeChanged += (_, _) => Lay();
         PointerEntered += (_, _) => { _over = true; Lay(); };
         PointerExited += (_, _) => { _over = false; Lay(); };
@@ -670,35 +684,157 @@ public sealed partial class SeekTrack : Grid
 
     private double At(PointerRoutedEventArgs e) => ActualWidth <= 0 ? 0 : Math.Clamp(e.GetCurrentPoint(this).Position.X / ActualWidth, 0, 1);
 
+    /// <summary>Where the sea changes colour (0 to 1) and that colour; null hides the dot.</summary>
+    public void SetMarker(double? fraction, Color color)
+    {
+        var at = fraction is { } f ? Math.Clamp(f, 0, 1) : (double?)null;
+        if (at == _marker && color == _markerColor) return;
+        _marker = at;
+        _markerColor = color;
+        _dot.Background = new SolidColorBrush(color);
+        _passed = null;
+        Paint();
+        Lay();
+    }
+
     private void Paint()
     {
         _track.Background = Ink.Fill(22);
-        _fill.Background = Ink.Fill(85);
+        _dot.BorderBrush = Ink.Fill(90);
+        var passed = _marker is { } m && Fraction >= m;
+        if (passed == _passed) return;
+        _passed = passed;
+        if (passed)
+        {
+            var p = Ink.Primary.Color;
+            byte Mix(byte a, byte b) => (byte)Math.Round(a + (b - a) * 0.45);
+            _fill.Background = new SolidColorBrush(Color.FromArgb(255, Mix(_markerColor.R, p.R), Mix(_markerColor.G, p.G), Mix(_markerColor.B, p.B)));
+        }
+        else _fill.Background = new SolidColorBrush(Ink.Fill(85).Color);
     }
 
     private void Lay()
     {
-        var thick = _drag is not null ? 10 : _over ? 7 : 5;
-        _track.Height = _fill.Height = thick;
-        _track.CornerRadius = _fill.CornerRadius = new CornerRadius(thick / 2.0);
+        var want = _drag is not null ? 10 : _over ? 7 : 5;
+        if (Math.Abs(want - _thick) > 0.01 && !_framed)
+        {
+            _framed = true;
+            _stepAt = DateTime.UtcNow;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnFrame;
+        }
+        Thick(_thick);
         _fill.Width = Math.Max(0, ActualWidth * Fraction);
+        if (_marker is { } m)
+        {
+            _dot.Visibility = Visibility.Visible;
+            _dot.Margin = new Thickness(Math.Max(0, ActualWidth - 9) * m, 0, 0, 0);
+        }
+        else _dot.Visibility = Visibility.Collapsed;
+        if (_passed != (_marker is { } mm && Fraction >= mm)) Paint();
+    }
+
+    private void Thick(double thick)
+    {
+        var t = Math.Max(1, thick);
+        _track.Height = _fill.Height = t;
+        _track.CornerRadius = _fill.CornerRadius = new CornerRadius(t / 2);
+    }
+
+    private void OnFrame(object? sender, object e)
+    {
+        var want = _drag is not null ? 10 : _over ? 7 : 5;
+        var now = DateTime.UtcNow;
+        var dt = Math.Min(0.05, (now - _stepAt).TotalSeconds);
+        _stepAt = now;
+        var s = Motion.SystemSnappy;
+        var w = 2 * Math.PI / s.Response;
+        var steps = Math.Max(1, (int)Math.Ceiling(dt * 240));
+        for (var i = 0; i < steps; i++)
+        {
+            var a = -w * w * (_thick - want) - 2 * s.Damping * w * _speed;
+            _speed += a * dt / steps;
+            _thick += _speed * dt / steps;
+        }
+        if (Math.Abs(_thick - want) < 0.02 && Math.Abs(_speed) < 0.5)
+        {
+            _thick = want;
+            _speed = 0;
+            _framed = false;
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnFrame;
+        }
+        Thick(_thick);
     }
 }
 
-/// <summary>Springs shared by the pages: things arriving settle with a little life rather than easing in.</summary>
+/// <summary>A spring as SwiftUI states it: <see cref="Response"/> in seconds (the undamped period) and the damping
+/// fraction. Composition's <c>Period</c> is 1/ω, so it is the response over 2π.</summary>
+public readonly record struct Spring(double Response, double Damping)
+{
+    public TimeSpan Period => TimeSpan.FromSeconds(Response / (2 * Math.PI));
+
+    /// <summary>The Mac's <c>.compose(ratio, stiffness)</c> (mass 1): ω = √stiffness.</summary>
+    public static Spring Compose(double ratio, double stiffness) => new(2 * Math.PI / Math.Sqrt(stiffness), ratio);
+}
+
+/// <summary>The Mac's motion (<c>apple/GluSpot/App/Motion.swift</c>) and the springs shared by the pages. Every spring in
+/// the app comes from here, so Windows moves as the Mac does.</summary>
 public static class Motion
 {
+    public static readonly Spring Smooth = new(0.5, 1);
+    public static readonly Spring Snappy = new(0.4, 0.85);
+    public static readonly Spring Bouncy = new(0.5, 0.7);
+    public static readonly Spring Sheet = new(0.45, 0.88);
+    /// <summary>SwiftUI's <c>.snappy</c> (duration 0.5, bounce 0.15).</summary>
+    public static readonly Spring SystemSnappy = new(0.5, 0.85);
+    /// <summary>MacLyricsView: the sung line's scroll, and the 翻译 toggle.</summary>
+    public static readonly Spring LyricFollow = new(0.55, 0.86);
+    public static readonly Spring LyricToggle = new(0.42, 0.9);
+
+    /// <summary>Springs <paramref name="target"/> ("Translation" or "Scale") of <paramref name="e"/> to <paramref name="to"/>.</summary>
+    public static void To(UIElement e, string target, Vector3 to, Spring s, TimeSpan delay = default)
+    {
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var a = c.CreateSpringVector3Animation();
+        a.Target = target;
+        a.FinalValue = to;
+        a.DampingRatio = (float)s.Damping;
+        a.Period = s.Period;
+        if (delay > TimeSpan.Zero)
+        {
+            a.DelayTime = delay;
+            a.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+        }
+        e.StartAnimation(a);
+    }
+
+    /// <summary>Scales <paramref name="e"/> about its centre on a spring.</summary>
+    public static void ScaleTo(FrameworkElement e, float scale, Spring s)
+    {
+        e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+        To(e, "Scale", new Vector3(scale, scale, 1), s);
+    }
+
+    /// <summary>An SF Symbol's replace: the new glyph comes in small and faint and springs to full size.</summary>
+    public static void Replaced(FrameworkElement e)
+    {
+        e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+        e.Scale = new Vector3(0.5f, 0.5f, 1);
+        To(e, "Scale", Vector3.One, Bouncy);
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.Target = "Opacity";
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
+        fade.Duration = TimeSpan.FromMilliseconds(180);
+        e.StartAnimation(fade);
+    }
+
     /// <summary>Slides <paramref name="e"/> in from (<paramref name="dx"/>, <paramref name="dy"/>) on a spring, fading up.</summary>
-    public static void Arrive(UIElement e, float dx, float dy, float damping = 0.8f, int periodMs = 60, int fadeMs = 240)
+    public static void Arrive(UIElement e, float dx, float dy, Spring s, int fadeMs = 240)
     {
         var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
         e.Translation = new Vector3(dx, dy, 0);
-        var move = c.CreateSpringVector3Animation();
-        move.Target = "Translation";
-        move.FinalValue = Vector3.Zero;
-        move.DampingRatio = damping;
-        move.Period = TimeSpan.FromMilliseconds(periodMs);
-        e.StartAnimation(move);
+        To(e, "Translation", Vector3.Zero, s);
         var fade = c.CreateScalarKeyFrameAnimation();
         fade.Target = "Opacity";
         fade.InsertKeyFrame(0, 0);

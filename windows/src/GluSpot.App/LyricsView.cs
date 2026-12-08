@@ -43,9 +43,10 @@ public sealed partial class LyricsView : UserControl
     {
         public required LyricLine Line { get; init; }
         public required StackPanel Panel { get; init; }
-        public required TextBlock Main { get; init; }
+        public required BlurText Main { get; init; }
         public required TextBlock Aside { get; init; }
-        public required TextBlock Translation { get; init; }
+        public required BlurText Translation { get; init; }
+        public bool Current { get; set; }
         public required LyricLine? Next { get; init; }
         public ReadingLine? Reading { get; set; }
         public ReadingLine? AsideReading { get; set; }
@@ -68,10 +69,11 @@ public sealed partial class LyricsView : UserControl
             _top.Height = e.NewSize.Height * SungAt;
             _bottom.Height = e.NewSize.Height * 0.5;
             var size = Math.Min(40, Math.Max(24, e.NewSize.Width * 0.045));
-            if (Math.Abs(size - _size) > 0.5) { _size = size; Build(); }
+            // A new size restyles the rows in place: rebuilding them all flashed while the window was dragged.
+            if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
             Follow(false);
         };
-        // The edges fade, as the Mac's mask does.
+        // The edges fade through the player page's mask over this view (PlayerPage.EdgeMask).
         _scroll.Padding = new Thickness(8, 0, 8, 0);
     }
 
@@ -89,8 +91,21 @@ public sealed partial class LyricsView : UserControl
         {
             if (value == _translation) return;
             _translation = value;
-            foreach (var r in _rows) r.Translation.Visibility = value && r.Line.Translation.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Follow(true);
+            // The rows grow or shrink on the toggle's spring with the sung line held still (MacLyricsView.toggle);
+            // the translations fade in.
+            Flip(() =>
+            {
+                foreach (var r in _rows)
+                {
+                    var shown = value && r.Line.Translation.Length > 0;
+                    if (shown && r.Translation.Visibility != Visibility.Visible) { r.Translation.Opacity = 0; r.Translation.Visibility = Visibility.Visible; }
+                    else if (!shown) r.Translation.Visibility = Visibility.Collapsed;
+                }
+            });
+            DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                foreach (var r in _rows) if (r.Translation.Visibility == Visibility.Visible) r.Translation.Opacity = 1;
+            });
         }
     }
 
@@ -121,7 +136,7 @@ public sealed partial class LyricsView : UserControl
     private Row MakeRow(LyricLine line, LyricLine? next)
     {
         var brush = new SolidColorBrush(_ink);
-        var main = new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush };
+        var main = new BlurText(new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush });
         var aside = new TextBlock
         {
             Text = line.Aside,
@@ -129,19 +144,23 @@ public sealed partial class LyricsView : UserControl
             FontSize = _size * 0.84, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
             Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
         };
-        var translation = new TextBlock
+        var translation = new BlurText(new TextBlock
         {
             Text = line.Translation, FontSize = _size * 0.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.WrapWholeWords,
-            Foreground = new SolidColorBrush(Color.FromArgb(115, _ink.R, _ink.G, _ink.B)), Margin = new Thickness(0, _size * 0.25, 0, 0),
+            Foreground = new SolidColorBrush(Color.FromArgb(115, _ink.R, _ink.G, _ink.B)),
+        })
+        {
+            Margin = new Thickness(0, _size * 0.25, 0, 0),
             Visibility = _translation && line.Translation.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
         };
         var panel = new StackPanel
         {
             Padding = new Thickness(12, _size * (Reading.BlockGap - 1) / 2, 12, _size * (Reading.BlockGap - 1) / 2),
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(Colors.Transparent),
-            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(220) },
-            ScaleTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(220) },
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
+            Scale = new Vector3((float)Reading.OtherScale, (float)Reading.OtherScale, 1),
         };
         panel.Children.Add(main);
         panel.Children.Add(aside);
@@ -207,8 +226,17 @@ public sealed partial class LyricsView : UserControl
             var distance = Math.Abs(k - _shown);
             var look = Reading.Alpha(current, distance);
             r.Panel.Opacity = _browsing ? Math.Max(0.5, look) : look;
-            var s = current ? 1f : (float)Reading.OtherScale;
-            r.Panel.Scale = new Vector3(s, s, 1);
+            // The sung line grows on .compose(0.85, 220); the others shrink back on it too.
+            if (current != r.Current)
+            {
+                r.Current = current;
+                var s = current ? 1f : (float)Reading.OtherScale;
+                Motion.To(r.Panel, "Scale", new Vector3(s, s, 1), Spring.Compose(0.85, 220));
+            }
+            // Half the phone's blur, by distance; none while browsing (MacLyricsView).
+            var blur = current || _browsing || distance > 8 ? 0 : Reading.Blur(distance) * 0.5;
+            r.Main.Radius = blur;
+            r.Translation.Radius = blur;
             // The sung line is read word by word; the others are plain text.
             if (current && r.Reading is null)
             {
@@ -223,6 +251,57 @@ public sealed partial class LyricsView : UserControl
                 r.Reading = null;
                 r.Main.Visibility = Visibility.Visible;
             }
+        }
+    }
+
+    /// <summary>A new text size from the view's width, applied to the rows in place.</summary>
+    private void Resize()
+    {
+        var pad = _size * (Reading.BlockGap - 1) / 2;
+        foreach (var r in _rows)
+        {
+            r.Main.Text.FontSize = _size;
+            r.Aside.FontSize = _size * 0.84;
+            r.Aside.Margin = new Thickness(0, _size * 0.18, 0, 0);
+            r.Translation.Text.FontSize = _size * 0.5;
+            r.Translation.Margin = new Thickness(0, _size * 0.25, 0, 0);
+            r.Panel.Padding = new Thickness(12, pad, 12, pad);
+            r.Reading?.Set(Reading.Units(r.Line), _size, _ink, bloom: false);
+            if (r.AsideReading is { } a)
+            {
+                a.Margin = r.Aside.Margin;
+                a.Set(Reading.AsideUnits(r.Line, Reading.AsideWindow(r.Line, r.Next)), r.Aside.FontSize, _ink, bloom: true);
+            }
+        }
+    }
+
+    private double Top(UIElement e) => e.TransformToVisual(_stack).TransformPoint(default).Y;
+
+    /// <summary>Runs <paramref name="change"/> (rows growing or shrinking), then carries the rows near the sung line
+    /// from where they were to where they now are on the 翻译 spring, the sung line held at its place.</summary>
+    private void Flip(Action change)
+    {
+        if (_rows.Count == 0 || ActualHeight <= 0) { change(); return; }
+        var target = Math.Clamp(_shown, 0, _rows.Count - 1);
+        var lo = Math.Max(0, target - 6);
+        var hi = Math.Min(_rows.Count, target + 12);
+        var before = new double[hi - lo];
+        for (var k = lo; k < hi; k++) before[k - lo] = Top(_rows[k].Panel) - _scroll.VerticalOffset;
+        change();
+        _scroll.UpdateLayout();
+        var to = _scroll.VerticalOffset;
+        if (!_browsing)
+        {
+            to = Math.Clamp(Top(_rows[target].Panel) - ActualHeight * SungAt, 0, Math.Max(0, _scroll.ScrollableHeight));
+            _scroll.ChangeView(null, to, null, true);
+        }
+        for (var k = lo; k < hi; k++)
+        {
+            var p = _rows[k].Panel;
+            var d = (float)(before[k - lo] - (Top(p) - to));
+            if (Math.Abs(d) < 0.5) continue;
+            p.Translation = new Vector3(0, d, 0);
+            Motion.To(p, "Translation", Vector3.Zero, Motion.LyricToggle);
         }
     }
 
@@ -248,8 +327,8 @@ public sealed partial class LyricsView : UserControl
             var a = c.CreateSpringVector3Animation();
             a.Target = "Translation";
             a.FinalValue = Vector3.Zero;
-            a.DampingRatio = 0.82f;
-            a.Period = TimeSpan.FromMilliseconds(68);
+            a.DampingRatio = (float)Motion.LyricFollow.Damping;
+            a.Period = Motion.LyricFollow.Period;
             a.DelayTime = TimeSpan.FromMilliseconds(Math.Max(0, k - target + 1) * 32);
             a.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
             p.StartAnimation(a);

@@ -29,6 +29,7 @@ public sealed partial class PlayerPage : UserControl
     private double _turn;
     private bool _wall;
     private bool _playing;
+    private bool? _glyphPlaying;
 
     public event EventHandler? CloseRequested;
 
@@ -40,9 +41,10 @@ public sealed partial class PlayerPage : UserControl
         InitializeComponent();
         BuildChrome();
         var ui = DispatcherQueue.GetForCurrentThread();
+        // Playing, words fill and rise once a frame, in step with the screen (the Mac's TimelineView), not on a
+        // timer that drifts against a 120 or 144 Hz display. Paused, a slow timer keeps the bar and times right.
         _clock = ui.CreateTimer();
-        // Words fill and rise on this clock: about one tick a frame.
-        _clock.Interval = TimeSpan.FromMilliseconds(16);
+        _clock.Interval = TimeSpan.FromMilliseconds(100);
         _clock.Tick += (_, _) => Tick();
         _idle = ui.CreateTimer();
         _idle.Interval = TimeSpan.FromSeconds(5);
@@ -71,7 +73,7 @@ public sealed partial class PlayerPage : UserControl
     {
         var chevron = Icons.Make("chevron-up", 16);
         LayoutSlot.Children.Add(_layoutIcon);
-        foreach (var b in new UIElement[] { TranslateButton, LayoutButton, WallButton, MoreButton }) Ui.Springy(b, 0.88f);
+        foreach (var b in new UIElement[] { TranslateButton, LayoutButton, WallButton, MoreButton }) Ui.Springy(b, 0.94f);
         WallSlot.Children.Add(_wallIcon);
         MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
         var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -122,10 +124,27 @@ public sealed partial class PlayerPage : UserControl
         Remaining.Text = "-" + Format.Clock(duration - pos);
     }
 
+    private bool _framed;
+
+    /// <summary>Per frame while open and playing; the slow timer otherwise.</summary>
+    private void Clock()
+    {
+        var frames = IsOpen && App.Playback.IsPlaying;
+        if (frames != _framed)
+        {
+            _framed = frames;
+            if (frames) Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnFrame;
+            else Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnFrame;
+        }
+        if (IsOpen && !frames) _clock.Start(); else _clock.Stop();
+    }
+
+    private void OnFrame(object? sender, object e) => Tick();
+
     public void Opened()
     {
         IsOpen = true;
-        _clock.Start();
+        Clock();
         Wake();
         Refresh();
         Apply();
@@ -135,7 +154,7 @@ public sealed partial class PlayerPage : UserControl
     {
         IsOpen = false;
         Refresh();
-        _clock.Stop();
+        Clock();
         _idle.Stop();
     }
 
@@ -245,21 +264,14 @@ public sealed partial class PlayerPage : UserControl
         if (CoverColumn.Visibility != Visibility.Visible || Cover.ActualWidth <= 0) return;
         var to = BodyRect(Cover);
         var k = (float)(from.Width / to.Width);
-        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
         var origin = Cover.TransformToVisual(CoverColumn).TransformPoint(default);
         CoverColumn.CenterPoint = new Vector3((float)(origin.X + to.Width / 2), (float)(origin.Y + to.Height / 2), 0);
         CoverColumn.Translation = new Vector3((float)(from.X + from.Width / 2 - (to.X + to.Width / 2)), (float)(from.Y + from.Height / 2 - (to.Y + to.Height / 2)), 0);
         CoverColumn.Scale = new Vector3(k, k, 1);
-        foreach (var (prop, end) in new[] { ("Translation", Vector3.Zero), ("Scale", Vector3.One) })
-        {
-            var a = c.CreateSpringVector3Animation();
-            a.Target = prop;
-            a.FinalValue = end;
-            a.DampingRatio = 0.72f;
-            a.Period = TimeSpan.FromMilliseconds(58);
-            CoverColumn.StartAnimation(a);
-        }
-        if (Side.Visibility == Visibility.Visible) Motion.Arrive(Side, 48, 0);
+        // The Mac's matched geometry rides the layout's own spring (.appleSnappy).
+        Motion.To(CoverColumn, "Translation", Vector3.Zero, Motion.Snappy);
+        Motion.To(CoverColumn, "Scale", Vector3.One, Motion.Snappy);
+        if (Side.Visibility == Visibility.Visible) Motion.Arrive(Side, 48, 0, Motion.Snappy);
     }
 
     private global::Windows.Foundation.Rect BodyRect(FrameworkElement e)
@@ -283,7 +295,7 @@ public sealed partial class PlayerPage : UserControl
         var side = layout != PlayerLayout.Cover;
 
         Wall.Visibility = _wall ? Visibility.Visible : Visibility.Collapsed;
-        _wallIcon.Symbol = _wall ? "apps" : "grid-outline";
+        Swap(_wallIcon, _wall ? "apps" : "grid-outline");
         WallButton.Opacity = WallAllowed || _wall ? 1 : 0.35;
         ToolTipService.SetToolTip(WallButton, _wall ? "退出专辑块" : WallAllowed ? "专辑块（在封面上滚动滚轮也可进入）" : "专辑块需要超过 10 首的播放列表");
         if (_wall)
@@ -297,12 +309,13 @@ public sealed partial class PlayerPage : UserControl
             ControlCard.Width = Math.Min(560, Math.Max(280, w - 40));
             return;
         }
-        _layoutIcon.Symbol = layout switch { PlayerLayout.Cover => "image", PlayerLayout.Lyrics => "chatbubble-ellipses", _ => "list-outline" };
+        Swap(_layoutIcon, layout switch { PlayerLayout.Cover => "image", PlayerLayout.Lyrics => "chatbubble-ellipses", _ => "list-outline" });
         ToolTipService.SetToolTip(LayoutButton, $"{Label(layout)} · 点击切换版式（Tab）");
         TranslateButton.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
 
         Side.Visibility = side ? Visibility.Visible : Visibility.Collapsed;
         Lyrics.Visibility = layout == PlayerLayout.Lyrics ? Visibility.Visible : Visibility.Collapsed;
+        LyricsEdge.Visibility = Lyrics.Visibility;
         QueueList.Visibility = layout == PlayerLayout.Queue ? Visibility.Visible : Visibility.Collapsed;
         Header.Visibility = side && narrow ? Visibility.Visible : Visibility.Collapsed;
         CoverColumn.Visibility = side && narrow ? Visibility.Collapsed : Visibility.Visible;
@@ -350,6 +363,58 @@ public sealed partial class PlayerPage : UserControl
         if (side && !narrow) CoverColumn.Margin = new Thickness(0);
         ControlCard.Width = Math.Min(560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
         if (layout == PlayerLayout.Queue) ShowQueue();
+        if (layout == PlayerLayout.Lyrics) DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, EdgeMask);
+    }
+
+    private Microsoft.UI.Composition.CompositionVisualSurface? _edgeSurface;
+    private Microsoft.UI.Composition.SpriteVisual? _edgeSprite;
+
+    private void OnLyricsEdgeSized(object sender, SizeChangedEventArgs e) => EdgeMask();
+
+    /// <summary>MacLyricsView's mask (clear over the top 12 % and the bottom 10 %), done the other way round: WinUI
+    /// cannot mask a scrolling view without taking its input away, so the page's own background is laid over the
+    /// ends, opaque at the edge and gone by 12 % / 90 %. It is the live background, so the sea and blobs match.</summary>
+    private void EdgeMask()
+    {
+        var w = LyricsEdge.ActualWidth;
+        var h = LyricsEdge.ActualHeight;
+        if (w <= 0 || h <= 0 || Sea.ActualWidth <= 0) return;
+        var c = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(LyricsEdge).Compositor;
+        if (_edgeSurface is null)
+        {
+            _edgeSurface = c.CreateVisualSurface();
+            _edgeSurface.SourceVisual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(Sea);
+            var source = c.CreateSurfaceBrush(_edgeSurface);
+            source.Stretch = Microsoft.UI.Composition.CompositionStretch.None;
+            source.HorizontalAlignmentRatio = 0;
+            source.VerticalAlignmentRatio = 0;
+            var mask = c.CreateLinearGradientBrush();
+            mask.StartPoint = new Vector2(0.5f, 0);
+            mask.EndPoint = new Vector2(0.5f, 1);
+            var clear = Color.FromArgb(0, 255, 255, 255);
+            mask.ColorStops.Add(c.CreateColorGradientStop(0, Microsoft.UI.Colors.White));
+            mask.ColorStops.Add(c.CreateColorGradientStop(0.12f, clear));
+            mask.ColorStops.Add(c.CreateColorGradientStop(0.9f, clear));
+            mask.ColorStops.Add(c.CreateColorGradientStop(1, Microsoft.UI.Colors.White));
+            var brush = c.CreateMaskBrush();
+            brush.Source = source;
+            brush.Mask = mask;
+            _edgeSprite = c.CreateSpriteVisual();
+            _edgeSprite.Brush = brush;
+            Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.SetElementChildVisual(LyricsEdge, _edgeSprite);
+        }
+        var at = LyricsEdge.TransformToVisual(Sea).TransformPoint(default);
+        _edgeSurface.SourceOffset = new Vector2((float)at.X, (float)at.Y);
+        _edgeSurface.SourceSize = new Vector2((float)w, (float)h);
+        _edgeSprite!.Size = new Vector2((float)w, (float)h);
+    }
+
+    /// <summary>A new symbol comes in as an SF Symbol's replace does.</summary>
+    private static void Swap(IconView icon, string symbol)
+    {
+        if (icon.Symbol == symbol) return;
+        icon.Symbol = symbol;
+        if (icon.ActualWidth > 0) Motion.Replaced(icon);
     }
 
     private static string Label(PlayerLayout l) => l switch
@@ -385,7 +450,15 @@ public sealed partial class PlayerPage : UserControl
         SongArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
         HeaderTitle.Text = SongTitle.Text;
         HeaderArtist.Text = SongArtist.Text;
-        _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 39);
+        Clock();
+        Marker();
+        if (_glyphPlaying != p.IsPlaying)
+        {
+            var first = _glyphPlaying is null;
+            _glyphPlaying = p.IsPlaying;
+            _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 39);
+            if (!first) Motion.Replaced(_playGlyph);
+        }
         if (p.Stream is { } st)
         {
             QualityText.Text = Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + st.Type.ToUpperInvariant()) + (st.Trial ? " · 试听" : "");
@@ -453,12 +526,24 @@ public sealed partial class PlayerPage : UserControl
         if (App.Settings.Background == BackgroundStyle.Dynamic) Sea.SetDynamic(App.Playback.Pool, dark, App.Playback.IsPlaying && IsOpen);
         else Sea.Set(App.Playback.Plan, App.Playback.Tint, sea, dark, mix);
         Lyrics.SetInk(ink);
+        Marker();
         if (!ReferenceEquals(_sheet, App.Playback.Lyrics))
         {
             _sheet = App.Playback.Lyrics;
             Lyrics.SetLyrics(_sheet);
         }
         Apply();
+    }
+
+    /// <summary>The sea marker on the seek bar: where the second colour has fully risen, in that colour (随副歌变色 only).</summary>
+    private void Marker()
+    {
+        var dark = ActualTheme == ElementTheme.Dark;
+        var mix = Math.Min(SeaColors.SeaMixMost, App.Settings.GetDouble(SettingKeys.SeaMix) ?? 0.4);
+        var plan = App.Playback.Plan;
+        var ms = App.Playback.Duration.TotalMilliseconds;
+        double? at = App.Settings.Background == BackgroundStyle.SeaLevel && plan.ChangeEndMs is { } end && ms > 0 ? end / ms : null;
+        SeekBar.SetMarker(at, Ink.Ui(plan.Pair(dark, mix).After));
     }
 
     // Clock
