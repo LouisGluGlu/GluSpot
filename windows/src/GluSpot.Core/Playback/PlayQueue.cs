@@ -66,6 +66,14 @@ public sealed class PlayQueue
         return Current;
     }
 
+    /// <summary>Puts <paramref name="song"/> in the current song's place (a chart entry matched to its NetEase copy).</summary>
+    public void ReplaceCurrent(Song song)
+    {
+        if (Current is null) return;
+        _songs[Index] = song;
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Drops a song that cannot be played and stays at the same position, which is now
     /// the following song. Returns that song, or null when the queue is empty.</summary>
     public Song? RemoveCurrent()

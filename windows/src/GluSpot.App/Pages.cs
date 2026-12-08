@@ -604,7 +604,10 @@ public sealed partial class MePage : Grid
         var history = Form.Row("播放历史", Ui.Text($"{App.History.Entries.Count} 首", 13, null, Ink.Secondary));
         history.Background = new SolidColorBrush(Colors.Transparent);
         Ui.Pressable(history, () => App.Window?.Open(ListPages.History()));
-        _form.Children.Add(Form.Section(null, [history]));
+        var import = Form.Row("导入歌单", Ui.Text(ImportPage.Lists.Count > 0 ? $"{ImportPage.Lists.Count} 个" : "链接、文本或文件", 13, null, Ink.Secondary));
+        import.Background = new SolidColorBrush(Colors.Transparent);
+        Ui.Pressable(import, () => App.Window?.Open(ImportPage.Open()));
+        _form.Children.Add(Form.Section(null, [history, import]));
         _form.Children.Add(Playing());
         _form.Children.Add(LookStyle());
 

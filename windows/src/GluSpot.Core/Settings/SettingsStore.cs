@@ -78,6 +78,13 @@ public sealed class SettingsStore
         set => _values[SettingKeys.BackgroundStyle] = SettingValues.Token(value);
     }
 
+    /// <summary>The Windows audio output picked in 更多 › 输出设备 (a device id); empty follows the system default.</summary>
+    public string OutputDevice
+    {
+        get => GetString("output_device") ?? "";
+        set => _values["output_device"] = value;
+    }
+
     public bool ShowTranslation
     {
         get => GetBool(SettingKeys.Translation, true);

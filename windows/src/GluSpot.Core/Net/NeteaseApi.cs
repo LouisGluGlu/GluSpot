@@ -168,6 +168,23 @@ public sealed class NeteaseApi(NcmClient client)
         return (album, b.List("songs").Select(ParseSong).Select(s => s.ArtworkUrl.Length == 0 ? s with { ArtworkUrl = art } : s).ToList());
     }
 
+    /// <summary>NetEase's artist chart: 1 华语, 2 欧美, 3 韩国, 4 日本.</summary>
+    public async Task<IReadOnlyList<GluSpot.Core.Library.ChartArtist>> ArtistChartAsync(int region, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/toplist/artist", new() { ["type"] = region, ["limit"] = 100, ["offset"] = 0, ["total"] = true }, NcmClient.Crypto.Weapi, ct))
+            .Obj("list").List("artists").Select((a, i) => new GluSpot.Core.Library.ChartArtist(a.Str("id"), a.Str("name"),
+                a.Str("picUrl").Length > 0 ? a.Str("picUrl") : a.Str("img1v1Url"), i + 1, a.Int("lastRank", -1) + 1)).ToList();
+
+    /// <summary>The NetEase copy of a song another platform named (a chart's QQ or 酷狗 entry), or null when none is
+    /// close enough: the same title and artist, or one of them and the length.</summary>
+    public async Task<Song?> MatchAsync(Song song, CancellationToken ct = default)
+    {
+        var artist = song.Artist.Split(['/', ',', '、', '&']).FirstOrDefault()?.Trim() ?? "";
+        var found = await SearchAsync($"{GluSpot.Core.Library.Charts.CoreTitle(song.Title)} {artist}", ct);
+        var best = found.Select(s => (s, score: GluSpot.Core.Library.Charts.Score(s, song.Title, song.Artist, song.DurationMs)))
+            .OrderByDescending(p => p.score).FirstOrDefault();
+        return best.s is not null && best.score >= 3 ? best.s : null;
+    }
+
     /// <summary>私人漫游 (网易云漫游), the default style: a few songs at a time.</summary>
     public async Task<IReadOnlyList<Song>> PersonalFmAsync(CancellationToken ct = default) =>
         Ok(await Client.RequestAsync("/api/v1/radio/get", [], NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();

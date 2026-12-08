@@ -322,8 +322,8 @@ public sealed partial class HomePage : Grid
                 () => Tap(() => App.Window?.Open(ListPages.Daily()))),
             HomeKind.Fm => _fm = new FeatureCard("网易云漫游", "风格：默认", (new Rgb(0.227, 0.482, 0.835), new Rgb(0.106, 0.165, 0.42)), "网", () => Tap(PlayRoam)),
             HomeKind.QqRoam => new FeatureCard("QQ 音乐漫游", "风格：猜你喜欢", (new Rgb(0.192, 0.761, 0.486), new Rgb(0.075, 0.42, 0.271)), "Q", () => { }),
-            HomeKind.SongChart => new FeatureCard("歌曲排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0xFF7A45), Rgb.FromHex(0xC2185B)), "G", () => { }),
-            HomeKind.ArtistChart => new FeatureCard("歌手排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0x7B4BFF), Rgb.FromHex(0x2B1F7A)), "G", () => { }),
+            HomeKind.SongChart => new FeatureCard("歌曲排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0xFF7A45), Rgb.FromHex(0xC2185B)), "G", () => App.Window?.Open(ChartsPage.Songs())),
+            HomeKind.ArtistChart => new FeatureCard("歌手排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0x7B4BFF), Rgb.FromHex(0x2B1F7A)), "G", () => App.Window?.Open(ChartsPage.Artists())),
             HomeKind.Playlist => new PinnedCard(s, () => Tap(() => App.Window?.Open(ListPages.Playlist(_playlists.FirstOrDefault(p => p.Id == s.Ref) ?? new Playlist(s.Ref, s.Title, s.Art, 0, false))))),
             HomeKind.Recommended => Shelf(s, "推荐歌单", _recommended.Select(p => new StackItem(p.ArtworkUrl, p.Title, $"{p.TrackCount} 首", () => Tap(() => App.Window?.Open(ListPages.Playlist(p))))).ToList(),
                 _recommended.Count == 0 && App.Account is not null),
@@ -433,9 +433,15 @@ public sealed partial class HomePage : Grid
             double tall;
             if (s.List)
             {
+                // Grows down to its content: measured free of the height it was given last time (an element with a
+                // set height measures as that height, so a shelf sized while loading kept one clipped row of covers).
                 b.Face.Width = wide;
+                b.Face.Height = double.NaN;
+                if (b.Content is { } content) content.Height = double.NaN;
                 b.Face.Measure(new Size(wide, double.PositiveInfinity));
                 tall = Math.Ceiling(b.Face.DesiredSize.Height);
+                b.Face.Height = tall;
+                b.Size = default;
             }
             else tall = Span(s.H);
             items.Add(new BlockPacking.Item(w, tall, _resizing == s.Id ? _pin : null));
@@ -786,7 +792,7 @@ public sealed partial class HomePage : Grid
     private void FillAdd()
     {
         _add.Children.Clear();
-        var add = HomeSections.Addable(HomeStore.All, App.Account?.UserId, _playlists.Select(p => (p.Id, p.Title, p.ArtworkUrl)), charts: false);
+        var add = HomeSections.Addable(HomeStore.All, App.Account?.UserId, _playlists.Select(p => (p.Id, p.Title, p.ArtworkUrl)), charts: true);
         if (add.Count == 0) return;
         var title = Ui.Text("添加卡片", 20, FontWeights.Bold);
         title.Margin = new Thickness(4, 24, 0, 6);

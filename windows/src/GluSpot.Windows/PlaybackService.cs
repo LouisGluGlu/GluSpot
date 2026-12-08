@@ -47,6 +47,28 @@ public sealed class PlaybackService : IDisposable
     public TimeSpan Position => _player.PlaybackSession.Position;
     public TimeSpan Duration => _player.PlaybackSession.NaturalDuration;
 
+    /// <summary>The audio outputs Windows has (the device chooser, README § Audio Output Devices): id and name.</summary>
+    public static async Task<IReadOnlyList<(string Id, string Name)>> OutputsAsync()
+    {
+        var found = await global::Windows.Devices.Enumeration.DeviceInformation.FindAllAsync(
+            global::Windows.Media.Devices.MediaDevice.GetAudioRenderSelector());
+        return found.Where(d => d.IsEnabled).Select(d => (d.Id, d.Name)).ToList();
+    }
+
+    /// <summary>The output in use: a device id, or empty for the system default (which follows Windows' own choice).</summary>
+    public string OutputId { get; private set; } = "";
+
+    /// <summary>Plays through <paramref name="id"/>, or the system default for empty or a device that is gone.</summary>
+    public async Task SetOutputAsync(string id)
+    {
+        global::Windows.Devices.Enumeration.DeviceInformation? device = null;
+        if (id.Length > 0)
+            try { device = await global::Windows.Devices.Enumeration.DeviceInformation.CreateFromIdAsync(id); }
+            catch (Exception) { device = null; }
+        _player.AudioDevice = device is { IsEnabled: true } ? device : null;
+        OutputId = _player.AudioDevice is null ? "" : id;
+    }
+
     public PlaybackService(NeteaseApi api)
     {
         _api = api;
@@ -142,6 +164,15 @@ public sealed class PlaybackService : IDisposable
         {
             try
             {
+                // A chart's QQ / 酷狗 entry plays from its NetEase copy; with none it is skipped like an unplayable song.
+                if (!GluSpot.Core.Library.Charts.IsNetease(song.Id))
+                {
+                    var match = await _api.MatchAsync(song, cts.Token);
+                    if (cts.IsCancellationRequested) return;
+                    if (match is null) throw new NcmException("not_playable", "网易云没有这首歌");
+                    Queue.ReplaceCurrent(match);
+                    song = match;
+                }
                 var stream = await _api.StreamAsync(song.Id, Level, cts.Token);
                 if (cts.IsCancellationRequested) return;
                 Trial = stream.Trial;

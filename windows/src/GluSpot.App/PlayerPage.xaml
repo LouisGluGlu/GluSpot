@@ -68,6 +68,11 @@
                                         <FontIcon Glyph="&#xEB51;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutSubItem x:Name="OutputMenu" Text="输出设备">
+                                    <MenuFlyoutSubItem.Icon>
+                                        <FontIcon Glyph="&#xE7F5;" />
+                                    </MenuFlyoutSubItem.Icon>
+                                </MenuFlyoutSubItem>
                                 <MenuFlyoutSeparator />
                                 <ToggleMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" Click="OnBackground" Tag="solid" />
                                 <ToggleMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景" Click="OnBackground" Tag="dynamic" />

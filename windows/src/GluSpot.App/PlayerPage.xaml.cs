@@ -771,7 +771,31 @@ public sealed partial class PlayerPage : UserControl
         ThemeSystem.IsChecked = App.Settings.Theme == ThemeMode.System;
         ThemeLight.IsChecked = App.Settings.Theme == ThemeMode.Light;
         ThemeDark.IsChecked = App.Settings.Theme == ThemeMode.Dark;
+        _ = FillOutputs();
         _idle.Stop();
+    }
+
+    /// <summary>输出设备: the system default and each output Windows has, the one in use ticked.</summary>
+    private async Task FillOutputs()
+    {
+        OutputMenu.Items.Clear();
+        OutputMenu.Items.Add(new MenuFlyoutItem { Text = "正在查找…", IsEnabled = false });
+        IReadOnlyList<(string Id, string Name)> outputs;
+        try { outputs = await GluSpot.Windows.PlaybackService.OutputsAsync(); }
+        catch (Exception e) { CrashLog.Write("outputs", e); outputs = []; }
+        OutputMenu.Items.Clear();
+        var current = App.Playback.OutputId;
+        foreach (var (id, name) in new[] { ("", "系统默认") }.Concat(outputs))
+        {
+            var item = new ToggleMenuFlyoutItem { Text = name, IsChecked = id == current };
+            item.Click += async (_, _) =>
+            {
+                await App.Playback.SetOutputAsync(id);
+                App.Settings.OutputDevice = App.Playback.OutputId;
+                App.Settings.Save();
+            };
+            OutputMenu.Items.Add(item);
+        }
     }
 
     private void OnBackground(object sender, RoutedEventArgs e)

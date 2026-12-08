@@ -728,6 +728,33 @@ public sealed partial class MainWindow : Window
         await Task.Delay(4000);
         Shot("list-pane");
         Back();
+        Open(ChartsPage.Songs());
+        await Task.Delay(6000);
+        Shot("charts-songs");
+        Back();
+        Open(ChartsPage.Artists());
+        await Task.Delay(6000);
+        Shot("charts-artists");
+        Back();
+        Open(ImportPage.Open());
+        await Task.Delay(1500);
+        Shot("import");
+        Back();
+        {
+            // 向下展开: a shelf opened downwards shows all its rows (it was stuck at one clipped row).
+            var keep = HomeStore.All.ToList();
+            HomeStore.Save(keep.Select(x => x.Kind == GluSpot.Core.Library.HomeKind.Recent ? x with { Layout = "grid" } : x).ToList(), notify: true);
+            await Task.Delay(1500);
+            Shot("home-grid");
+            HomeStore.Save(keep, notify: true);
+            await Task.Delay(500);
+        }
+        try
+        {
+            var outs = await GluSpot.Windows.PlaybackService.OutputsAsync();
+            CrashLog.Write("smoke", $"outputs {outs.Count}: {string.Join(" | ", outs.Select(o => o.Name))}");
+        }
+        catch (Exception e) { CrashLog.Write("smoke outputs", e); }
         OpenPlayer();
         await Task.Delay(800);
         Shot("player");
