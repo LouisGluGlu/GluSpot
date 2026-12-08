@@ -34,7 +34,8 @@
         <local:SeaBackground x:Name="Sea" Grid.RowSpan="2" />
 
         <!-- Top bar: close on the left, the page's buttons in a capsule on the right; the rest drags the window. -->
-        <Grid x:Name="TopBar" Padding="16,8,16,8" ColumnSpacing="8">
+        <!-- 16 from the top and the sides: the 34-high capsules (radius 17) concentric with the window's corner (33). -->
+        <Grid x:Name="TopBar" Padding="16,16,16,16" ColumnSpacing="8">
             <Grid.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.2" />
             </Grid.OpacityTransition>
@@ -44,7 +45,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <!-- The drag strip lies under the keys: declared first, so the close key on top of it takes the click. -->
-            <Grid x:Name="DragArea" Grid.ColumnSpan="3" Margin="-16,-8,-16,-8" Background="Transparent" />
+            <Grid x:Name="DragArea" Grid.ColumnSpan="3" Margin="-16,-16,-16,-16" Background="Transparent" />
             <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
             <StackPanel x:Name="RightSlot" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Border x:Name="ButtonsSlot">

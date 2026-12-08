@@ -59,7 +59,7 @@ public static class ImportPage
 
         var box = new TextBox
         {
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 260, CornerRadius = new CornerRadius(Glass.Fluent ? 4 : 16),
+            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 260, CornerRadius = new CornerRadius(12),
             PlaceholderText = "https://music.163.com/playlist?id=…\n或者：\n晴天 - 周杰伦\n后来 - 刘若英",
         };
         ScrollViewer.SetVerticalScrollBarVisibility(box, ScrollBarVisibility.Auto);
@@ -162,7 +162,7 @@ public static class ImportPage
 
     private static FrameworkElement Row(ImportedList l, Action changed)
     {
-        var g = new Grid { Height = 64, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(Glass.Fluent ? 4 : 14), ColumnSpacing = 12, Background = new SolidColorBrush(Colors.Transparent) };
+        var g = new Grid { Height = 64, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(12), ColumnSpacing = 12, Background = new SolidColorBrush(Colors.Transparent) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
         // 方案 A: no system buttons; the window's own keys sit in the capsules (WindowKeys).
         Chrome();
+        Corner();
 
         Plain.Fill = _plain;
         Edge.Fill = _edge;
@@ -186,6 +187,36 @@ public sealed partial class MainWindow : Window
     private void Chrome()
     {
         if (AppWindow.Presenter is OverlappedPresenter p) p.SetBorderAndTitleBar(true, false);
+    }
+
+    /// <summary>The window's corner, as on the Mac: concentric with the capsules in it (the tab bar's 25 plus its gap of 8).
+    /// Windows 11 rounds every window by 8, which no capsule inside could follow; so the window is see-through, the
+    /// system leaves its corners square and unbordered, and the content is cut to this corner by the frame Border (XAML clips a
+    /// Border's child to its rounded corners, anti-aliased) with its own hairline. Maximized or full screen it is square.</summary>
+    public const double WindowCorner = 33;
+    private readonly Microsoft.UI.Xaml.Shapes.Rectangle _rim = new() { IsHitTestVisible = false, StrokeThickness = 1 };
+
+    private void Corner()
+    {
+        SystemBackdrop = new TransparentBackdrop();
+        var h = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        int none = unchecked((int)0xFFFFFFFE), square = 1;
+        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 34, ref none, 4);
+        GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 33, ref square, 4);
+        Canvas.SetZIndex(_rim, 10_000);
+        Root.Children.Add(_rim);
+        Root.SizeChanged += (_, _) => Shape();
+        AppWindow.Changed += (_, e) => { if (e.DidPresenterChange || e.DidSizeChange) Shape(); };
+        Ink.Changed += Shape;
+    }
+
+    private void Shape()
+    {
+        var square = IsFullScreen || AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };
+        var r = (float)(square ? 0 : WindowCorner);
+        Frame.CornerRadius = new CornerRadius(r);
+        _rim.RadiusX = _rim.RadiusY = r;
+        _rim.Stroke = new SolidColorBrush(square ? Colors.Transparent : Ink.Dark ? global::Windows.UI.Color.FromArgb(40, 255, 255, 255) : global::Windows.UI.Color.FromArgb(30, 0, 0, 0));
     }
 
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;

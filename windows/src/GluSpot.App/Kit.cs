@@ -89,22 +89,11 @@ public static class Glass
         set
         {
             _fluent = value;
-            Corners();
             Restyle();
             StyleChanged?.Invoke();
         }
     }
     private static bool? _fluent;
-
-    /// <summary>The corners WinUI's own controls take (text boxes, tool tips, lists, dialogs): 玻璃 follows the glass UI's
-    /// rounder shapes, Fluent keeps Windows 11's 4 and 8. Controls made after the change take the new ones.</summary>
-    public static void Corners()
-    {
-        var res = Application.Current.Resources;
-        var fluent = Fluent;
-        res["ControlCornerRadius"] = new CornerRadius(fluent ? 4 : 12);
-        res["OverlayCornerRadius"] = new CornerRadius(fluent ? 8 : 16);
-    }
 
     /// <summary>界面风格 changed: shapes drawn outside <see cref="Make"/> (the tab lens…) follow it.</summary>
     public static event Action? StyleChanged;
@@ -436,27 +425,6 @@ public static class Ui
         return t;
     }
 
-    /// <summary>Corners by 界面风格: <paramref name="glass"/> under 玻璃 (999 for a capsule), no rounder than
-    /// <paramref name="fluent"/> under Fluent; it follows a change of style while shown.</summary>
-    public static T Round<T>(T e, double glass, double fluent = 8) where T : FrameworkElement
-    {
-        void Set()
-        {
-            var r = new CornerRadius(Glass.Fluent ? Math.Min(fluent, glass) : glass);
-            switch (e)
-            {
-                case Control c: c.CornerRadius = r; break;
-                case Border b: b.CornerRadius = r; break;
-                case Grid g: g.CornerRadius = r; break;
-                case StackPanel s: s.CornerRadius = r; break;
-            }
-        }
-        Set();
-        e.Loaded += (_, _) => { Set(); Glass.StyleChanged -= Set; Glass.StyleChanged += Set; };
-        e.Unloaded += (_, _) => Glass.StyleChanged -= Set;
-        return e;
-    }
-
     public static FontWeight Heavy => FontWeights.Bold;
     public static FontWeight Semi => FontWeights.SemiBold;
     public static FontWeight Medium => FontWeights.Medium;
@@ -626,7 +594,7 @@ public static class Ui
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (glyph.Length > 0) row.Children.Add(Icons.Make(glyph, 13, prominent ? Ink.White : Ink.Primary));
         if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, FontSize = 13 });
-        var b = Round(new Button { Content = row, Padding = new Thickness(12, 6, 12, 6) }, 999);
+        var b = new Button { Content = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6) };
         Springy(b);
         if (prominent)
         {

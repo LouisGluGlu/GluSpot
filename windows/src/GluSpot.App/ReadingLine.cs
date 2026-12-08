@@ -4,7 +4,9 @@ using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using GluSpot.Core.Lyrics;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
+using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -16,7 +18,11 @@ namespace GluSpot.App;
 
 /// <summary>The line being read (the Mac's MacReadingLayer): every word is its own text whose ink fills left to
 /// right with a soft front, rising in a wave through the sentence; a long note floats letter by letter with
-/// the shared glyph wave. Timings, lift and growth come from the shared <see cref="Reading"/>.</summary>
+/// the shared glyph wave. Timings, lift and growth come from the shared <see cref="Reading"/>.
+/// As on the Mac, a word is drawn once and each frame only moves layers: the word's text (laid out by XAML, so it
+/// matches the other lines) is a mask, kept out of sight, over a compositor gradient that is the fill. A frame
+/// changes only compositor properties (place, scale, the gradient's stops); changing the text's own brush made
+/// XAML draw every word again each frame, and frames were dropped.</summary>
 public sealed partial class ReadingLine : Panel
 {
     private sealed class Piece
@@ -26,8 +32,14 @@ public sealed partial class ReadingLine : Panel
         public required int Glyphs { get; init; }
         public required int Chars { get; init; }
         public required TextBlock Text { get; init; }
-        public required GradientStop Front { get; init; }
-        public required GradientStop Back { get; init; }
+        public required CompositionColorGradientStop Front { get; init; }
+        public required CompositionColorGradientStop Back { get; init; }
+        public required SpriteVisual Sprite { get; init; }
+        public required CompositionSurfaceBrush Shape { get; init; }
+        /// <summary>The size the word's mask was drawn at (DIPs), and at what scale.</summary>
+        public Vector2 Drawn;
+        public double DrawnScale;
+        public Vector3 At;
         /// <summary>A long note's letters (and asides) glow as they are sung: a blurred copy behind, in the ink.</summary>
         public Image? Glow { get; init; }
         public double Room { get; set; }
@@ -43,7 +55,21 @@ public sealed partial class ReadingLine : Panel
     private bool _bloom;
     private Color _ink;
 
-    public ReadingLine() => IsHitTestVisible = false;
+    /// <summary>The words' texts: laid out by XAML (so a word takes the room the plain line gives it) and never seen.</summary>
+    private readonly Canvas _texts = new() { Opacity = 0, IsHitTestVisible = false };
+    /// <summary>Room around a word's mask for strokes that reach past its box.</summary>
+    private float Pad => (float)Math.Ceiling(_size * 0.12);
+    private static Microsoft.UI.Composition.CompositionGraphicsDevice? _graphics;
+    private readonly Compositor _c;
+    private readonly ContainerVisual _layer;
+
+    public ReadingLine()
+    {
+        IsHitTestVisible = false;
+        _c = ElementCompositionPreview.GetElementVisual(this).Compositor;
+        _layer = _c.CreateContainerVisual();
+        ElementCompositionPreview.SetElementChildVisual(this, _layer);
+    }
 
     public void Set(IReadOnlyList<ReadUnit> units, double size, Color ink, bool bloom)
     {
@@ -52,7 +78,11 @@ public sealed partial class ReadingLine : Panel
         _ink = ink;
         _bloom = bloom;
         Children.Clear();
+        _texts.Children.Clear();
+        _layer.Children.RemoveAll();
         _pieces.Clear();
+        Children.Add(_texts);
+        var white = new SolidColorBrush(Microsoft.UI.Colors.White);
         for (var i = 0; i < units.Count; i++)
         {
             var u = units[i];
@@ -62,12 +92,9 @@ public sealed partial class ReadingLine : Panel
             var texts = apart ? u.Text.Select(c => c.ToString()).ToList() : [u.Text];
             for (var k = 0; k < texts.Count; k++)
             {
-                var front = new GradientStop { Offset = 0 };
-                var back = new GradientStop { Offset = 0 };
                 var t = new TextBlock
                 {
-                    Text = texts[k], FontSize = size, FontWeight = bloom ? FontWeights.SemiBold : FontWeights.Bold,
-                    Foreground = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5), GradientStops = { front, back } },
+                    Text = texts[k], FontSize = size, FontWeight = bloom ? FontWeights.SemiBold : FontWeights.Bold, Foreground = white,
                 };
                 Image? glow = null;
                 if (apart || bloom)
@@ -75,8 +102,28 @@ public sealed partial class ReadingLine : Panel
                     glow = new Image { Stretch = Stretch.None, Opacity = 0, IsHitTestVisible = false };
                     Children.Add(glow);
                 }
-                Children.Add(t);
-                _pieces.Add(new Piece { Unit = i, Glyph = k, Glyphs = texts.Count, Chars = apart ? 1 : Math.Max(1, texts[k].Length), Text = t, Front = front, Back = back, Glow = glow });
+                _texts.Children.Add(t);
+                // The fill: ink up to the front, the unread ink after it, seen through the word's shape.
+                var front = _c.CreateColorGradientStop(0, Microsoft.UI.Colors.Transparent);
+                var back = _c.CreateColorGradientStop(0, Microsoft.UI.Colors.Transparent);
+                var fill = _c.CreateLinearGradientBrush();
+                fill.StartPoint = new Vector2(0, 0.5f);
+                fill.EndPoint = new Vector2(1, 0.5f);
+                fill.ColorStops.Add(front);
+                fill.ColorStops.Add(back);
+                // The word's shape: drawn once into its own surface (a surface of the XAML text's visual was closed
+                // under the compositor when a line left, and the app went down).
+                var shape = _c.CreateSurfaceBrush();
+                shape.Stretch = CompositionStretch.Fill;
+                shape.HorizontalAlignmentRatio = 0;
+                shape.VerticalAlignmentRatio = 0;
+                var word = _c.CreateMaskBrush();
+                word.Source = fill;
+                word.Mask = shape;
+                var sprite = _c.CreateSpriteVisual();
+                sprite.Brush = word;
+                _layer.Children.InsertAtTop(sprite);
+                _pieces.Add(new Piece { Unit = i, Glyph = k, Glyphs = texts.Count, Chars = apart ? 1 : Math.Max(1, texts[k].Length), Text = t, Front = front, Back = back, Glow = glow, Sprite = sprite, Shape = shape });
             }
         }
         InvalidateMeasure();
@@ -84,6 +131,7 @@ public sealed partial class ReadingLine : Panel
 
     protected override Size MeasureOverride(Size available)
     {
+        _texts.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         foreach (var p in _pieces)
         {
             p.Text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -95,6 +143,7 @@ public sealed partial class ReadingLine : Panel
     protected override Size ArrangeOverride(Size final)
     {
         Lay(final.Width, arrange: true);
+        _texts.Arrange(new Rect(0, 0, final.Width, final.Height));
         return final;
     }
 
@@ -115,8 +164,16 @@ public sealed partial class ReadingLine : Panel
                 var d = _pieces[k].Text.DesiredSize;
                 if (arrange)
                 {
-                    _pieces[k].Text.Arrange(new Rect(x, y, d.Width, d.Height));
-                    _pieces[k].Text.CenterPoint = new Vector3((float)d.Width / 2, (float)d.Height / 2, 0);
+                    var p = _pieces[k];
+                    Canvas.SetLeft(p.Text, x);
+                    Canvas.SetTop(p.Text, y);
+                    var pad = Pad;
+                    var size = new Vector2((float)Math.Ceiling(d.Width) + 2 * pad, (float)Math.Ceiling(d.Height) + 2 * pad);
+                    Draw(p, size, pad);
+                    p.Sprite.Size = size;
+                    p.Sprite.CenterPoint = new Vector3(size.X / 2, size.Y / 2, 0);
+                    p.At = new Vector3((float)x - pad, (float)y - pad, 0);
+                    p.Sprite.Offset = p.At + new Vector3(0, float.IsNaN(p.Lift) ? 0 : p.Lift, 0);
                     if (_pieces[k].Glow is { } g)
                     {
                         var room = Math.Ceiling(_size * 0.2 * 3);
@@ -133,6 +190,34 @@ public sealed partial class ReadingLine : Panel
         }
         widest = Math.Max(widest, x);
         return new Size(Math.Min(width, widest), y + high);
+    }
+
+    /// <summary>The word's mask: its text in white, drawn once (again only for a new size or scale).</summary>
+    private void Draw(Piece p, Vector2 size, float pad)
+    {
+        var scale = XamlRoot?.RasterizationScale ?? 1;
+        if (p.Drawn == size && p.DrawnScale == scale) return;
+        p.Drawn = size;
+        p.DrawnScale = scale;
+        try
+        {
+            var device = CanvasDevice.GetSharedDevice();
+            _graphics ??= Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateCompositionGraphicsDevice(_c, device);
+            var px = new global::Windows.Foundation.Size(Math.Ceiling(size.X * scale), Math.Ceiling(size.Y * scale));
+            var surface = _graphics.CreateDrawingSurface(px, Microsoft.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                Microsoft.Graphics.DirectX.DirectXAlphaMode.Premultiplied);
+            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
+            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, FontFamily = family, WordWrapping = CanvasWordWrapping.NoWrap };
+            using var layout = new CanvasTextLayout(device, p.Text.Text, format, size.X, size.Y);
+            using (var ds = Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateDrawingSession(surface,
+                       new Rect(0, 0, px.Width, px.Height), (float)(96 * scale)))
+            {
+                ds.Clear(Microsoft.UI.Colors.Transparent);
+                ds.DrawTextLayout(layout, pad, pad, Microsoft.UI.Colors.White);
+            }
+            p.Shape.Surface = surface;
+        }
+        catch (Exception e) { CrashLog.Write("reading-word", e); }
     }
 
     /// <summary>The glow of one piece: its text in the ink, blurred (sigma = 0.2 of the size, as on the Mac), drawn once.</summary>
@@ -202,8 +287,8 @@ public sealed partial class ReadingLine : Panel
                 p.Grow = gr;
                 var move = new Vector3(0, y, 0);
                 var size = new Vector3(gr, gr, 1);
-                p.Text.Translation = move;
-                p.Text.Scale = size;
+                p.Sprite.Offset = p.At + move;
+                p.Sprite.Scale = size;
                 if (p.Glow is { } g)
                 {
                     g.Translation = move;
@@ -225,8 +310,8 @@ public sealed partial class ReadingLine : Panel
             {
                 p.FrontAt = fa;
                 p.BackAt = ba;
-                p.Front.Offset = fa;
-                p.Back.Offset = ba;
+                p.Front.Offset = (float)fa;
+                p.Back.Offset = (float)ba;
             }
             var started = read > 0;
             var done = read >= 1;

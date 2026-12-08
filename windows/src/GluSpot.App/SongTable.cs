@@ -156,7 +156,7 @@ public sealed partial class SongRow : Grid
     {
         _table = table;
         Padding = new Thickness(10, 6, 10, 6);
-        Ui.Round(this, 12, 4);
+        CornerRadius = new CornerRadius(8);
         ColumnSpacing = 12;
         Background = new SolidColorBrush(Colors.Transparent);
         foreach (var w in new[] { new GridLength(28), new GridLength(36), new GridLength(1, GridUnitType.Star),
