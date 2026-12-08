@@ -159,6 +159,7 @@ public sealed partial class LyricsView : UserControl
             Padding = new Thickness(12, _size * (Reading.BlockGap - 1) / 2, 12, _size * (Reading.BlockGap - 1) / 2),
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(Colors.Transparent),
+            BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(150) },
             OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
             Scale = new Vector3((float)Reading.OtherScale, (float)Reading.OtherScale, 1),
         };

@@ -90,9 +90,13 @@ public static class Glass
         {
             _fluent = value;
             Restyle();
+            StyleChanged?.Invoke();
         }
     }
     private static bool? _fluent;
+
+    /// <summary>界面风格 changed: shapes drawn outside <see cref="Make"/> (the tab lens…) follow it.</summary>
+    public static event Action? StyleChanged;
 
     /// <summary>A glass shape around <paramref name="child"/>; <paramref name="tint"/> is laid over it (the play bar's
     /// cover colour at 25 %).</summary>
@@ -409,6 +413,7 @@ public static class Ui
     public static void Hover(Panel e, int percent, Func<bool>? keep = null)
     {
         e.Background ??= new SolidColorBrush(Colors.Transparent);
+        e.BackgroundTransition ??= new BrushTransition { Duration = TimeSpan.FromMilliseconds(150) };
         e.PointerEntered += (_, _) => { if (keep?.Invoke() != true) e.Background = Ink.Fill(percent); };
         e.PointerExited += (_, _) => { if (keep?.Invoke() != true) e.Background = new SolidColorBrush(Colors.Transparent); };
     }
@@ -826,6 +831,18 @@ public static class Motion
         fade.InsertKeyFrame(0, 0);
         fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
         fade.Duration = TimeSpan.FromMilliseconds(180);
+        e.StartAnimation(fade);
+    }
+
+    /// <summary>Fades <paramref name="e"/> up from clear over <paramref name="ms"/>, easing out.</summary>
+    public static void FadeIn(UIElement e, int ms)
+    {
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.Target = "Opacity";
+        fade.InsertKeyFrame(0, 0);
+        fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
+        fade.Duration = TimeSpan.FromMilliseconds(ms);
         e.StartAnimation(fade);
     }
 

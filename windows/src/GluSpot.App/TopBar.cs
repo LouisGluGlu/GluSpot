@@ -44,7 +44,11 @@ public sealed partial class TabsBar : Grid
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(icon);
             content.Children.Add(label);
-            var hit = new Grid { CornerRadius = new CornerRadius(21), Background = new SolidColorBrush(Colors.Transparent) };
+            var hit = new Grid
+            {
+                CornerRadius = new CornerRadius(21), Background = new SolidColorBrush(Colors.Transparent),
+                BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(150) },
+            };
             hit.Children.Add(content);
             Grid.SetColumn(hit, i);
             ToolTipService.SetToolTip(hit, $"{Labels[i]}（Ctrl+{i + 1}）");
@@ -58,7 +62,18 @@ public sealed partial class TabsBar : Grid
         Children.Add(Glass.Make(_row, 25));
         _row.SizeChanged += (_, _) => Place();
         Ink.Changed += Paint;
+        Glass.StyleChanged += Shape;
+        Shape();
         Paint();
+    }
+
+    /// <summary>Glass: the lens is a capsule, as on the Mac. Fluent: Windows 11's small corners (4 inside the card's 8),
+    /// as a selected item in its navigation.</summary>
+    private void Shape()
+    {
+        var r = new CornerRadius(Glass.Fluent ? 4 : 21);
+        _lens.CornerRadius = r;
+        foreach (var t in _tabs) t.Hit.CornerRadius = r;
     }
 
     public int Index

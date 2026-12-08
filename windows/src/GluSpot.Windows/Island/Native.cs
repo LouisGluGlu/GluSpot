@@ -129,12 +129,35 @@ public static partial class Native
             GetWindowRect(child, out var r);
             MapWindowPoints(0, hwnd, ref r, 2);
             found.Append($"{ClassOf(child)} {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}; ");
+            // WinUI moves it back below the top whenever the window moves: the child is held in place for good.
+            if (Pinned.Add(child)) SetWindowSubclass(child, PinProc, 0x6C56, 0);
             if (r.Left != 0 || r.Top != 0 || r.Right - r.Left != client.Right || r.Bottom - r.Top != client.Bottom)
                 SetWindowPos(child, 0, 0, 0, client.Right, client.Bottom, SWP_NOZORDER | SWP_NOACTIVATE);
             return true;
         }, 0);
         return found.ToString();
     }
+
+    private static readonly HashSet<nint> Pinned = [];
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPOS { public nint hwnd, hwndInsertAfter; public int x, y, cx, cy; public uint flags; }
+
+    private const uint WM_WINDOWPOSCHANGING = 0x0046;
+
+    // Kept alive for as long as the windows are. Any move or resize of a pinned child is turned into "the whole
+    // client area of its parent".
+    private static readonly SubclassProc PinProc = (h, msg, w, l, _, _) =>
+    {
+        if (msg == WM_WINDOWPOSCHANGING && l != 0 && GetParent(h) is var parent && parent != 0 && GetClientRect(parent, out var client))
+        {
+            var pos = Marshal.PtrToStructure<WINDOWPOS>(l);
+            if ((pos.flags & SWP_NOMOVE) == 0) { pos.x = 0; pos.y = 0; }
+            if ((pos.flags & SWP_NOSIZE) == 0) { pos.cx = client.Right; pos.cy = client.Bottom; }
+            Marshal.StructureToPtr(pos, l, false);
+        }
+        return DefSubclassProc(h, msg, w, l);
+    };
 
     [DllImport("user32.dll")] public static extern nint GetParent(nint hwnd);
 

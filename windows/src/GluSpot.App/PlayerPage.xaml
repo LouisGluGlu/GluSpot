@@ -109,16 +109,17 @@
             </Grid.ColumnDefinitions>
 
             <!-- 专辑块: the queue's albums as one endless mosaic. -->
-            <local:AlbumWall x:Name="Wall" Grid.ColumnSpan="2" Visibility="Collapsed" AlbumTapped="OnWallAlbum" LeaveRequested="OnWallLeave" />
+            <local:AlbumWall x:Name="Wall" Grid.ColumnSpan="2" Visibility="Collapsed" AlbumTapped="OnWallAlbum" LeaveRequested="OnWallLeave">
+                <local:AlbumWall.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.18" />
+                </local:AlbumWall.OpacityTransition>
+            </local:AlbumWall>
 
             <!-- Cover and title. Wide 仅专辑封面 spans both columns. -->
             <StackPanel x:Name="CoverColumn" Grid.ColumnSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="18">
                 <Border x:Name="Cover" CornerRadius="16" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Tapped="OnCoverTapped"
                         PointerWheelChanged="OnCoverWheel"
                         HorizontalAlignment="Center">
-                    <Border.ScaleTransition>
-                        <Vector3Transition Duration="0:0:0.35" />
-                    </Border.ScaleTransition>
                     <Image x:Name="CoverImage" Stretch="UniformToFill" />
                 </Border>
                 <StackPanel x:Name="TitleBlock" Spacing="4">

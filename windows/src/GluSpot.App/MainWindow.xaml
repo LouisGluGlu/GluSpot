@@ -22,6 +22,8 @@
             <Grid x:Name="LeftHost" />
             <Rectangle x:Name="Divider" Grid.Column="1" Width="1" Margin="0,86,0,20" Visibility="Collapsed" />
             <Grid x:Name="RightHost" Grid.Column="2" />
+            <!-- A right pane on its way out fades here, where it was, while the next one comes in. -->
+            <Canvas x:Name="Ghosts" Grid.ColumnSpan="3" IsHitTestVisible="False" />
         </Grid>
 
         <!-- The scroll edge under the bar: pages soften beneath it instead of meeting a band of plain colour. -->

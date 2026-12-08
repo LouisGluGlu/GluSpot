@@ -195,6 +195,8 @@ public sealed partial class SongRow : Grid
         Grid.SetColumn(_length, 5);
         Children.Add(_length);
 
+        // The hover light fades in and out rather than switching (the Mac's .easeOut(0.15)).
+        BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(130) };
         PointerEntered += (_, _) => { _table.Hovered = this; Paint(); };
         PointerExited += (_, _) => { if (_table.Hovered == this) _table.Hovered = null; Paint(); };
         Tapped += (_, _) => _table.Choose(_index);

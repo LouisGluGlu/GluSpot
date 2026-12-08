@@ -208,18 +208,45 @@ public sealed partial class PlayerPage : UserControl
         e.Handled = true;
         var up = e.GetCurrentPoint(Cover).Properties.MouseWheelDelta > 0;
         if (WallAllowed) { EnterWall(up ? WallEntrance.Grow : WallEntrance.Shrink); return; }
-        // Without a long enough queue it only gives a little.
-        var s = up ? 1.04f : 0.96f;
-        Cover.Scale = new Vector3(s, s, 1);
-        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => { Refresh(); });
+        // Without a long enough queue it only gives a little, and springs back.
+        if (_entering) return;
+        CoverTo(up ? 1.04f : 0.96f, new Spring(0.2, 1));
+        Later(200, () => CoverTo(App.Playback.IsPlaying ? 1f : 0.92f, Motion.Bouncy));
     }
 
+    private bool _entering;
+
+    /// <summary>The cover keeps going on its own — up to its cap, or down as the covers come in — then the wall fades in
+    /// over 0.18 s (MacPlayerPage.enter).</summary>
     public void EnterWall(WallEntrance entrance)
     {
-        if (_wall) return;
+        if (_wall || _entering) return;
+        if (entrance == WallEntrance.Button || CoverColumn.Visibility != Visibility.Visible) { ShowWall(entrance); return; }
+        _entering = true;
+        var grow = entrance == WallEntrance.Grow;
+        CoverTo(grow ? 1.42f : 0.62f, new Spring(0.34, grow ? 0.72 : 0.8), force: true);
+        Later(260, () => { _entering = false; ShowWall(entrance); });
+    }
+
+    private void ShowWall(WallEntrance entrance)
+    {
         _wall = true;
+        Wall.Opacity = 0;
         Wall.Show(AlbumWall.AlbumsOf(App.Playback.Queue.Songs), App.Playback.Current, entrance);
         Apply();
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () => Wall.Opacity = 1);
+        // The cover is back at rest underneath for when the wall goes.
+        Cover.Scale = Vector3.One;
+        _coverScale = 1;
+    }
+
+    private void Later(int ms, Action then)
+    {
+        var t = DispatcherQueue.GetForCurrentThread().CreateTimer();
+        t.Interval = TimeSpan.FromMilliseconds(ms);
+        t.IsRepeating = false;
+        t.Tick += (_, _) => then();
+        t.Start();
     }
 
     private void OnWallAlbum(object? sender, GluSpot.Core.Library.WallAlbum album)
@@ -233,9 +260,22 @@ public sealed partial class PlayerPage : UserControl
     /// <summary>Back from the wall: the cover lands a little large and settles.</summary>
     private void OnWallLeave(object? sender, EventArgs e)
     {
+        // The wall fades out over 0.18 s while the page comes back under it; the cover lands a little large and
+        // settles on .appleBouncy.
         _wall = false;
-        Cover.Scale = new Vector3(1.12f, 1.12f, 1);
+        Wall.Opacity = 0;
+        Wall.IsHitTestVisible = false;
         Apply();
+        Wall.Visibility = Visibility.Visible;
+        Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
+        Cover.Scale = new Vector3(1.12f, 1.12f, 1);
+        _coverScale = 1.12f;
+        Later(50, () => CoverTo(App.Playback.IsPlaying ? 1f : 0.92f, Motion.Bouncy));
+        Later(200, () =>
+        {
+            Wall.IsHitTestVisible = true;
+            if (!_wall) Wall.Visibility = Visibility.Collapsed;
+        });
         DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, Refresh);
     }
 
@@ -258,9 +298,19 @@ public sealed partial class PlayerPage : UserControl
         // The cover travels to its new place and size on a spring (the Mac's matched geometry); the lyrics or the
         // queue come in beside it.
         var before = CoverColumn.Visibility == Visibility.Visible && Cover.ActualWidth > 0 ? BodyRect(Cover) : (global::Windows.Foundation.Rect?)null;
+        var card = BodyRect(ControlCard);
+        var header = Header.Visibility == Visibility.Visible;
         Apply();
-        if (before is not { } from) return;
         Body.UpdateLayout();
+        // The control card moves to its new place on the same spring rather than jumping between columns.
+        var cardTo = BodyRect(ControlCard);
+        if (card.Width > 0 && (Math.Abs(card.X - cardTo.X) > 0.5 || Math.Abs(card.Width - cardTo.Width) > 0.5))
+        {
+            ControlCard.Translation = new Vector3((float)(card.X + card.Width / 2 - (cardTo.X + cardTo.Width / 2)), (float)(card.Y - cardTo.Y), 0);
+            Motion.To(ControlCard, "Translation", Vector3.Zero, Motion.Snappy);
+        }
+        if (!header && Header.Visibility == Visibility.Visible) Motion.FadeIn(Header, 220);
+        if (before is not { } from) return;
         if (CoverColumn.Visibility != Visibility.Visible || Cover.ActualWidth <= 0) return;
         var to = BodyRect(Cover);
         var k = (float)(from.Width / to.Width);
@@ -409,6 +459,18 @@ public sealed partial class PlayerPage : UserControl
         _edgeSprite!.Size = new Vector2((float)w, (float)h);
     }
 
+    private float _coverScale = 1;
+
+    /// <summary>The cover's size on a spring, started only when the target changes (restarting it on every refresh
+    /// would throw away its speed).</summary>
+    private void CoverTo(float scale, Spring s, bool force = false)
+    {
+        if (!force && Math.Abs(scale - _coverScale) < 0.001) return;
+        _coverScale = scale;
+        Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
+        Motion.To(Cover, "Scale", new Vector3(scale, scale, 1), s);
+    }
+
     /// <summary>A new symbol comes in as an SF Symbol's replace does.</summary>
     private static void Swap(IconView icon, string symbol)
     {
@@ -466,10 +528,8 @@ public sealed partial class PlayerPage : UserControl
         }
         else QualityBadge.Visibility = Visibility.Collapsed;
         if (App.Settings.Background == BackgroundStyle.Dynamic && _playing != (p.IsPlaying && IsOpen)) { _playing = p.IsPlaying && IsOpen; RefreshExtras(); }
-        // Paused, the cover sits back a little, as on the phone.
-        var s = p.IsPlaying ? 1f : 0.92f;
-        Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
-        Cover.Scale = new Vector3(s, s, 1);
+        // Paused, the cover sits back a little, as on the phone (.appleBouncy).
+        if (!_entering) CoverTo(p.IsPlaying ? 1f : 0.92f, Motion.Bouncy);
         if (song?.ArtworkUrl != _coverUrl)
         {
             _coverUrl = song?.ArtworkUrl;

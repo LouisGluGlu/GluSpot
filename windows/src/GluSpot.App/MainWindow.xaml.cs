@@ -146,7 +146,16 @@ public sealed partial class MainWindow : Window
             Restyle();
         }
         var has = p.Current is not null;
-        BarSlot.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+        // The play bar comes in from 90 % at its leading edge, fading up (MacTopBar: .compose(0.7, 400)).
+        if (has && BarSlot.Visibility != Visibility.Visible)
+        {
+            BarSlot.Visibility = Visibility.Visible;
+            BarSlot.CenterPoint = new Vector3(0, 25, 0);
+            BarSlot.Scale = new Vector3(0.9f, 0.9f, 1);
+            Motion.To(BarSlot, "Scale", Vector3.One, Spring.Compose(0.7, 400));
+            Motion.FadeIn(BarSlot, 240);
+        }
+        else if (!has) BarSlot.Visibility = Visibility.Collapsed;
         _islandButton.Visibility = has && App.Settings.IslandEnabled ? Visibility.Visible : Visibility.Collapsed;
         _bar.Refresh();
         if (p.Error is { } error) ShowError(error);
@@ -188,7 +197,7 @@ public sealed partial class MainWindow : Window
         var moved = i != _tab;
         _tab = i;
         _tabs.Index = i;
-        Show(animate: false);
+        Show();
         // The new tab's page rises into place.
         if (moved && LeftHost.Children.Count > 0) Motion.Arrive(LeftHost.Children[0], 0, 18, Motion.Snappy, 220);
         if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
@@ -201,32 +210,45 @@ public sealed partial class MainWindow : Window
         if (Path.Count > 0 && Path[^1].Key == r.Key) return;
         if (_pointer == Pane.Left && Path.Count > 0) Path[^1] = r;
         else Path.Add(r);
-        Show(animate: true);
+        Show();
     }
 
     public void Back()
     {
         if (Path.Count == 0) return;
         Path.RemoveAt(Path.Count - 1);
-        Show(animate: false);
+        Show();
     }
 
-    private void Show(bool animate)
+    /// <summary>The panes for the path (MacPanes): the left changes at once; the right pane, whenever it becomes another
+    /// page, comes in from 60 to the right, fading up, while the one it replaces fades where it was, both on
+    /// .compose(0.9, 320).</summary>
+    private void Show()
     {
         var path = Path;
         var n = path.Count;
-        Detach(LeftHost);
-        Detach(RightHost);
-        LeftHost.Children.Add(n >= 2 ? path[n - 2].Build(Pane.Left) : TabPage(_tab));
+        // A page already in place stays put: taking it out and back in re-laid its whole grid or list.
+        var left = n >= 2 ? path[n - 2].Build(Pane.Left) : TabPage(_tab);
+        if (LeftHost.Children.Count != 1 || LeftHost.Children[0] != left)
+        {
+            Detach(LeftHost);
+            LeftHost.Children.Add(left);
+        }
+        var key = n >= 1 ? path[^1].Key : null;
+        if (key != _rightKey && RightHost.Children.Count > 0 && RightHost.Children[0] is FrameworkElement old) Fade(old);
+        if (key != _rightKey || n == 0) Detach(RightHost);
         if (n >= 1)
         {
             LeftColumn.Width = new GridLength(44, GridUnitType.Star);
             DividerColumn.Width = new GridLength(1);
             RightColumn.Width = new GridLength(56, GridUnitType.Star);
             Divider.Visibility = Visibility.Visible;
-            var page = path[^1].Build(Pane.Right);
-            RightHost.Children.Add(page);
-            if (animate) Motion.Arrive(page, 60, 0, Spring.Compose(0.9, 320), 300);
+            if (key != _rightKey)
+            {
+                var page = path[^1].Build(Pane.Right);
+                RightHost.Children.Add(page);
+                Motion.Arrive(page, 60, 0, Spring.Compose(0.9, 320), 260);
+            }
         }
         else
         {
@@ -235,9 +257,38 @@ public sealed partial class MainWindow : Window
             RightColumn.Width = new GridLength(0);
             Divider.Visibility = Visibility.Collapsed;
         }
+        _rightKey = key;
     }
 
     private static void Detach(Panel host) => host.Children.Clear();
+
+    private string? _rightKey;
+
+    /// <summary>The right pane's page leaves by fading where it was (the Mac's removal: .opacity).</summary>
+    private void Fade(FrameworkElement page)
+    {
+        var at = RightHost.TransformToVisual(Ghosts).TransformPoint(default);
+        var w = RightHost.ActualWidth;
+        var h = RightHost.ActualHeight;
+        RightHost.Children.Remove(page);
+        if (w <= 0 || h <= 0) return;
+        page.Width = w;
+        page.Height = h;
+        Canvas.SetLeft(page, at.X);
+        Canvas.SetTop(page, at.Y);
+        Ghosts.Children.Add(page);
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var fade = c.CreateScalarKeyFrameAnimation();
+        fade.Target = "Opacity";
+        fade.InsertKeyFrame(1, 0, c.CreateCubicBezierEasingFunction(new Vector2(0.3f, 0), new Vector2(0.4f, 1)));
+        fade.Duration = TimeSpan.FromMilliseconds(220);
+        page.StartAnimation(fade);
+        var gone = _ui.CreateTimer();
+        gone.Interval = TimeSpan.FromMilliseconds(260);
+        gone.IsRepeating = false;
+        gone.Tick += (_, _) => Ghosts.Children.Remove(page);
+        gone.Start();
+    }
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
 
