@@ -67,12 +67,12 @@ public sealed partial class MainWindow : Window
         LeftHost.PointerEntered += (_, _) => _pointer = Pane.Left;
         RightHost.PointerEntered += (_, _) => _pointer = Pane.Right;
 
-        // Closing the window while a song is loaded leaves the island (island and window are one player); 退出 on the
-        // island's menu quits.
+        // Closing the window while a song is loaded keeps it playing in the background, with the island (when it is
+        // on) and the tray icon; 退出 on the island's or the tray's menu quits.
         AppWindow.Closing += (_, e) =>
         {
             App.History.Flush();
-            if (App.Quitting || !App.Settings.IslandEnabled || App.Playback.Current is null) return;
+            if (App.Quitting || App.Playback.Current is null) return;
             e.Cancel = true;
             AppWindow.Hide();
         };

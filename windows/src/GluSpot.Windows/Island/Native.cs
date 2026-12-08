@@ -113,5 +113,30 @@ public static partial class Native
         return sb.ToString();
     }
 
+    [DllImport("user32.dll")] public static extern bool GetClientRect(nint hwnd, out RECT r);
+    [DllImport("user32.dll")] public static extern bool MapWindowPoints(nint from, nint to, ref RECT r, int count);
+
+    /// <summary>WinUI lays its content window one pixel below the top of a borderless window (room for a top border
+    /// it no longer has); the row above it shows as a white line. This puts every direct child back over the whole
+    /// client area. Returns what it found, for the CI log.</summary>
+    public static string FitContent(nint hwnd)
+    {
+        if (!GetClientRect(hwnd, out var client)) return "no client";
+        var found = new StringBuilder();
+        EnumChildWindows(hwnd, (child, _) =>
+        {
+            if (GetParent(child) != hwnd) return true;
+            GetWindowRect(child, out var r);
+            MapWindowPoints(0, hwnd, ref r, 2);
+            found.Append($"{ClassOf(child)} {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}; ");
+            if (r.Left != 0 || r.Top != 0 || r.Right - r.Left != client.Right || r.Bottom - r.Top != client.Bottom)
+                SetWindowPos(child, 0, 0, 0, client.Right, client.Bottom, SWP_NOZORDER | SWP_NOACTIVATE);
+            return true;
+        }, 0);
+        return found.ToString();
+    }
+
+    [DllImport("user32.dll")] public static extern nint GetParent(nint hwnd);
+
     public static bool Cloaked(nint hwnd) => DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out var v, 4) == 0 && v != 0;
 }

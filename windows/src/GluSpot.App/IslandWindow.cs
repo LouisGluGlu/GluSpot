@@ -82,7 +82,7 @@ public sealed partial class IslandWindow : Window
     // outline is going (as SwiftUI does) instead of starting again from rest.
     private Box _shownRect, _from, _to, _vel;
     private DateTime _morphAt = DateTime.MinValue, _stepAt;
-    private bool _morphWanted, _morphing, _framed;
+    private bool _morphWanted, _morphing, _framed, _dragRectShown;
 
     public IslandWindow()
     {
@@ -106,7 +106,13 @@ public sealed partial class IslandWindow : Window
 
     private nint Hwnd => Microsoft.UI.Win32Interop.GetWindowFromWindowId(AppWindow.Id);
 
-    private void SetUpWindow() => Configure(this, WindowSetup.All);
+    private void SetUpWindow()
+    {
+        Configure(this, WindowSetup.All);
+        // WinUI may lay its content out again on any resize: keep it over the whole window.
+        _root.SizeChanged += (_, _) => Native.FitContent(Hwnd);
+        _root.Loaded += (_, _) => Native.FitContent(Hwnd);
+    }
 
     /// <summary>The window chrome steps, as flags so the CI walk-through can compare them.</summary>
     [Flags]
@@ -349,6 +355,9 @@ public sealed partial class IslandWindow : Window
         App.Settings.IslandPlacement = place;
         App.Settings.Save();
         _fullscreen.ManualChange();
+        // From where it is drawn (or was dropped) to its new place on the outline's spring, not a jump.
+        _morphWanted = _place != place || _dragRectShown;
+        _dragRectShown = false;
         _place = place;
         _expanded = false;
         Layout();
@@ -408,7 +417,7 @@ public sealed partial class IslandWindow : Window
         {
             if (follow) suppressed = true; else place = IslandPlacement.Top;
         }
-        if (!_dragging) _place = place;
+        if (!_dragging && _place != place) { _place = place; _morphWanted = true; }
         var hide = suppressed || (!_force && (!App.Settings.IslandEnabled || App.Playback.Current is null || MainShown));
         if (hide != _hidden)
         {
@@ -461,8 +470,9 @@ public sealed partial class IslandWindow : Window
     /// <summary>Per frame while the outline moves, in step with the screen.</summary>
     private void OnMorphFrame(object? sender, object e)
     {
-        if (_morphing && !_hidden) Layout();
-        if (!_morphing || _hidden)
+        if (_dragging && !_hidden) FollowPress();
+        if ((_morphing || _dragging) && !_hidden) Layout();
+        if (!(_morphing || _dragging) || _hidden)
         {
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnMorphFrame;
             _framed = false;
@@ -532,6 +542,9 @@ public sealed partial class IslandWindow : Window
 
         var m = ShadowMargin(place);
         var span = morphing ? _from.Union(_to) : shown;
+        // Between places far apart (top ↔ a bar) the span outgrows the window: the window then follows the outline.
+        var room = FixedSize();
+        if (morphing && (span.Width + 2 * ShadowMargin(place) > room.Width || span.Height + 2 * ShadowMargin(place) > room.Height)) span = shown;
         if (_expanded && IsBar(place)) span = span.Union(compact);
         var rect = Place(span.Inflate(m), d.Screen);
         if (rect.X != _drawn.X || rect.Y != _drawn.Y || rect.Width != _drawn.Width || rect.Height != _drawn.Height)
@@ -541,10 +554,13 @@ public sealed partial class IslandWindow : Window
             _drawn = rect;
             if (resized) AppWindow.Hide();
             AppWindow.MoveAndResize(rect);
+            Native.FitContent(Hwnd);
             if (resized) AppWindow.Show(false);
         }
         // Only the island (with its shadow room) takes the pointer; the rest of the window lets clicks through.
-        var hit = shown.Inflate(m);
+        // While the outline springs the clickable area is the whole span it moves in: a new window region every
+        // frame made Windows redraw the whole window each time and the morph stutter.
+        var hit = morphing ? span.Inflate(m) : shown.Inflate(m);
         if (_expanded && IsBar(place) && !morphing) hit = hit.Union(compact);
         SetHitArea(hit, rect);
         var k = _root.XamlRoot?.RasterizationScale ?? Scale;
@@ -641,33 +657,40 @@ public sealed partial class IslandWindow : Window
     }
 
     private double _shadowW, _shadowH, _shadowM = -1;
+    private CornerRadius _shadowC;
 
     /// <summary>A soft shadow (Mac: black 16 %, radius 10, 3 down) as rings outside the outline only, so the
     /// glass inside is never darkened.</summary>
     private void Shadow(double margin, double w, double h, CornerRadius c)
     {
-        if (Math.Abs(w - _shadowW) < 0.5 && Math.Abs(h - _shadowH) < 0.5 && margin == _shadowM) return;
+        _shadow.Margin = _shell.Margin;
+        if (Math.Abs(w - _shadowW) < 0.5 && Math.Abs(h - _shadowH) < 0.5 && margin == _shadowM && c == _shadowC) return;
         _shadowW = w;
         _shadowH = h;
-        _shadowM = margin;
-        _shadow.Children.Clear();
-        _shadow.Margin = _shell.Margin;
+        _shadowC = c;
         _shadow.Width = w;
         _shadow.Height = h;
-        if (margin <= 0) return;
+        // The rings are made once and only reshaped while the outline springs (they size with _shadow).
         const int rings = 10;
-        for (var i = 1; i <= rings; i++)
+        if ((margin > 0) != (_shadowM > 0) || _shadow.Children.Count != (margin > 0 ? rings : 0))
         {
-            var a = 0.16 * 255 * Math.Exp(-(i - 1) * 0.38) * 0.42;
-            _shadow.Children.Add(new Border
-            {
-                Margin = new Thickness(-i, -i + 3, -i, -i - 3),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(a), 0, 0, 0)),
-                CornerRadius = new CornerRadius(c.TopLeft + i, c.TopRight + i, c.BottomRight + i, c.BottomLeft + i),
-                IsHitTestVisible = false,
-            });
+            _shadow.Children.Clear();
+            if (margin > 0)
+                for (var i = 1; i <= rings; i++)
+                {
+                    var a = 0.16 * 255 * Math.Exp(-(i - 1) * 0.38) * 0.42;
+                    _shadow.Children.Add(new Border
+                    {
+                        Margin = new Thickness(-i, -i + 3, -i, -i - 3),
+                        BorderThickness = new Thickness(1),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(a), 0, 0, 0)),
+                        IsHitTestVisible = false,
+                    });
+                }
         }
+        _shadowM = margin;
+        for (var i = 1; i <= _shadow.Children.Count; i++)
+            ((Border)_shadow.Children[i - 1]).CornerRadius = new CornerRadius(c.TopLeft + i, c.TopRight + i, c.BottomRight + i, c.BottomLeft + i);
     }
 
     // Look
@@ -900,6 +923,8 @@ public sealed partial class IslandWindow : Window
             if (!down) { if (DateTime.UtcNow - _pressedAt > TimeSpan.FromMilliseconds(600)) _pressed = false; return; }
             if (Math.Abs(dx) + Math.Abs(dy) < 5 * Scale) return;
             _dragging = true;
+            // Carried once a frame, in step with the screen, not on the 16 ms timer.
+            if (!_framed) { _framed = true; Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnMorphFrame; }
             _expanded = false;
             _preview = _place;
             // The island keeps its compact free size under the pointer while carried.
@@ -939,7 +964,8 @@ public sealed partial class IslandWindow : Window
         _pressed = false;
         if (!_dragging) return;
         _dragging = false;
-        if (!commit || _desk is null) { Layout(); return; }
+        _dragRectShown = true;
+        if (!commit || _desk is null) { _morphWanted = true; _dragRectShown = false; Layout(); return; }
         var d = _desk.Desk;
         var place = _preview;
         switch (place)
@@ -1099,7 +1125,7 @@ public sealed partial class IslandWindow : Window
                 Paint();
                 await Task.Delay(900);
                 Shot($"{p}-{look}-compact".ToLowerInvariant());
-                CrashLog.Write("smoke", $"sizes {p}: drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}; window {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}; client {AppWindow.ClientSize.Width}x{AppWindow.ClientSize.Height}; xaml {_root.ActualWidth:0.#}x{_root.ActualHeight:0.#} @ {_root.XamlRoot?.RasterizationScale}; shell {_shell.Margin.Left:0.#},{_shell.Margin.Top:0.#} {_shell.ActualWidth:0.#}x{_shell.ActualHeight:0.#}");
+                CrashLog.Write("smoke", $"sizes {p}: drawn {_drawn.X},{_drawn.Y} {_drawn.Width}x{_drawn.Height}; window {AppWindow.Position.X},{AppWindow.Position.Y} {AppWindow.Size.Width}x{AppWindow.Size.Height}; client {AppWindow.ClientSize.Width}x{AppWindow.ClientSize.Height}; xaml {_root.ActualWidth:0.#}x{_root.ActualHeight:0.#} @ {_root.XamlRoot?.RasterizationScale}; children {Native.FitContent(Hwnd)}; shell {_shell.Margin.Left:0.#},{_shell.Margin.Top:0.#} {_shell.ActualWidth:0.#}x{_shell.ActualHeight:0.#}");
                 Toggle();
                 Paint();
                 await Task.Delay(900);

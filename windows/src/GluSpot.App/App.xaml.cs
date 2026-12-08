@@ -20,6 +20,7 @@ public partial class App : Application
     public static void Quit()
     {
         Quitting = true;
+        try { Tray.Stop(); } catch (Exception e) { CrashLog.Write("quit", e); }
         try { IslandWindow.Instance?.Close2(); } catch (Exception e) { CrashLog.Write("quit", e); }
         Window?.Close();
         Current.Exit();
@@ -101,6 +102,8 @@ public partial class App : Application
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();
         _window.Activate();
+        try { Tray.Start(Microsoft.UI.Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id)); }
+        catch (Exception ex) { CrashLog.Write("tray", ex); }
         try { IslandWindow.Start(); }
         catch (Exception ex) { CrashLog.Write("island", ex); }
     }

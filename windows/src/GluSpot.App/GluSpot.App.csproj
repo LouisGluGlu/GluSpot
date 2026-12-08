@@ -16,6 +16,8 @@
     <SelfContained>true</SelfContained>
     <!-- Unpackaged apps still need the MSIX tooling to build GluSpot.pri, which holds the compiled XAML. -->
     <EnableMsixTooling>true</EnableMsixTooling>
+    <!-- The exe's icon, which the tray icon and the taskbar take. -->
+    <ApplicationIcon>..\..\..\assets\brand\gluspot.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />

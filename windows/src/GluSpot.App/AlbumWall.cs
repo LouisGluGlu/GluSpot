@@ -264,8 +264,24 @@ public sealed partial class AlbumWall : Grid
         Width = side,
         Height = side,
         Background = new SolidColorBrush(Color.FromArgb(255, 33, 33, 33)),
-        Child = album >= 0 && album < _albums.Count ? new Image { Source = Format.Cover(_albums[album].Art, px), Stretch = Stretch.UniformToFill } : null,
+        Child = album >= 0 && album < _albums.Count ? new Image { Source = Art(_albums[album].Art, px), Stretch = Stretch.UniformToFill } : null,
     };
+
+    // One decoded bitmap per cover and size, shared by every tile showing it: an album repeats all over the wall,
+    // and each tile fetching and decoding its own copy (again whenever it scrolled back in) made the wall crawl.
+    private static readonly Dictionary<string, ImageSource?> Bitmaps = [];
+
+    private static ImageSource? Art(string url, int px)
+    {
+        var key = $"{px}|{url}";
+        if (!Bitmaps.TryGetValue(key, out var s))
+        {
+            if (Bitmaps.Count > 800) Bitmaps.Clear();
+            s = Format.Cover(url, px);
+            Bitmaps[key] = s;
+        }
+        return s;
+    }
 
     // Motion
 
