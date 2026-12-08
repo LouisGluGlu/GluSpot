@@ -47,8 +47,6 @@ public sealed partial class MainWindow : Window
         // that strip drags the window.
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
-        Draggable(TopBar);
-        Draggable(Player.Bar);
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
@@ -67,7 +65,9 @@ public sealed partial class MainWindow : Window
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
         _bar.OpenRequested += () => { if (App.Playback.Current is not null) OpenPlayer(); };
         // The capsules sit over the drag strip: they take the pointer themselves.
-        foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot, TopBar, Player.Bar }) e.SizeChanged += (_, _) => Passthrough();
+        foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot, TopBar, Player.Bar }.Concat(_tabs.Hits).Concat(_bar.Hits).Concat(_keys.Hits))
+            e.SizeChanged += (_, _) => Passthrough();
+        Player.HitsChanged += Passthrough;
         LeftHost.PointerEntered += (_, _) => _pointer = Pane.Left;
         RightHost.PointerEntered += (_, _) => _pointer = Pane.Right;
 
@@ -205,6 +205,37 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>变为灵动岛: the window steps aside and the island takes over.</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, nint pid);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
+
+    /// <summary>Back from the island or the tray: shown, on top of the other windows and with the keyboard. The island
+    /// and the tray never hold the foreground themselves, so Windows would only flash the taskbar button; joining the
+    /// foreground window's input for a moment lets the window come forward, as a click on it would.</summary>
+    public void BringToFront()
+    {
+        AppWindow.Show(true);
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p) p.Restore(true);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var front = GetForegroundWindow();
+        uint theirs = front == 0 ? 0 : GetWindowThreadProcessId(front, 0), ours = GetCurrentThreadId();
+        var joined = theirs != 0 && theirs != ours && AttachThreadInput(theirs, ours, true);
+        try
+        {
+            AppWindow.MoveInZOrderAtTop();
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            Activate();
+        }
+        finally
+        {
+            if (joined) AttachThreadInput(theirs, ours, false);
+        }
+    }
+
     /// <summary>最小化 is the island: the window leaves the screen and the taskbar; the tray icon and the island bring it
     /// back. A minimised window is put back to normal first, so it comes back as it was.</summary>
     public void ShrinkToIsland()
@@ -328,47 +359,22 @@ public sealed partial class MainWindow : Window
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
 
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ReleaseCapture();
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessage(nint hwnd, uint msg, nint w, nint l);
-
-    /// <summary>A press on <paramref name="area"/> that moves more than a few pixels drags the window, wherever it
-    /// starts (on a capsule or a button too, as on the Mac); a press that stays put is a click as before.</summary>
-    private void Draggable(UIElement area)
-    {
-        global::Windows.Foundation.Point? from = null;
-        area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
-        {
-            var p = e.GetCurrentPoint(null);
-            from = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && p.Properties.IsLeftButtonPressed && !IsFullScreen ? p.Position : null;
-        }), true);
-        area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
-        {
-            if (from is not { } f) return;
-            var p = e.GetCurrentPoint(null);
-            if (!p.Properties.IsLeftButtonPressed) { from = null; return; }
-            if (Math.Abs(p.Position.X - f.X) + Math.Abs(p.Position.Y - f.Y) < 5) return;
-            from = null;
-            // The system's own move loop (snapping included), as a press on a title bar starts.
-            ReleaseCapture();
-            PostMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0112 /* WM_SYSCOMMAND */, 0xF012 /* SC_MOVE | HTCAPTION */, 0);
-        }), true);
-        area.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => from = null), true);
-        area.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => from = null), true);
-    }
-
-    /// <summary>The whole top strip takes the pointer itself (see <see cref="Draggable"/>): the window is dragged from
-    /// anywhere on it, not only from the gaps between the capsules.</summary>
+    /// <summary>The top strip is the window's title bar, dragged by the system itself (snapping, double-click and all):
+    /// the strip, the gaps and the capsules' own edges. Only what takes a click is cut out of it, so most of a capsule
+    /// drags too.</summary>
     private void Passthrough()
     {
         if (Content.XamlRoot is not { } root) return;
         var scale = root.RasterizationScale;
         var rects = new List<global::Windows.Graphics.RectInt32>();
-        foreach (var e in Player.IsOpen ? new FrameworkElement[] { Player.Bar } : [TopBar])
-            {
-                if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0) continue;
-                var at = e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-                rects.Add(new global::Windows.Graphics.RectInt32((int)(at.X * scale), (int)(at.Y * scale), (int)(e.ActualWidth * scale), (int)(e.ActualHeight * scale)));
-            }
+        var hits = Player.IsOpen ? Player.Hits : _tabs.Hits.Concat(_bar.Hits).Concat(_keys.Hits);
+        foreach (var e in hits)
+        {
+            if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0 || e.XamlRoot is null) continue;
+            var at = e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            rects.Add(new global::Windows.Graphics.RectInt32((int)Math.Floor(at.X * scale), (int)Math.Floor(at.Y * scale),
+                (int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)));
+        }
         Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
     }
 
@@ -639,6 +645,14 @@ public sealed partial class MainWindow : Window
         SelectTab(1);
         await Task.Delay(1200);
         Shot("lists");
+        if (_tabPages[1] is ListsPage lists)
+        {
+            lists.SmokeMenu(true);
+            await Task.Delay(700);
+            Shot("lists-menu");
+            lists.SmokeMenu(false);
+            await Task.Delay(300);
+        }
         SelectTab(2);
         SearchFor("晴天");
         await Task.Delay(3000);

@@ -7,6 +7,41 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- Menus as the Mac draws them: a translucent rounded panel with a hairline, compact rows with rounded
+                 highlights, a check mark for the chosen one (no radio dot). Every MenuFlyout in the app takes these. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Dark">
+                    <AcrylicBrush x:Key="GluMenuBrush" TintColor="#1E1E20" TintOpacity="0.55" TintLuminosityOpacity="0.72" FallbackColor="#2A2A2C" />
+                    <SolidColorBrush x:Key="GluMenuStroke" Color="#26FFFFFF" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <AcrylicBrush x:Key="GluMenuBrush" TintColor="#F4F4F6" TintOpacity="0.6" TintLuminosityOpacity="0.8" FallbackColor="#F2F2F4" />
+                    <SolidColorBrush x:Key="GluMenuStroke" Color="#1F000000" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style TargetType="MenuFlyoutPresenter" BasedOn="{StaticResource DefaultMenuFlyoutPresenterStyle}">
+                <Setter Property="Background" Value="{ThemeResource GluMenuBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource GluMenuStroke}" />
+                <Setter Property="BorderThickness" Value="0.5" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="5" />
+                <Setter Property="MinWidth" Value="180" />
+            </Style>
+            <Style TargetType="MenuFlyoutItem" BasedOn="{StaticResource DefaultMenuFlyoutItemStyle}">
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Padding" Value="10,5,12,6" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+            <Style TargetType="ToggleMenuFlyoutItem" BasedOn="{StaticResource DefaultToggleMenuFlyoutItemStyle}">
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Padding" Value="10,5,12,6" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+            <Style TargetType="MenuFlyoutSubItem" BasedOn="{StaticResource DefaultMenuFlyoutSubItemStyle}">
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Padding" Value="10,5,12,6" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
             <!-- Borderless round icon button for the play bar (WinUI has no built-in subtle button style). -->
             <!-- The island's transport keys draw themselves: no system hover or press plate. -->
             <Style x:Key="IslandKeyStyle" TargetType="Button">

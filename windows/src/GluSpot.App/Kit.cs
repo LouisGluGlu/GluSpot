@@ -835,18 +835,17 @@ public static class Motion
         To(e, "Scale", new Vector3(scale, scale, 1), s);
     }
 
-    /// <summary>An SF Symbol's replace: the new glyph comes in small and faint and springs to full size.</summary>
+    /// <summary>An SF Symbol's replace, kept sharp: the new glyph fades in where it stands. A composition scale would
+    /// stretch the glyph's bitmap and leave it soft until it settles, so the glyph is never scaled.</summary>
     public static void Replaced(FrameworkElement e)
     {
-        e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
-        e.Scale = new Vector3(0.5f, 0.5f, 1);
-        To(e, "Scale", Vector3.One, Bouncy);
+        e.Scale = Vector3.One;
         var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
         var fade = c.CreateScalarKeyFrameAnimation();
         fade.Target = "Opacity";
         fade.InsertKeyFrame(0, 0);
         fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
-        fade.Duration = TimeSpan.FromMilliseconds(180);
+        fade.Duration = TimeSpan.FromMilliseconds(220);
         e.StartAnimation(fade);
     }
 

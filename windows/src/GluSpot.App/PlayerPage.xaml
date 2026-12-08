@@ -44,7 +44,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
-            <Grid x:Name="DragArea" Grid.Column="1" Background="Transparent" />
+            <Grid x:Name="DragArea" Grid.ColumnSpan="3" Margin="-16,-8,-16,-8" Background="Transparent" />
             <StackPanel x:Name="RightSlot" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Border x:Name="ButtonsSlot">
                 <StackPanel x:Name="Buttons" Orientation="Horizontal">
@@ -69,13 +69,13 @@
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                                 <MenuFlyoutSeparator />
-                                <RadioMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" GroupName="background" Click="OnBackground" Tag="solid" />
-                                <RadioMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景" GroupName="background" Click="OnBackground" Tag="dynamic" />
+                                <ToggleMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" Click="OnBackground" Tag="solid" />
+                                <ToggleMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景" Click="OnBackground" Tag="dynamic" />
                                 <ToggleMenuFlyoutItem x:Name="SeaToggle" Text="随副歌变色" Click="OnSeaToggle" />
                                 <MenuFlyoutSeparator />
-                                <RadioMenuFlyoutItem x:Name="ThemeSystem" Text="跟随系统" GroupName="theme" Click="OnTheme" Tag="system" />
-                                <RadioMenuFlyoutItem x:Name="ThemeLight" Text="浅色" GroupName="theme" Click="OnTheme" Tag="light" />
-                                <RadioMenuFlyoutItem x:Name="ThemeDark" Text="深色" GroupName="theme" Click="OnTheme" Tag="dark" />
+                                <ToggleMenuFlyoutItem x:Name="ThemeSystem" Text="跟随系统" Click="OnTheme" Tag="system" />
+                                <ToggleMenuFlyoutItem x:Name="ThemeLight" Text="浅色" Click="OnTheme" Tag="light" />
+                                <ToggleMenuFlyoutItem x:Name="ThemeDark" Text="深色" Click="OnTheme" Tag="dark" />
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>

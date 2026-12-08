@@ -29,6 +29,9 @@ public sealed partial class TabsBar : Grid
 
     public event Action<int>? Picked;
 
+    /// <summary>What takes a click; the rest of the capsule drags the window like a title bar.</summary>
+    public IEnumerable<FrameworkElement> Hits => _tabs.Select(t => (FrameworkElement)t.Hit);
+
     public TabsBar()
     {
         Width = 330;
@@ -134,6 +137,11 @@ public sealed partial class MusicBar : Grid
 
     public event Action? OpenRequested;
 
+    private readonly List<FrameworkElement> _hits = [];
+
+    /// <summary>What takes a click (the song, the keys); the capsule's edges drag the window.</summary>
+    public IEnumerable<FrameworkElement> Hits => _hits;
+
     public MusicBar()
     {
         Height = 50;
@@ -169,6 +177,7 @@ public sealed partial class MusicBar : Grid
         var next = Key(Ui.Twin(true, 17, Ink.Primary), () => _ = App.Playback.NextAsync(), "下一首（Ctrl+→）");
         Grid.SetColumn(next, 3);
         content.Children.Add(next);
+        _hits.AddRange([song, _prev, play, next]);
 
         _hairTrack.Children.Add(_hairline);
         var inside = new Grid();
@@ -280,11 +289,16 @@ public sealed partial class WindowKeys : Grid
     private readonly Path _frame = new() { StrokeThickness = 1.6, Width = 14, Height = 14, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
     private readonly Grid _frameKey;
     private readonly Rectangle _minus = new() { Width = 12, Height = 1.6, RadiusX = 0.8, RadiusY = 0.8 };
+    private readonly Grid _minusKey;
+
+    /// <summary>The two keys; the capsule around them drags the window.</summary>
+    public IEnumerable<FrameworkElement> Hits => [_minusKey, _frameKey];
 
     public WindowKeys(bool glass)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(Key(_minus, "变为灵动岛", () => App.Window?.ShrinkToIsland()));
+        _minusKey = Key(_minus, "变为灵动岛", () => App.Window?.ShrinkToIsland());
+        row.Children.Add(_minusKey);
         _frameKey = Key(_frame, "", () => App.Window?.ToggleFullScreen());
         row.Children.Add(_frameKey);
         if (glass) Children.Add(Glass.Make(row, 17));

@@ -41,8 +41,8 @@ public static class PlacementRules
         _ => mode,
     };
 
-    /// <summary>MyDockFinder's top band while dragging (§ 3.2): below the band is free; in it the middle is the
-    /// centred top island and the sides are the status bar. The current place keeps some slack.</summary>
+    /// <summary>MyDockFinder's top band while dragging (§ 3.2): below the band is free; in it only the exact middle is
+    /// the centred top island and anywhere else is the status bar. <paramref name="probeX"/> is the island's centre.</summary>
     /// <param name="u">Pixels per design unit (the monitor's scale).</param>
     public static IslandPlacement TopBandZone(Box screen, Box? finderBar, double topIslandWidth, double probeX, double anchorTop,
         double releaseY, IslandPlacement current, double u)
@@ -51,10 +51,13 @@ public static class PlacementRules
         var slopY = current == IslandPlacement.Free ? 14 * u : 22 * u;
         var probeY = Math.Min(anchorTop, releaseY);
         if (probeY > bandBottom + slopY) return IslandPlacement.Free;
-        var half = Math.Max(120 * u, topIslandWidth * 0.5);
-        var slack = current == IslandPlacement.Top ? 36 * u : 8 * u;
-        return Math.Abs(probeX - screen.CenterX) <= half + slack ? IslandPlacement.Top : IslandPlacement.Finder;
+        return Centred(probeX, screen, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
     }
+
+    /// <summary>The top island has one place, the middle of the screen: once its centre leaves that (a small band, a little
+    /// wider while it is the top island so the hand's tremble does not flip it), it is the status bar.</summary>
+    public static bool Centred(double centreX, Box screen, IslandPlacement current, double u) =>
+        Math.Abs(centreX - screen.CenterX) <= (current == IslandPlacement.Top ? 16 : 10) * u;
 
     /// <summary>Plain Windows while dragging (§ 3.3): near the top edge, only the middle is the top island and the
     /// sides are the status bar (as in MyDockFinder's band); touching the taskbar is the taskbar place; anywhere
@@ -65,9 +68,7 @@ public static class PlacementRules
         var snap = Math.Clamp(near * u, 18 * u, 84 * u);
         if (island.Top <= screen.Top + snap)
         {
-            var half = Math.Max(120 * u, topIslandWidth * 0.5);
-            var slack = current == IslandPlacement.Top ? 36 * u : 8 * u;
-            return Math.Abs(island.CenterX - screen.CenterX) <= half + slack ? IslandPlacement.Top : IslandPlacement.Finder;
+            return Centred(island.CenterX, screen, current, u) ? IslandPlacement.Top : IslandPlacement.Finder;
         }
         if (taskbar is { } t)
         {

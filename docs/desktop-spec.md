@@ -126,7 +126,9 @@ Media keys control playback on both. 专辑块 has no shortcut (decided 2026-12-
 
 - Both platforms have an island state and a status-bar state (decided 2026-12-02).
 - Windows: the existing placement modes stay — Free, Top, 沉浸栏 (Finder Bar / Tasker Bar) — as
-  described in `README.md` § Placement Modes; tray icon.
+  described in `README.md` § Placement Modes; tray icon. Top has one place, the middle of the screen:
+  dragged along the top edge, the island stays Top only while its centre is within a few pixels of the
+  screen's centre; anywhere else on the top edge it becomes the status bar (decided 2026-12-08).
 - macOS (decided 2026-12-02). Two states, chosen in the menu-bar item's menu: 岛态, 状态栏态, or off.
   - **岛态, notched screen:** a black strip wraps the notch; the cover sits left of the notch and the wave
     right of it, as the iPhone island does.

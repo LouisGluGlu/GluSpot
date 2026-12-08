@@ -37,7 +37,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="DragRegion" Grid.ColumnSpan="3" Background="Transparent" />
+            <Grid x:Name="DragRegion" Grid.ColumnSpan="3" Margin="-16,-8,-16,-8" Background="Transparent" />
             <Grid x:Name="TabsSlot" />
             <!-- The play bar takes the free width up to 560 (MacTopBar); the rest stays for dragging. -->
             <Grid x:Name="BarHost" Grid.Column="1">

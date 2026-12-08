@@ -134,26 +134,39 @@ public sealed partial class ListsPage : Grid
     {
         var header = new Grid();
         header.Children.Add(Ui.Text("歌单", 30, FontWeights.Bold));
-        var menu = new MenuFlyout();
+        // Down from the … button, as the Mac's menus open (a button's flyout opens upwards by default).
+        var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         foreach (var (label, cols) in new[] { ("大", 2), ("中", 3), ("小", 4) })
         {
-            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "size", IsChecked = Cols == cols };
+            var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = Cols == cols };
+            menu.Opening += (_, _) => item.IsChecked = Cols == cols;
             item.Click += (_, _) => { App.Settings.SetDouble(SettingKeys.ListCols, cols); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (label, style) in new[] { ("歌单封面", "cover"), ("歌曲堆叠", "albums"), ("歌单 + 歌曲", "mix") })
         {
-            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "cover", IsChecked = CoverStyle == style };
+            var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = CoverStyle == style };
+            menu.Opening += (_, _) => item.IsChecked = CoverStyle == style;
             item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
         var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
         header.Children.Add(more);
+        _more = more;
         _column.Children.Add(header);
         _column.Children.Add(_grid);
         Children.Add(new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
         SizeChanged += (_, e) => { _width = e.NewSize.Width - 48; Lay(); };
+    }
+
+    private readonly Button _more;
+
+    /// <summary>Smoke: the … menu shown.</summary>
+    public void SmokeMenu(bool open)
+    {
+        if (open) _more.Flyout.ShowAt(_more);
+        else _more.Flyout.Hide();
     }
 
     private static int Cols => (int)(App.Settings.GetDouble(SettingKeys.ListCols) ?? 3);

@@ -945,7 +945,7 @@ public sealed partial class IslandWindow : Window
         var u = d.U;
         _preview = d.Env == HostEnv.Native
             ? PlacementRules.NativeZone(d.Screen, d.Taskbar, _dragRect, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _preview, u)
-            : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, at.X, _dragRect.Top, at.Y, _preview, u);
+            : PlacementRules.TopBandZone(d.Screen, d.FinderBar, IslandGeometry.CompactWidthDip(_measure) * d.Scale, _dragRect.CenterX, _dragRect.Top, at.Y, _preview, u);
         _shapedPlace = (IslandPlacement)(-1);
     }
 
@@ -1005,10 +1005,7 @@ public sealed partial class IslandWindow : Window
     /// <summary>The cover turns the island into the window (and the island goes, since they are one player).</summary>
     public static void OpenMain()
     {
-        if (App.Window is not { } w) return;
-        w.AppWindow.Show();
-        if (w.AppWindow.Presenter is OverlappedPresenter p && p.State == OverlappedPresenterState.Minimized) p.Restore();
-        w.Activate();
+        App.Window?.BringToFront();
     }
 
     private void OnRightTapped(object sender, RightTappedRoutedEventArgs e)
@@ -1021,7 +1018,7 @@ public sealed partial class IslandWindow : Window
         var env = _desk?.Desk.Env ?? HostEnv.Native;
         foreach (var p in PlacementRules.Available(env))
         {
-            var item = new RadioMenuFlyoutItem { Text = PlaceName(p, env), GroupName = "place", IsChecked = p == App.Settings.IslandPlacement };
+            var item = new ToggleMenuFlyoutItem { Text = PlaceName(p, env), IsChecked = p == App.Settings.IslandPlacement };
             item.Click += (_, _) => SetPlace(p);
             menu.Items.Add(item);
         }
@@ -1029,7 +1026,7 @@ public sealed partial class IslandWindow : Window
         var solid = App.Settings.IslandAppearance == IslandAppearance.Solid;
         foreach (var (label, value) in new[] { ("玻璃", IslandAppearance.Glass), ("纯色", IslandAppearance.Solid) })
         {
-            var item = new RadioMenuFlyoutItem { Text = label, GroupName = "look", IsChecked = (value == IslandAppearance.Solid) == solid };
+            var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = (value == IslandAppearance.Solid) == solid };
             item.Click += (_, _) => { App.Settings.IslandAppearance = value; App.Settings.Save(); _shapedPlace = (IslandPlacement)(-1); Paint(); };
             menu.Items.Add(item);
         }

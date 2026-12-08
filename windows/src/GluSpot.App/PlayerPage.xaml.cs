@@ -34,8 +34,17 @@ public sealed partial class PlayerPage : UserControl
 
     /// <summary>The empty strip of the top bar, which drags the window while the page is up.</summary>
     public UIElement DragRegion => DragArea;
-    /// <summary>The whole top strip: a press anywhere on it that moves (its buttons too) drags the window.</summary>
     public FrameworkElement Bar => TopBar;
+    private WindowKeys? _keys;
+    /// <summary>The strip's buttons moved or changed (翻译 shown or hidden): the window cuts them out again.</summary>
+    public event Action? HitsChanged;
+
+    /// <summary>What takes a click on the top strip; everything else on it drags the window like a title bar.</summary>
+    public IEnumerable<FrameworkElement> Hits =>
+        CloseSlot.Children.OfType<FrameworkElement>()
+            .Concat(Buttons.Children.OfType<Button>())
+            .Concat(_keys?.Hits ?? [])
+            .Concat(RightSlot.Children.OfType<FrameworkElement>().Where(e => e != ButtonsSlot));
 
     public PlayerPage()
     {
@@ -88,7 +97,11 @@ public sealed partial class PlayerPage : UserControl
         ButtonsSlot.Child = Glass.Make(Buttons, 17);
         // 方案 A: the window's keys close the page's capsule, after a hairline.
         Buttons.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 1, Height = 16, Margin = new Thickness(4, 0, 4, 0), Fill = Ink.Fill(18), VerticalAlignment = VerticalAlignment.Center });
-        Buttons.Children.Add(new WindowKeys(glass: false));
+        _keys = new WindowKeys(glass: false);
+        Buttons.Children.Add(_keys);
+        Buttons.SizeChanged += (_, _) => HitsChanged?.Invoke();
+        RightSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
+        CloseSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
 
         ControlCard.Children.Remove(CardContent);
         ControlCard.Children.Add(Glass.Make(CardContent, 26));
