@@ -293,34 +293,67 @@ public static class Glass
 /// <paramref name="host"/>, which sits behind the opaque thing that should seem to cast it.</summary>
 public static class Shade
 {
-    public static LayerVisual Under(FrameworkElement host, float radius, float blur, float opacity, float dy)
+    public static SpriteVisual Under(FrameworkElement host, float radius, float blur, float opacity, float dy)
     {
         var c = ElementCompositionPreview.GetElementVisual(host).Compositor;
-        var geo = c.CreateRoundedRectangleGeometry();
-        geo.CornerRadius = new Vector2(radius, radius);
-        var sprite = c.CreateSpriteShape(geo);
-        sprite.FillBrush = c.CreateColorBrush(Colors.Black);
-        var shape = c.CreateShapeVisual();
-        shape.Shapes.Add(sprite);
-        var layer = c.CreateLayerVisual();
-        layer.Children.InsertAtTop(shape);
+        // The shadow takes its shape from a mask drawn anti-aliased, half a pixel inside the thing over it; the visual
+        // itself draws nothing. (A black shape visual casting it had a stair-stepped edge, which showed as square dark
+        // corners round a cover, and through a cover that is see-through, as those further back in a pile are.)
+        var sprite = c.CreateSpriteVisual();
+        sprite.Brush = c.CreateColorBrush(Colors.Transparent);
+        sprite.Offset = new Vector3(Inset, Inset, 0);
         var shadow = c.CreateDropShadow();
         shadow.BlurRadius = blur;
         shadow.Opacity = opacity;
         shadow.Offset = new Vector3(0, dy, 0);
         shadow.Color = Colors.Black;
-        layer.Shadow = shadow;
-        ElementCompositionPreview.SetElementChildVisual(host, layer);
-        void Fit(Size s)
-        {
-            var v = new Vector2((float)s.Width, (float)s.Height);
-            layer.Size = v;
-            shape.Size = v;
-            geo.Size = v;
-        }
+        shadow.Mask = Corner(c, radius);
+        sprite.Shadow = shadow;
+        ElementCompositionPreview.SetElementChildVisual(host, sprite);
+        void Fit(Size s) => sprite.Size = Vector2.Max(Vector2.Zero, new Vector2((float)s.Width, (float)s.Height) - new Vector2(2 * Inset));
         Fit(new Size(host.ActualWidth, host.ActualHeight));
         host.SizeChanged += (_, e) => Fit(e.NewSize);
-        return layer;
+        return sprite;
+    }
+
+    private const float Inset = 0.5f, Detail = 3;
+    private static Microsoft.UI.Composition.CompositionGraphicsDevice? _device;
+    private static readonly Dictionary<float, CompositionSurfaceBrush> Corners = [];
+
+    /// <summary>A black rounded rectangle of any size: a nine-grid over one drawn corner (at three times the detail, so
+    /// its edge stays soft at any display scale).</summary>
+    private static CompositionBrush Corner(Compositor c, float radius)
+    {
+        var r = Math.Max(0, radius - Inset);
+        var nine = c.CreateNineGridBrush();
+        if (!Corners.TryGetValue(r, out var source))
+        {
+            var side = (float)Math.Ceiling(2 * r * Detail) + 2;
+            try
+            {
+                var device = Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
+                _device ??= Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateCompositionGraphicsDevice(c, device);
+                var surface = _device.CreateDrawingSurface(new Size(side, side), Microsoft.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                    Microsoft.Graphics.DirectX.DirectXAlphaMode.Premultiplied);
+                using (var ds = Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateDrawingSession(surface))
+                {
+                    ds.Clear(Colors.Transparent);
+                    ds.FillRoundedRectangle(0, 0, side, side, r * Detail, r * Detail, Colors.Black);
+                }
+                source = c.CreateSurfaceBrush(surface);
+                source.Stretch = CompositionStretch.Fill;
+                Corners[r] = source;
+            }
+            catch (Exception e)
+            {
+                CrashLog.Write("shade", e);
+                return c.CreateColorBrush(Colors.Black);
+            }
+        }
+        nine.Source = source;
+        nine.SetInsets(r * Detail);
+        nine.SetInsetScales(1 / Detail);
+        return nine;
     }
 }
 
@@ -331,7 +364,7 @@ public sealed partial class CoverView : Grid
     private readonly Border _placeholder;
     private readonly Border _image;
     private readonly ImageBrush _brush = new() { Stretch = Stretch.UniformToFill };
-    private LayerVisual? _shadow;
+    private SpriteVisual? _shadow;
     private string _url = "";
     private int _px;
     private double _radius;

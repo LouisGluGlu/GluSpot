@@ -119,13 +119,14 @@ public static partial class Native
     /// <summary>WinUI lays its content window one pixel below the top of a borderless window (room for a top border
     /// it no longer has); the row above it shows as a white line. This puts every direct child back over the whole
     /// client area. Returns what it found, for the CI log.</summary>
-    public static string FitContent(nint hwnd)
+    public static string FitContent(nint hwnd, string? only = null)
     {
         if (!GetClientRect(hwnd, out var client)) return "no client";
         var found = new StringBuilder();
         EnumChildWindows(hwnd, (child, _) =>
         {
             if (GetParent(child) != hwnd) return true;
+            if (only is not null && !ClassOf(child).Contains(only, StringComparison.Ordinal)) return true;
             GetWindowRect(child, out var r);
             MapWindowPoints(0, hwnd, ref r, 2);
             found.Append($"{ClassOf(child)} {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}; ");

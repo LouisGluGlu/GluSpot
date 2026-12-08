@@ -42,6 +42,7 @@ public sealed partial class PlayerPage : UserControl
     /// <summary>What takes a click on the top strip; everything else on it drags the window like a title bar.</summary>
     public IEnumerable<FrameworkElement> Hits =>
         CloseSlot.Children.OfType<FrameworkElement>()
+            .Concat(RoamSlot.Visibility == Visibility.Visible ? RoamSlot.Children.OfType<FrameworkElement>() : [])
             .Concat(Buttons.Children.OfType<Button>())
             .Concat(_keys?.Hits ?? [])
             .Concat(RightSlot.Children.OfType<FrameworkElement>().Where(e => e != ButtonsSlot));
@@ -111,6 +112,29 @@ public sealed partial class PlayerPage : UserControl
             Glass.Round(b, 17);
         }
         Glass.Round(QualityBadge, 12);
+        // 音质: the badge shows what came; tapping it picks another, the song carrying on where it is (MacPlayerControls).
+        var levels = new MenuFlyout { Placement = FlyoutPlacementMode.Top };
+        levels.Opening += (_, _) =>
+        {
+            _idle.Stop();
+            levels.Items.Clear();
+            levels.Items.Add(new MenuFlyoutItem { Text = "选择音质（实际音质取决于会员和版权）", IsEnabled = false });
+            foreach (var (key, label) in Quality.Levels)
+            {
+                var item = new ToggleMenuFlyoutItem { Text = label, IsChecked = key == App.Playback.Level };
+                item.Click += async (_, _) =>
+                {
+                    App.Settings.SetString(SettingKeys.Quality, key);
+                    App.Settings.Save();
+                    await App.Playback.ChangeLevelAsync(key);
+                };
+                levels.Items.Add(item);
+            }
+        };
+        FlyoutBase.SetAttachedFlyout(QualityBadge, levels);
+        QualityBadge.Background ??= Ink.Fill(10);
+        Ui.Pressable(QualityBadge, () => FlyoutBase.ShowAttachedFlyout(QualityBadge));
+        ToolTipService.SetToolTip(QualityBadge, "切换音质");
         WallSlot.Children.Add(_wallIcon);
         MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
         var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -129,6 +153,8 @@ public sealed partial class PlayerPage : UserControl
         Buttons.SizeChanged += (_, _) => HitsChanged?.Invoke();
         RightSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
         CloseSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
+        RoamSlot.SizeChanged += (_, _) => HitsChanged?.Invoke();
+        BuildRoam();
 
         ControlCard.Children.Remove(CardContent);
         _cardGlass = Glass.Make(CardContent, 26);
@@ -666,6 +692,8 @@ public sealed partial class PlayerPage : UserControl
         }
         SongTitle.Text = song?.Title ?? "未在播放";
         SongArtist.Text = song is null ? "" : p.Trial ? $"{song.Artist} · 试听片段" : song.Artist;
+        Speaking(song);
+        Roam();
         HeaderTitle.Text = SongTitle.Text;
         HeaderArtist.Text = SongArtist.Text;
         Clock();
@@ -677,7 +705,7 @@ public sealed partial class PlayerPage : UserControl
             _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 39);
             if (!first) Motion.Replaced(_playGlyph);
         }
-        if (p.Stream is { } st)
+        if (p.Stream is { Level: not "dj" } st)
         {
             QualityText.Text = Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + st.Type.ToUpperInvariant()) + (st.Trial ? " · 试听" : "");
             QualityBadge.Visibility = Visibility.Visible;
@@ -700,6 +728,75 @@ public sealed partial class PlayerPage : UserControl
             else Wall.Now(song);
         }
         Wake();
+    }
+
+    // 私人漫游 and 私人 DJ
+
+    private readonly TextBlock _roamLabel = Ui.Text("", 13, Microsoft.UI.Text.FontWeights.SemiBold);
+    private readonly MenuFlyout _roamMenu = new() { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+
+    private void BuildRoam()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Padding = new Thickness(14, 0, 12, 0), Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+        _roamLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(_roamLabel);
+        var chevron = Icons.Make("chevron-up", 10);
+        chevron.Opacity = 0.7;
+        chevron.RenderTransformOrigin = new global::Windows.Foundation.Point(0.5, 0.5);
+        chevron.RenderTransform = new RotateTransform { Angle = 180 };
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(chevron);
+        var glass = Glass.Make(row, 17);
+        ToolTipService.SetToolTip(glass, "漫游风格");
+        FlyoutBase.SetAttachedFlyout(glass, _roamMenu);
+        Ui.Pressable(glass, () =>
+        {
+            _roamMenu.Items.Clear();
+            foreach (var m in GluSpot.Core.Library.RoamMode.Netease)
+            {
+                var item = new ToggleMenuFlyoutItem { Text = m.Label, IsChecked = m.Id == Roaming.Mode.Id };
+                item.Click += (_, _) =>
+                {
+                    if (m.Id == Roaming.Mode.Id) return;
+                    Roaming.Mode = m;
+                    _ = Roaming.PlayAsync();
+                };
+                _roamMenu.Items.Add(item);
+            }
+            _idle.Stop();
+            FlyoutBase.ShowAttachedFlyout(glass);
+        });
+        RoamSlot.Children.Add(glass);
+        Roaming.Changed += () => DispatcherQueue.TryEnqueue(Roam);
+    }
+
+    private void Roam()
+    {
+        var on = App.Playback.Roaming;
+        _roamLabel.Text = Roaming.Mode.Label;
+        if ((RoamSlot.Visibility == Visibility.Visible) == on) return;
+        RoamSlot.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on) Motion.FadeIn(RoamSlot, 200);
+        HitsChanged?.Invoke();
+    }
+
+    /// <summary>私人 DJ is talking: its face in the cover's place, speaking while the voice plays.</summary>
+    private void Speaking(Song? song)
+    {
+        var speaking = GluSpot.Core.Library.Dj.IsVoice(song?.Id);
+        var p = App.Playback;
+        foreach (var face in new[] { CoverDj, HeaderDj })
+        {
+            face.Visibility = speaking ? Visibility.Visible : Visibility.Collapsed;
+            if (!speaking) continue;
+            face.Now = p.IsPlaying ? DjFace.Mood.Speaking : p.Stream is null ? DjFace.Mood.Preparing : DjFace.Mood.Idle;
+            face.Accent = p.Tint ?? new GluSpot.Core.Colors.Rgb(1 / 3.0, 1 / 3.0, 1 / 3.0);
+            face.Seed = song!.Id;
+        }
+        var shown = speaking ? Visibility.Collapsed : Visibility.Visible;
+        CoverImage.Visibility = CoverOld.Visibility = HeaderImage.Visibility = shown;
+        Cover.Background = speaking ? new SolidColorBrush(Microsoft.UI.Colors.Transparent) : (Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+        HeaderCover.Background = Cover.Background;
     }
 
     private void ShowQueue()
@@ -833,7 +930,7 @@ public sealed partial class PlayerPage : UserControl
         var song = App.Playback.Current;
         var liked = song is not null && App.Liked.Contains(song.Id);
         LikeItem.Text = liked ? "取消喜欢" : "喜欢";
-        LikeItem.IsEnabled = song is not null && App.Account is not null;
+        LikeItem.IsEnabled = song is not null && App.Account is not null && !GluSpot.Core.Library.Dj.IsVoice(song.Id);
         BackSolid.IsChecked = App.Settings.Background != BackgroundStyle.Dynamic;
         BackDynamic.IsChecked = App.Settings.Background == BackgroundStyle.Dynamic;
         SeaToggle.IsEnabled = App.Settings.Background != BackgroundStyle.Dynamic;

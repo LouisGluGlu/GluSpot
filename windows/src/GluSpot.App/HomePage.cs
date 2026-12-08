@@ -235,7 +235,7 @@ public sealed partial class HomePage : Grid
         catch (NcmException) { }
         try
         {
-            _roam = await App.Netease.PersonalFmAsync();
+            _roam = await Roaming.BatchAsync();
             _fm?.SetArts(_roam.Select(s => s.ArtworkUrl).Where(x => x.Length > 0).Take(5).ToList());
         }
         catch (NcmException) { }
@@ -329,7 +329,7 @@ public sealed partial class HomePage : Grid
         {
             HomeKind.Daily => _daily = new FeatureCard("每日推荐", "根据你的口味，每天 6:00 更新", (new Rgb(1, 0.36, 0.478), new Rgb(0.69, 0.188, 0.43)), "网",
                 () => Tap(() => App.Window?.Open(ListPages.Daily()))),
-            HomeKind.Fm => _fm = new FeatureCard("网易云漫游", "风格：默认", (new Rgb(0.227, 0.482, 0.835), new Rgb(0.106, 0.165, 0.42)), "网", () => Tap(PlayRoam)),
+            HomeKind.Fm => _fm = new FeatureCard("网易云漫游", $"风格：{Roaming.Mode.Label}{(Roaming.DjOn && Roaming.Mode.Id == "DEFAULT" ? " · 私人 DJ" : "")}", (new Rgb(0.227, 0.482, 0.835), new Rgb(0.106, 0.165, 0.42)), "网", () => Tap(PlayRoam)),
             HomeKind.QqRoam => new FeatureCard("QQ 音乐漫游", "风格：猜你喜欢", (new Rgb(0.192, 0.761, 0.486), new Rgb(0.075, 0.42, 0.271)), "Q", () => { }),
             HomeKind.SongChart => new FeatureCard("歌曲排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0xFF7A45), Rgb.FromHex(0xC2185B)), "G", () => App.Window?.Open(ChartsPage.Songs())),
             HomeKind.ArtistChart => new FeatureCard("歌手排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0x7B4BFF), Rgb.FromHex(0x2B1F7A)), "G", () => App.Window?.Open(ChartsPage.Artists())),
@@ -867,10 +867,10 @@ public sealed partial class HomePage : Grid
     {
         try
         {
-            var songs = _roam.Count > 0 ? _roam : await App.Netease.PersonalFmAsync();
+            var songs = _roam;
             _roam = [];
-            if (songs.Count > 0) await App.Playback.PlayAsync(songs, 0);
-            _roam = await App.Netease.PersonalFmAsync();
+            await Roaming.PlayAsync(songs);
+            _roam = await Roaming.BatchAsync();
             _fm?.SetArts(_roam.Select(s => s.ArtworkUrl).Where(x => x.Length > 0).Take(5).ToList());
         }
         catch (NcmException e) { App.Window?.ShowError(e.Message); }

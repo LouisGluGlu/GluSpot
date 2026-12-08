@@ -1,5 +1,6 @@
 using System.Globalization;
 using GluSpot.Core.Colors;
+using GluSpot.Core.Library;
 using GluSpot.Core.Net;
 using GluSpot.Core.Settings;
 using Microsoft.UI;
@@ -675,7 +676,38 @@ public sealed partial class MePage : Grid
             App.Settings.Save();
             App.Playback.Level = key;
         };
-        return Form.Section("播放", [Form.Row("音质", box)], "网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质。");
+        // 漫游风格, 私人 DJ and its voice (MacSettingsSections 播放).
+        var modes = RoamMode.Netease;
+        var roam = new ComboBox { MinWidth = 120 };
+        foreach (var m in modes) roam.Items.Add(m.Label);
+        roam.SelectedIndex = Math.Max(0, Array.FindIndex(modes, m => m.Id == Roaming.Mode.Id));
+        roam.SelectionChanged += (_, _) => { if (roam.SelectedIndex >= 0) Roaming.Mode = modes[roam.SelectedIndex]; };
+        var voices = new ComboBox { MinWidth = 120 };
+        var voiceRow = Form.Row("DJ 音色", voices, "只在默认风格下插播");
+        async void FillVoices()
+        {
+            voiceRow.Visibility = Visibility.Collapsed;
+            if (!Roaming.DjOn) return;
+            await Roaming.LoadVoicesAsync();
+            if (!Roaming.DjOn || Roaming.Voices.Count == 0) return;
+            voices.Items.Clear();
+            foreach (var v in Roaming.Voices) voices.Items.Add(v.Name);
+            var list = Roaming.Voices.ToList();
+            voices.SelectedIndex = Math.Max(0, list.FindIndex(v => v.Id == Roaming.Voice));
+            voiceRow.Visibility = Visibility.Visible;
+            Motion.FadeIn(voiceRow, 200);
+        }
+        voices.SelectionChanged += (_, _) =>
+        {
+            if (voices.SelectedIndex >= 0 && voices.SelectedIndex < Roaming.Voices.Count) Roaming.Voice = Roaming.Voices[voices.SelectedIndex].Id;
+        };
+        var dj = Form.Switch(Roaming.DjOn, on => { Roaming.DjOn = on; FillVoices(); });
+        FillVoices();
+        return Form.Section("播放",
+        [
+            Form.Row("音质", box), Form.Row("漫游风格", roam),
+            Form.Row("私人 DJ", dj, "私人漫游时，在歌曲之间插播 DJ 串场语音"), voiceRow,
+        ], "网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。");
     }
 
     private Grid Listened()

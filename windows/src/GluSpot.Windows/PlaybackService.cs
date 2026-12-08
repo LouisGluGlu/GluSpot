@@ -1,5 +1,6 @@
 using GluSpot.Core.Colors;
 using GluSpot.Core.Lyrics;
+using GluSpot.Core.Library;
 using GluSpot.Core.Net;
 using GluSpot.Core.Playback;
 using GluSpot.Windows.AirPlay;
@@ -100,7 +101,37 @@ public sealed class PlaybackService : IDisposable
         _drift = new Timer(_ => CheckDrift(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
-    public Task PlayAsync(IReadOnlyList<Song> songs, int start) => LoadAsync(Queue.Play(songs, start));
+    public Task PlayAsync(IReadOnlyList<Song> songs, int start)
+    {
+        _roam = null;
+        return LoadAsync(Queue.Play(songs, start));
+    }
+
+    private Func<CancellationToken, Task<IReadOnlyList<Song>>>? _roam;
+    private bool _roamFetching;
+
+    /// <summary>私人漫游: plays <paramref name="songs"/> and asks <paramref name="more"/> for the next batch whenever the
+    /// queue is two songs from its end, so it never runs out (Player.playRoam).</summary>
+    public Task PlayRoamAsync(IReadOnlyList<Song> songs, Func<CancellationToken, Task<IReadOnlyList<Song>>> more)
+    {
+        _roam = more;
+        return LoadAsync(Queue.Play(songs, 0));
+    }
+
+    public bool Roaming => _roam is not null;
+
+    private async Task FeedRoamAsync()
+    {
+        if (_roam is not { } more || _roamFetching || Queue.Index < Queue.Songs.Count - 2) return;
+        _roamFetching = true;
+        try
+        {
+            var next = await more(CancellationToken.None);
+            if (_roam == more) Queue.Append(next);
+        }
+        catch (Exception e) when (e is NcmException or HttpRequestException or TaskCanceledException) { }
+        finally { _roamFetching = false; }
+    }
 
     public Task JumpAsync(int index) => LoadAsync(Queue.Jump(index));
 
@@ -143,10 +174,13 @@ public sealed class PlaybackService : IDisposable
         Plan = SeaPlan.Plain;
         ExtrasChanged?.Invoke(this, EventArgs.Empty);
         var colours = CoverTint.ColoursAsync(song.ArtworkUrl, cts.Token);
-        var chorus = _api.ChorusStartMsAsync(song.Id, cts.Token);
+        var voice = Dj.IsVoice(song.Id);
+        var chorus = voice ? Task.FromResult<int?>(null) : _api.ChorusStartMsAsync(song.Id, cts.Token);
         int? changeEnd = null;
         try
         {
+            // 私人 DJ speaks without lyrics.
+            if (voice) throw new NcmException("dj", "");
             var sheet = LyricSheet.Parse(await _api.LyricsAsync(song.Id, cts.Token));
             if (cts.IsCancellationRequested) return;
             Lyrics = sheet;
@@ -185,6 +219,21 @@ public sealed class PlaybackService : IDisposable
             try
             {
                 // A chart's QQ / 酷狗 entry plays from its NetEase copy; with none it is skipped like an unplayable song.
+                if (Dj.IsVoice(song.Id))
+                {
+                    // 私人 DJ: its introduction plays from the address that came with it.
+                    var url = Dj.Url(song.Id) is { } u && Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri : throw new NcmException("not_playable", "这段语音已经过期");
+                    var voice = new AudioStream(url, "dj", 0, "", false);
+                    Trial = false;
+                    Stream = voice;
+                    _ = LoadExtrasAsync(song);
+                    _player.Source = Item(song, voice);
+                    if (_tap is { } t) _ = FeedAsync(t, voice.Url, TimeSpan.Zero, true);
+                    _player.Play();
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                    _ = FeedRoamAsync();
+                    return;
+                }
                 if (!GluSpot.Core.Library.Charts.IsNetease(song.Id))
                 {
                     var match = await _api.MatchAsync(song, cts.Token);
@@ -202,6 +251,7 @@ public sealed class PlaybackService : IDisposable
                 if (_tap is { } tap) _ = FeedAsync(tap, stream.Url, TimeSpan.Zero, true);
                 _player.Play();
                 StateChanged?.Invoke(this, EventArgs.Empty);
+                _ = FeedRoamAsync();
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -216,6 +266,38 @@ public sealed class PlaybackService : IDisposable
             }
         }
         Report("队列里没有可以播放的歌曲");
+    }
+
+    /// <summary>音质 from the player: the song now playing switches to <paramref name="level"/> where it is, playing or paused
+    /// as it was; the songs after it follow the new level.</summary>
+    public async Task ChangeLevelAsync(string level)
+    {
+        Level = level;
+        if (Queue.Current is not { } song || Dj.IsVoice(song.Id) || !GluSpot.Core.Library.Charts.IsNetease(song.Id)) return;
+        var at = Position;
+        var playing = IsPlaying;
+        try
+        {
+            var stream = await _api.StreamAsync(song.Id, level);
+            if (Queue.Current?.Id != song.Id) return;
+            Trial = stream.Trial;
+            Stream = stream;
+            var item = Item(song, stream);
+            void Opened(MediaPlayer sender, object _)
+            {
+                sender.MediaOpened -= Opened;
+                sender.PlaybackSession.Position = at;
+                if (playing) sender.Play();
+            }
+            _player.MediaOpened += Opened;
+            _player.Source = item;
+            if (_tap is { } tap) _ = FeedAsync(tap, stream.Url, at, playing);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception e) when (e is NcmException or HttpRequestException or TaskCanceledException)
+        {
+            Report(e is NcmException n ? n.Message : "网络没有回应，音质没有切换");
+        }
     }
 
     private static MediaPlaybackItem Item(Song song, AudioStream stream)

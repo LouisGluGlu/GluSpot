@@ -8,7 +8,9 @@ using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Hosting;
 using FontWeight = global::Windows.UI.Text.FontWeight;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -41,6 +43,8 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
+        // See-through from the start (as the island): set before the content, or the window keeps its theme fill.
+        SystemBackdrop = new TransparentBackdrop();
         InitializeComponent();
         _ui = DispatcherQueue.GetForCurrentThread();
         // Content runs under the title bar, as on the Mac: the capsules sit in the window's top strip and the rest of
@@ -50,8 +54,8 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        // 方案 A: no system buttons; the window's own keys sit in the capsules (WindowKeys).
-        Chrome();
+        // 方案 A: no system buttons; the window's own keys sit in the capsules (WindowKeys). A bare popup, sized by its edges.
+        Frameless();
         Corner();
 
         Plain.Fill = _plain;
@@ -155,7 +159,7 @@ public sealed partial class MainWindow : Window
         if (p.Current?.Id != _songId)
         {
             _songId = p.Current?.Id;
-            if (p.Current is { } song) App.History.Record(song);
+            if (p.Current is { } song && !GluSpot.Core.Library.Dj.IsVoice(song.Id)) App.History.Record(song);
             Restyle();
         }
         var has = p.Current is not null;
@@ -178,17 +182,12 @@ public sealed partial class MainWindow : Window
         var now = DateTime.Now;
         var ms = (long)(now - _lastTick).TotalMilliseconds;
         _lastTick = now;
-        if (App.Playback.IsPlaying && App.Playback.Current is { } s) App.History.Heard(ms, s.Id);
+        if (App.Playback.IsPlaying && App.Playback.Current is { } s && !GluSpot.Core.Library.Dj.IsVoice(s.Id)) App.History.Heard(ms, s.Id);
         _bar.Tick();
         (_tabPages[3] as MePage)?.Tick();
     }
 
     /// <summary>The window's frame without the system's title bar and buttons; the border and its resizing stay.</summary>
-    private void Chrome()
-    {
-        if (AppWindow.Presenter is OverlappedPresenter p) p.SetBorderAndTitleBar(true, false);
-    }
-
     /// <summary>The window's corner, as on the Mac: concentric with the capsules in it (the tab bar's 25 plus its gap of 8).
     /// Windows 11 rounds every window by 8, which no capsule inside could follow; so the window is see-through, the
     /// system leaves its corners square and unbordered, and the content is cut to this corner by the frame Border (XAML clips a
@@ -198,7 +197,6 @@ public sealed partial class MainWindow : Window
 
     private void Corner()
     {
-        SystemBackdrop = new TransparentBackdrop();
         var h = WinRT.Interop.WindowNative.GetWindowHandle(this);
         // The see-through backdrop alone left the corners black: as the island does, the frame is pulled over the
         // whole window and the class erases in black, which the frame shows as clear.
@@ -208,12 +206,84 @@ public sealed partial class MainWindow : Window
         GluSpot.Windows.Island.Native.DwmExtendFrameIntoClientArea(h, ref all);
         GluSpot.Windows.Island.Native.SetClassLongPtr(h, GluSpot.Windows.Island.Native.GCLP_HBRBACKGROUND,
             GluSpot.Windows.Island.Native.GetStockObject(GluSpot.Windows.Island.Native.BLACK_BRUSH));
+        // As the island's: pixels XAML leaves undrawn keep the window's first white, so the whole window is drawn
+        // over at alpha 1/255 and the desktop shows through the rounded corners.
+        Outer.Background = new SolidColorBrush(global::Windows.UI.Color.FromArgb(1, 0, 0, 0));
         Canvas.SetZIndex(_rim, 10_000);
         Root.Children.Add(_rim);
+        BuildLens();
         Root.SizeChanged += (_, _) => Shape();
         AppWindow.Changed += (_, e) => { if (e.DidPresenterChange || e.DidSizeChange) Shape(); };
         Ink.Changed += Shape;
         Glass.StyleChanged += Shape;
+    }
+
+    private SpriteVisual? _lens;
+    private CompositionVisualSurface? _seen;
+    private CompositionSurfaceBrush? _maskBrush;
+    private static CompositionGraphicsDevice? _maskDevice;
+    private global::Windows.Foundation.Size _maskDrawn;
+    private double _maskScale;
+
+    private void DrawMask()
+    {
+        if (_maskBrush is null || Root.ActualWidth < 1 || Root.ActualHeight < 1) return;
+        var scale = Root.XamlRoot?.RasterizationScale ?? 1;
+        var size = new global::Windows.Foundation.Size(Root.ActualWidth, Root.ActualHeight);
+        if (size == _maskDrawn && scale == _maskScale) return;
+        _maskDrawn = size;
+        _maskScale = scale;
+        try
+        {
+            var device = Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice();
+            _maskDevice ??= Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateCompositionGraphicsDevice(_maskBrush.Compositor, device);
+            var px = new global::Windows.Foundation.Size(Math.Ceiling(size.Width * scale), Math.Ceiling(size.Height * scale));
+            var surface = _maskDevice.CreateDrawingSurface(px, Microsoft.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                Microsoft.Graphics.DirectX.DirectXAlphaMode.Premultiplied);
+            using (var ds = Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateDrawingSession(surface,
+                       new global::Windows.Foundation.Rect(0, 0, px.Width, px.Height), (float)(96 * scale)))
+            {
+                ds.Antialiasing = Microsoft.Graphics.Canvas.CanvasAntialiasing.Antialiased;
+                ds.Clear(Colors.Transparent);
+                var r = (float)WindowCorner;
+                ds.FillRoundedRectangle(0, 0, (float)size.Width, (float)size.Height, r, r, Colors.White);
+            }
+            var old = _maskBrush.Surface as IDisposable;
+            _maskBrush.Surface = surface;
+            old?.Dispose();
+        }
+        catch (Exception e) { CrashLog.Write("window-mask", e); }
+    }
+
+    /// <summary>The window's content seen through its rounded corner: a surface of the content's visual under a mask
+    /// drawn as a shape (anti-aliased; a geometric clip would cut stair-stepped corners).</summary>
+    private void BuildLens()
+    {
+        var c = ElementCompositionPreview.GetElementVisual(Root).Compositor;
+        _seen = c.CreateVisualSurface();
+        _seen.SourceVisual = ElementCompositionPreview.GetElementVisual(Root);
+        var content = c.CreateSurfaceBrush(_seen);
+        content.Stretch = CompositionStretch.None;
+        content.HorizontalAlignmentRatio = 0;
+        content.VerticalAlignmentRatio = 0;
+        // The mask is drawn by Win2D, anti-aliased (a shape visual rendered into a surface came out stair-stepped).
+        _maskBrush = c.CreateSurfaceBrush();
+        _maskBrush.Stretch = CompositionStretch.Fill;
+        var masked = c.CreateMaskBrush();
+        masked.Source = content;
+        masked.Mask = _maskBrush;
+        _lens = c.CreateSpriteVisual();
+        _lens.Brush = masked;
+        ElementCompositionPreview.SetElementChildVisual(Lens, _lens);
+        void Fit()
+        {
+            var size = new System.Numerics.Vector2((float)Root.ActualWidth, (float)Root.ActualHeight);
+            _seen.SourceSize = size;
+            _lens.Size = size;
+            DrawMask();
+        }
+        Root.SizeChanged += (_, _) => Fit();
+        Fit();
     }
 
     private void Shape()
@@ -227,8 +297,52 @@ public sealed partial class MainWindow : Window
         GluSpot.Windows.Island.Native.DwmSetWindowAttribute(h, 33, ref corner, 4);
         var r = (float)(square || fluent ? 0 : WindowCorner);
         Frame.CornerRadius = new CornerRadius(r);
+        // Rounded, the content shows through the lens; square (maximized, full screen, Fluent) it shows itself.
+        var lens = r > 0 && _lens is not null;
+        if (_lens is not null) _lens.IsVisible = lens;
+        Frame.Opacity = lens ? 0.004 : 1;
+        TopRow(!fluent);
         _rim.RadiusX = _rim.RadiusY = r;
         _rim.Stroke = new SolidColorBrush(square || fluent ? Colors.Transparent : Ink.Dark ? global::Windows.UI.Color.FromArgb(40, 255, 255, 255) : global::Windows.UI.Color.FromArgb(30, 0, 0, 0));
+    }
+
+    /// <summary>Development only (<c>--corner-probe</c>): the colour in the window's very corner through the ways the
+    /// window changes, then the desktop's own colour there (window hidden): a see-through corner matches it.</summary>
+    private struct Rect4 { public int L, T, R, B; }
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint h, int attr, out Rect4 r, int size);
+
+    public async Task CornerProbeAsync()
+    {
+        await Task.Delay(3000);
+        var h = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        string Px(int x, int y) => GluSpot.Windows.Island.ScreenSampler.Grab(x, y, 1, 1) is { } b ? $"{b[2]},{b[1]},{b[0]}" : "?";
+        async Task<string> Sample()
+        {
+            await Task.Delay(900);
+            DwmGetWindowAttribute(h, 9, out var r, 16);
+            return $"bounds {r.L},{r.T} {r.R - r.L}x{r.B - r.T}: TL {Px(r.L + 2, r.T + 2)} TR {Px(r.R - 3, r.T + 2)} BL {Px(r.L + 2, r.B - 3)} BR {Px(r.R - 3, r.B - 3)}";
+        }
+        var steps = new (string Name, Action Do)[]
+        {
+            ("now", () => { }),
+            ("grown", () => AppWindow.Resize(new global::Windows.Graphics.SizeInt32(AppWindow.Size.Width + 200, AppWindow.Size.Height + 120))),
+            ("player open", OpenPlayer),
+            ("player closed", ClosePlayer),
+            ("maximize", () => (AppWindow.Presenter as OverlappedPresenter)?.Maximize()),
+            ("restore", () => (AppWindow.Presenter as OverlappedPresenter)?.Restore()),
+            ("full screen", ToggleFullScreen),
+            ("window again", ToggleFullScreen),
+            ("fluent", () => Glass.Fluent = true),
+            ("glass", () => Glass.Fluent = false),
+        };
+        foreach (var (name, act) in steps)
+        {
+            act();
+            CrashLog.Write("corner-probe", $"{name}: window {await Sample()}");
+        }
+        AppWindow.Hide();
+        CrashLog.Write("corner-probe", $"desktop {await Sample()}");
+        AppWindow.Show();
     }
 
     public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
@@ -241,7 +355,7 @@ public sealed partial class MainWindow : Window
         if (IsFullScreen)
         {
             AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
-            Chrome();
+            Popup();
         }
         else AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         FullScreenChanged?.Invoke();

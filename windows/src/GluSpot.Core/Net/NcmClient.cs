@@ -100,9 +100,12 @@ public sealed class NcmClient : IDisposable
     }
 
     /// <summary>One request; <paramref name="uri"/> starts with /api/. Returns the decoded body.</summary>
-    public async Task<JsonObject> RequestAsync(string uri, JsonObject? payload = null, Crypto crypto = Crypto.Eapi, CancellationToken ct = default)
+    public async Task<JsonObject> RequestAsync(string uri, JsonObject? payload = null, Crypto crypto = Crypto.Eapi, CancellationToken ct = default,
+        IReadOnlyDictionary<string, string>? cookies = null, string? domain = null)
     {
         var cookie = Processed(crypto);
+        // A call that must look like another client (私人 DJ: the Android app's profile) overrides these.
+        if (cookies is not null) foreach (var (k, v) in cookies) cookie[k] = v;
         var csrf = cookie.GetValueOrDefault("__csrf") ?? "";
         var data = payload?.DeepClone().AsObject() ?? [];
         data["e_r"] = false;
@@ -139,7 +142,7 @@ public sealed class NcmClient : IDisposable
             data["header"] = header;
             headers = new() { ["User-Agent"] = UaEapi, ["Cookie"] = CookieText(h) };
             form = NcmCrypto.Eapi(uri, data.ToJsonString(JsonOut));
-            url = EapiDomain + "/eapi/" + uri[5..];
+            url = (domain ?? EapiDomain) + "/eapi/" + uri[5..];
         }
         return await PostAsync(url, form, headers, keepCookies: true, ct).ConfigureAwait(false);
     }

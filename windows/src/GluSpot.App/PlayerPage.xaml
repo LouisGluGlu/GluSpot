@@ -47,6 +47,8 @@
             <!-- The drag strip lies under the keys: declared first, so the close key on top of it takes the click. -->
             <Grid x:Name="DragArea" Grid.ColumnSpan="3" Margin="-16,-16,-16,-16" Background="Transparent" />
             <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
+            <!-- While roaming: the style now playing; picking another restarts the roaming in it (MacRoamPicker). -->
+            <Grid x:Name="RoamSlot" Grid.Column="1" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed" />
             <StackPanel x:Name="RightSlot" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Border x:Name="ButtonsSlot">
                 <StackPanel x:Name="Buttons" Orientation="Horizontal">
@@ -112,6 +114,8 @@
                     <Grid>
                         <Image x:Name="CoverOld" Stretch="UniformToFill" />
                         <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                        <!-- 私人 DJ talking: its face in the cover's place. -->
+                        <local:DjFace x:Name="CoverDj" Visibility="Collapsed" />
                     </Grid>
                 </Border>
                 <StackPanel x:Name="TitleBlock" Spacing="4">
@@ -128,7 +132,10 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <Border x:Name="HeaderCover" Width="56" Height="56" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                    <Image x:Name="HeaderImage" Stretch="UniformToFill" />
+                    <Grid>
+                        <Image x:Name="HeaderImage" Stretch="UniformToFill" />
+                        <local:DjFace x:Name="HeaderDj" Visibility="Collapsed" />
+                    </Grid>
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock x:Name="HeaderTitle" FontSize="17" FontWeight="Bold" TextTrimming="CharacterEllipsis" />

@@ -185,9 +185,45 @@ public sealed class NeteaseApi(NcmClient client)
         return best.s is not null && best.score >= 3 ? best.s : null;
     }
 
-    /// <summary>私人漫游 (网易云漫游), the default style: a few songs at a time.</summary>
-    public async Task<IReadOnlyList<Song>> PersonalFmAsync(CancellationToken ct = default) =>
-        Ok(await Client.RequestAsync("/api/v1/radio/get", [], NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();
+    /// <summary>私人漫游 (网易云漫游) in one of NetEase's styles; a style the service does not answer falls back to the default.</summary>
+    public async Task<IReadOnlyList<Song>> PersonalFmAsync(GluSpot.Core.Library.RoamMode? mode = null, CancellationToken ct = default)
+    {
+        if (mode is { Mode: not "DEFAULT" } m)
+        {
+            var data = new JsonObject { ["mode"] = m.Mode, ["limit"] = 3 };
+            if (m.Sub.Length > 0) data["subMode"] = m.Sub;
+            try
+            {
+                var songs = Ok(await Client.RequestAsync("/api/v1/radio/get", data, NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();
+                if (songs.Count > 0) return songs;
+            }
+            catch (NcmException) { }
+        }
+        return Ok(await Client.RequestAsync("/api/v1/radio/get", [], NcmClient.Crypto.Weapi, ct)).List("data").Select(ParseSong).ToList();
+    }
+
+    // 私人 DJ: the official 9.6.05 Android client's profile on interface3, only for these two calls.
+
+    private static readonly Dictionary<string, string> DjProfile = new() { ["os"] = "android", ["appver"] = "9.6.05", ["versioncode"] = "9006005" };
+
+    private async Task<JsonObject> DjAsync(string uri, JsonObject data, CancellationToken ct) =>
+        Ok(await Client.RequestAsync(uri, data, NcmClient.Crypto.Eapi, ct, DjProfile, "https://interface3.music.163.com"));
+
+    public async Task<IReadOnlyList<GluSpot.Core.Library.DjVoice>> DjVoicesAsync(CancellationToken ct = default) =>
+        (await DjAsync("/api/aidj/audio/timbre/get", [], ct)).Obj("data").List("timbreOptionsInfos")
+            // Mode-bound celebrity voices do not belong to default personal FM.
+            .Where(o => o.Str("bindingMode").Length == 0)
+            .Select(o => (o, key: o.Str("timbreKey")))
+            .Where(x => x.key.Length is > 0 and <= 128 && x.key.All(c => char.IsAscii(c) && (char.IsLetterOrDigit(c) || c is '_' or '-')))
+            .Select(x => new GluSpot.Core.Library.DjVoice(x.key, x.o.Str("name").Trim(), x.o["defaultAudio"] is JsonValue v && v.TryGetValue(out bool b) && b, Art.Https(x.o.Str("playUrl"))))
+            .ToList();
+
+    public async Task<IReadOnlyList<Song>> PersonalDjAsync(string voice, CancellationToken ct = default)
+    {
+        var ext = new JsonObject { ["noAidjToAidj"] = false, ["lastRequestTimestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["listenedTs"] = false, ["manualedTimbre"] = true };
+        var body = await DjAsync("/api/aidj/content/rcmd/info", new JsonObject { ["extInfo"] = ext.ToJsonString(), ["timbreKey"] = voice }, ct);
+        return GluSpot.Core.Library.Dj.Batch(body.Obj("data").List("aiDjResources").ToList());
+    }
 
     public async Task<HashSet<string>> LikedIdsAsync(string userId, CancellationToken ct = default)
     {

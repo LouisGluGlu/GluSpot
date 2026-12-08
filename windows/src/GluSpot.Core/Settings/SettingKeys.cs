@@ -23,6 +23,10 @@ public static class SettingKeys
     public const string ListCols = "pl.cols";
     public const string ListCover = "pl.cover";
     public const string Quality = "quality";
+    /// <summary>网易云漫游's style (RoamMode.Id), 私人 DJ on or off, and its voice.</summary>
+    public const string RoamMode = "roam.netease";
+    public const string Dj = "dj";
+    public const string DjVoice = "djVoice";
     public const string UiStyle = "ui.style";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";

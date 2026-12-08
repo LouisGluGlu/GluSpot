@@ -41,7 +41,7 @@ public partial class App : Application
     /// <summary>Likes or unlikes <paramref name="song"/>.</summary>
     public static async Task ToggleLikeAsync(Song song)
     {
-        if (Account is null) return;
+        if (Account is null || GluSpot.Core.Library.Dj.IsVoice(song.Id)) return;
         var on = !Liked.Contains(song.Id);
         try
         {
@@ -114,6 +114,8 @@ public partial class App : Application
         _window.Closed += (_, _) => Playback.Dispose();
         _window.Activate();
         if (Environment.GetCommandLineArgs().Contains("--group-preview")) _ = GroupPanel.PreviewAsync(_window);
+        if (Environment.GetCommandLineArgs().Contains("--corner-probe")) _ = _window.CornerProbeAsync();
+        if (Environment.GetCommandLineArgs().Contains("--dj-preview")) _ = Roaming.PreviewAsync(_window);
         try { Tray.Start(Microsoft.UI.Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id)); }
         catch (Exception ex) { CrashLog.Write("tray", ex); }
         try { IslandWindow.Start(); }

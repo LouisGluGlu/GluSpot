@@ -7,7 +7,10 @@
 
     <!-- The window (MacRootView): the library's background takes the cover's colour; the tab bar and play bar float
          over the pages, which run on up under them; the player page covers it all. Pages are built in code. -->
-    <!-- The window's own rounded shape (WindowCorner): it clips everything in it to its corners. -->
+    <!-- The window's own rounded shape (WindowCorner). A Border's corners do not clip what is in it, so under 玻璃 the
+         content is drawn through Lens: the same tree, masked by an anti-aliased rounded shape (Frame then stays almost
+         clear, only to take the clicks). -->
+    <Grid x:Name="Outer">
     <Border x:Name="Frame">
     <Grid x:Name="Root" PreviewKeyDown="OnRootKeyDown">
         <!-- 纯色 / 随副歌变色: one colour, fading 1.3 s to the next; 灵动: the cover's colours drifting. -->
@@ -68,4 +71,6 @@
         </local:PlayerPage>
     </Grid>
     </Border>
+    <Grid x:Name="Lens" IsHitTestVisible="False" />
+    </Grid>
 </Window>

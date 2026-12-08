@@ -49,6 +49,20 @@ public sealed class PlayQueue
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Adds songs at the end (私人漫游's next batch), skipping any already in the queue.</summary>
+    public int Append(IEnumerable<Song> songs)
+    {
+        var added = 0;
+        foreach (var s in songs)
+        {
+            if (_songs.Exists(x => x.Id == s.Id)) continue;
+            _songs.Add(s);
+            added++;
+        }
+        if (added > 0) Changed?.Invoke(this, EventArgs.Empty);
+        return added;
+    }
+
     /// <summary>Moves on; at the end the queue wraps to the first song (sequential playback).</summary>
     public Song? Next()
     {
