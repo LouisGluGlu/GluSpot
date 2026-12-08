@@ -30,6 +30,10 @@
     <Content Remove="Assets\*.png" />
     <Content Include="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="Exists('..\..\..\build\native-airplay\GluSpotAirPlay.exe')">
+    <!-- 多设备合唱's native helper (native/airplay_sender, built by packaging/windows/build-airplay.ps1), beside the exe. -->
+    <None Include="..\..\..\build\native-airplay\GluSpotAirPlay.exe" Link="native\GluSpotAirPlay.exe" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GluSpot.Core\GluSpot.Core.csproj" />
     <ProjectReference Include="..\GluSpot.Windows\GluSpot.Windows.csproj" />

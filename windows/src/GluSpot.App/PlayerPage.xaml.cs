@@ -788,14 +788,38 @@ public sealed partial class PlayerPage : UserControl
         foreach (var (id, name) in new[] { ("", "系统默认") }.Concat(outputs))
         {
             var item = new ToggleMenuFlyoutItem { Text = name, IsChecked = id == current };
+            // In 多设备合唱 the group is the output: none of the single outputs is ticked, and picking one ends it.
+            item.IsChecked = item.IsChecked && !App.Playback.GroupActive;
             item.Click += async (_, _) =>
             {
+                App.Playback.StopGroup();
                 await App.Playback.SetOutputAsync(id);
                 App.Settings.OutputDevice = App.Playback.OutputId;
                 App.Settings.Save();
             };
             OutputMenu.Items.Add(item);
         }
+        OutputMenu.Items.Add(new MenuFlyoutSeparator());
+        var playback = App.Playback;
+        var group = new ToggleMenuFlyoutItem
+        {
+            Text = playback.GroupActive || playback.GroupConnecting ? $"多设备合唱（{playback.GroupMembers.Count} 个设备）…" : "多设备合唱…",
+            IsChecked = playback.GroupActive,
+        };
+        group.Click += async (_, _) =>
+        {
+            group.IsChecked = playback.GroupActive;
+            await GroupDialog.ShowAsync(XamlRoot, ActualTheme);
+        };
+        OutputMenu.Items.Add(group);
+        if (playback.GroupActive)
+        {
+            var stop = new MenuFlyoutItem { Text = "停止合唱" };
+            stop.Click += (_, _) => playback.StopGroup();
+            OutputMenu.Items.Add(stop);
+        }
+        if (playback.GroupStatus is { } said && !playback.GroupActive)
+            OutputMenu.Items.Add(new MenuFlyoutItem { Text = said, IsEnabled = false });
     }
 
     private void OnBackground(object sender, RoutedEventArgs e)

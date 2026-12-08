@@ -99,6 +99,15 @@ public partial class App : Application
         History = new GluSpot.Core.Library.PlayHistory(Path.GetDirectoryName(AppFolders.SettingsFile)!);
         Playback = new PlaybackService(Netease) { Level = Settings.GetString(SettingKeys.Quality) ?? "exhigh" };
         if (Settings.OutputDevice.Length > 0) _ = Playback.SetOutputAsync(Settings.OutputDevice);
+        // 多设备合唱's AirPlay sender identity stays the same between runs, as a device's would.
+        var sourceId = Settings.GetString(SettingKeys.AirPlaySourceId);
+        if (!GluSpot.Core.Playback.AirPlayGroup.IsSourceId(sourceId))
+        {
+            sourceId = GluSpot.Core.Playback.AirPlayGroup.NewSourceId();
+            Settings.SetString(SettingKeys.AirPlaySourceId, sourceId);
+            Settings.Save();
+        }
+        Playback.SourceId = sourceId!;
         _window = Window = new MainWindow();
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();

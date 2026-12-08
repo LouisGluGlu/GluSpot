@@ -27,6 +27,8 @@ public static class SettingKeys
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";
     public const string UndoMotion = "undo.motion";
+    /// <summary>多设备合唱's AirPlay sender identity (MAC-like), made once per installation.</summary>
+    public const string AirPlaySourceId = "airplay.sourceId";
 
     /// <summary>Whether the island is shown at all (<c>island</c> on the Apple app).</summary>
     public const string Island = "island";

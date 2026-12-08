@@ -7,6 +7,8 @@
     <RootNamespace>GluSpot.Windows</RootNamespace>
     <!-- Lets the library compile on a non-Windows build machine; it still only runs on Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- 多设备合唱 reads AudioGraph frames through IMemoryBufferByteAccess. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />

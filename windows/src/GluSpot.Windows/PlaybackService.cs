@@ -2,6 +2,7 @@ using GluSpot.Core.Colors;
 using GluSpot.Core.Lyrics;
 using GluSpot.Core.Net;
 using GluSpot.Core.Playback;
+using GluSpot.Windows.AirPlay;
 using global::Windows.Media;
 using global::Windows.Media.Core;
 using global::Windows.Media.Playback;
@@ -44,7 +45,18 @@ public sealed class PlaybackService : IDisposable
     /// <summary>The stream now loaded: its level and type for the quality badge.</summary>
     public AudioStream? Stream { get; private set; }
     public bool IsPlaying => _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
-    public TimeSpan Position => _player.PlaybackSession.Position;
+    /// <summary>The position heard. In 多设备合唱 the group sounds <see cref="GroupDelay"/> behind the decoder, so
+    /// lyrics and the bar follow what is heard rather than what is decoded.</summary>
+    public TimeSpan Position
+    {
+        get
+        {
+            var p = _player.PlaybackSession.Position;
+            if (_group is null) return p;
+            p -= GroupDelay;
+            return p < TimeSpan.Zero ? TimeSpan.Zero : p;
+        }
+    }
     public TimeSpan Duration => _player.PlaybackSession.NaturalDuration;
 
     /// <summary>The audio outputs Windows has (the device chooser, README § Audio Output Devices): id and name.</summary>
@@ -80,7 +92,12 @@ public sealed class PlaybackService : IDisposable
         commands.PreviousReceived += (sender, e) => { e.Handled = true; _ = PreviousAsync(); };
         _player.MediaEnded += (_, _) => _ = NextAsync();
         _player.MediaFailed += (_, e) => Report(string.IsNullOrWhiteSpace(e.ErrorMessage) ? $"播放失败（{e.Error}）" : $"播放失败：{e.ErrorMessage}");
-        _player.PlaybackSession.PlaybackStateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        _player.PlaybackSession.PlaybackStateChanged += (_, _) =>
+        {
+            FollowTap();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        };
+        _drift = new Timer(_ => CheckDrift(), null, Timeout.Infinite, Timeout.Infinite);
     }
 
     public Task PlayAsync(IReadOnlyList<Song> songs, int start) => LoadAsync(Queue.Play(songs, start));
@@ -109,7 +126,10 @@ public sealed class PlaybackService : IDisposable
     public void Seek(TimeSpan position)
     {
         var session = _player.PlaybackSession;
-        if (session.CanSeek) session.Position = position < TimeSpan.Zero ? TimeSpan.Zero : position;
+        if (!session.CanSeek) return;
+        var to = position < TimeSpan.Zero ? TimeSpan.Zero : position;
+        session.Position = to;
+        _tap?.Seek(to);
     }
 
     public void SeekBy(TimeSpan delta) => Seek(Position + delta);
@@ -179,6 +199,7 @@ public sealed class PlaybackService : IDisposable
                 Stream = stream;
                 _ = LoadExtrasAsync(song);
                 _player.Source = Item(song, stream);
+                if (_tap is { } tap) _ = FeedAsync(tap, stream.Url, TimeSpan.Zero, true);
                 _player.Play();
                 StateChanged?.Invoke(this, EventArgs.Empty);
                 return;
@@ -223,6 +244,176 @@ public sealed class PlaybackService : IDisposable
     {
         _loading?.Cancel();
         _extras?.Cancel();
+        _drift.Dispose();
+        var (tap, sender) = TakeGroup();
+        tap?.Dispose();
+        sender?.Dispose();
         _player.Dispose();
+    }
+
+    // 多设备合唱 (docs/windows-airplay-group.md)
+
+    private readonly object _groupGate = new();
+    private readonly Timer _drift;
+    private GroupSender? _group;
+    private PcmTap? _tap;
+    private int _groupGeneration;
+
+    /// <summary>The installation's AirPlay sender identity (MAC-like); the app keeps it in settings.</summary>
+    public string SourceId { get; set; } = AirPlayGroup.NewSourceId();
+
+    /// <summary>Raised when the group starts, stops, connects or changes its delay.</summary>
+    public event EventHandler? GroupChanged;
+
+    /// <summary>The outputs of the running or connecting group; empty when there is none.</summary>
+    public IReadOnlyList<GroupMember> GroupMembers { get; private set; } = [];
+
+    /// <summary>What the group is doing, in words for the menu: connecting, playing, or why it stopped.</summary>
+    public string? GroupStatus { get; private set; }
+
+    public bool GroupConnecting { get; private set; }
+
+    public bool GroupActive => _group is not null;
+
+    public TimeSpan GroupDelay => _group?.Delay ?? TimeSpan.Zero;
+
+    /// <summary>Plays to <paramref name="members"/> together: every AirPlay receiver and every chosen Windows output
+    /// sound the same samples at the same moment, about two seconds after they are decoded. The song holds while
+    /// the receivers connect, so nothing is skipped or heard twice. Throws (Chinese message) when it cannot start.</summary>
+    public async Task StartGroupAsync(IReadOnlyList<GroupMember> members)
+    {
+        if (AirPlayGroup.Validate(members) is { } why) throw new InvalidOperationException(why);
+        var helper = GroupSender.FindHelper() ?? throw new InvalidOperationException("找不到合唱助手 GluSpotAirPlay.exe");
+        StopGroup(null);
+        int generation;
+        lock (_groupGate) generation = ++_groupGeneration;
+        GroupMembers = members;
+        GroupConnecting = true;
+        GroupStatus = "正在连接…";
+        GroupChanged?.Invoke(this, EventArgs.Empty);
+        var wasPlaying = IsPlaying;
+        if (wasPlaying) _player.Pause();
+        GroupSender? sender = null;
+        PcmTap? tap = null;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            sender = await GroupSender.StartAsync(helper, SourceId, members, timeout.Token);
+            await sender.Ready.WaitAsync(timeout.Token);
+            var feeding = sender;
+            tap = await PcmTap.CreateAsync(pcm =>
+            {
+                if (!feeding.Submit(pcm)) _ = Task.Run(() => StopGroupIf(feeding, "合唱助手不再接收音频，已停止"));
+            });
+            lock (_groupGate)
+            {
+                if (generation != _groupGeneration) throw new OperationCanceledException();
+                _group = sender;
+                _tap = tap;
+            }
+            sender.Ended += (s, message) => _ = Task.Run(() => StopGroupIf((GroupSender)s!, AirPlayGroup.Explain(message)));
+            sender.Changed += (_, _) => GroupChanged?.Invoke(this, EventArgs.Empty);
+            _player.IsMuted = true;
+            if (Stream is { } stream) await FeedAsync(tap, stream.Url, _player.PlaybackSession.Position, wasPlaying);
+            if (wasPlaying) _player.Play();
+            _drift.Change(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+            GroupConnecting = false;
+            GroupStatus = $"合唱中（{members.Count} 个设备）";
+            GroupChanged?.Invoke(this, EventArgs.Empty);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception e)
+        {
+            var mine = false;
+            lock (_groupGate)
+            {
+                if (generation == _groupGeneration)
+                {
+                    mine = true;
+                    if (_group == sender) { _group = null; _tap = null; }
+                }
+            }
+            tap?.Dispose();
+            if (sender is not null) _ = Task.Run(sender.Dispose);
+            if (!mine) return;
+            _player.IsMuted = false;
+            GroupMembers = [];
+            GroupConnecting = false;
+            GroupStatus = null;
+            if (wasPlaying) _player.Play();
+            GroupChanged?.Invoke(this, EventArgs.Empty);
+            throw e switch
+            {
+                OperationCanceledException => new InvalidOperationException("连接 AirPlay 设备超时"),
+                InvalidOperationException => e,
+                _ => new InvalidOperationException("无法开始合唱：" + e.Message, e),
+            };
+        }
+    }
+
+    /// <summary>Back to this computer's own output alone. <paramref name="why"/> stays in the menu when it is an error.</summary>
+    public void StopGroup(string? why = null)
+    {
+        var (tap, sender) = TakeGroup();
+        var had = tap is not null || sender is not null || GroupConnecting;
+        tap?.Dispose();
+        if (sender is not null) _ = Task.Run(sender.Dispose);
+        _player.IsMuted = false;
+        GroupMembers = [];
+        GroupConnecting = false;
+        GroupStatus = why;
+        if (had || why is not null)
+        {
+            GroupChanged?.Invoke(this, EventArgs.Empty);
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void StopGroupIf(GroupSender sender, string why)
+    {
+        if (_group == sender) StopGroup(why);
+    }
+
+    private (PcmTap?, GroupSender?) TakeGroup()
+    {
+        lock (_groupGate)
+        {
+            _groupGeneration++;
+            var taken = (_tap, _group);
+            _tap = null;
+            _group = null;
+            _drift.Change(Timeout.Infinite, Timeout.Infinite);
+            return taken;
+        }
+    }
+
+    private async Task FeedAsync(PcmTap tap, Uri url, TimeSpan at, bool play)
+    {
+        try { await tap.SetSourceAsync(url, at, play); }
+        catch (Exception)
+        {
+            // The song plays on (muted) without reaching the group: say so rather than go silent unexplained.
+            if (_tap == tap) StopGroup("合唱无法读取这首歌，已停止");
+            return;
+        }
+        FollowTap();
+    }
+
+    /// <summary>The tap follows the player's state and position: the player stays the clock for the bar, the
+    /// queue and the system media controls.</summary>
+    private void FollowTap()
+    {
+        if (_tap is not { } tap) return;
+        var session = _player.PlaybackSession;
+        tap.Follow(session.PlaybackState == MediaPlaybackState.Playing, session.Position);
+    }
+
+    /// <summary>The two decoders run on the same device clock, so they barely drift; a stall in one (network
+    /// buffering) is caught here and the tap jumps to the player.</summary>
+    private void CheckDrift()
+    {
+        if (_tap is not { } tap || !IsPlaying || tap.Position is not { } at) return;
+        var player = _player.PlaybackSession.Position;
+        if (Math.Abs((at - player).TotalMilliseconds) > 250) tap.Seek(player);
     }
 }
