@@ -17,28 +17,38 @@ namespace GluSpot.App;
 public sealed partial class Segmented : Grid
 {
     private readonly List<Grid> _parts = [];
+    private readonly List<TextBlock> _labels = [];
+    /// <summary>The chosen part's plate: it slides to the part tapped on a spring, as the Mac's picker does.</summary>
+    private readonly Border _thumb = new() { HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
     private int _index;
+    private bool _placed;
 
     public Segmented(string[] labels, int index, Action<int> changed)
     {
         _index = index;
-        CornerRadius = new CornerRadius(8);
+        // Track and plate share one corner rule: capsules in glass, Windows 11's small corners in Fluent.
+        Glass.Round(this, -1, 8);
+        Glass.Round(_thumb, -1, 6);
         Padding = new Thickness(2);
         Background = Ink.Fill(7);
         HorizontalAlignment = HorizontalAlignment.Left;
         var row = new Grid();
+        Grid.SetColumnSpan(_thumb, labels.Length);
+        row.Children.Add(_thumb);
         for (var i = 0; i < labels.Length; i++)
         {
             var at = i;
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var part = new Grid { CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 4, 12, 4), MinWidth = 56 };
+            var part = new Grid { Padding = new Thickness(14, 4, 14, 4), MinWidth = 56, Background = new SolidColorBrush(Colors.Transparent) };
             var t = Ui.Text(labels[i], 13);
             t.HorizontalAlignment = HorizontalAlignment.Center;
             part.Children.Add(t);
+            _labels.Add(t);
             part.Tapped += (_, _) =>
             {
                 if (at == _index) return;
                 _index = at;
+                Place(true);
                 Paint();
                 changed(at);
             };
@@ -48,16 +58,28 @@ public sealed partial class Segmented : Grid
             _parts.Add(part);
         }
         Children.Add(row);
+        row.SizeChanged += (_, _) => Place(_placed);
         Paint();
         Ink.Changed += Paint;
     }
 
+    private void Place(bool animate)
+    {
+        if (_index < 0 || _index >= _parts.Count || _parts[_index].ActualWidth <= 0) return;
+        var part = _parts[_index];
+        _thumb.Width = part.ActualWidth;
+        _thumb.Height = part.ActualHeight;
+        var x = (float)part.TransformToVisual((UIElement)part.Parent).TransformPoint(default).X;
+        var to = new System.Numerics.Vector3(x, 0, 0);
+        if (animate) Motion.To(_thumb, "Translation", to, Spring.Compose(0.82, 300));
+        else _thumb.Translation = to;
+        _placed = true;
+    }
+
     private void Paint()
     {
-        for (var i = 0; i < _parts.Count; i++)
-            _parts[i].Background = i == _index
-                ? new SolidColorBrush(Ink.Dark ? Color.FromArgb(255, 99, 99, 104) : Colors.White)
-                : new SolidColorBrush(Colors.Transparent);
+        _thumb.Background = new SolidColorBrush(Ink.Dark ? Color.FromArgb(255, 99, 99, 104) : Colors.White);
+        for (var i = 0; i < _labels.Count; i++) _labels[i].FontWeight = i == _index ? FontWeights.SemiBold : FontWeights.Normal;
     }
 }
 
@@ -508,7 +530,7 @@ public sealed partial class SearchPage : Grid
         var room = Math.Max(300, ActualWidth - 48);
         foreach (var h in history)
         {
-            var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Padding = new Thickness(14, 8, 14, 8), CornerRadius = new CornerRadius(17), Background = Ink.Fill(7) };
+            var chip = Glass.Round(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Padding = new Thickness(14, 8, 14, 8), Background = Ink.Fill(7) }, 17);
             var label = Ui.Text(h, 14);
             label.MaxWidth = 240;
             chip.Children.Add(label);

@@ -369,7 +369,7 @@ public sealed partial class WindowKeys : Grid
     {
         mark.HorizontalAlignment = HorizontalAlignment.Center;
         mark.VerticalAlignment = VerticalAlignment.Center;
-        var hit = new Grid { Width = 40, Height = 34, CornerRadius = new CornerRadius(17) };
+        var hit = Glass.Round(new Grid { Width = 40, Height = 34 }, 17);
         hit.Children.Add(mark);
         Ui.Hover(hit, 8);
         if (tip.Length > 0) ToolTipService.SetToolTip(hit, tip);

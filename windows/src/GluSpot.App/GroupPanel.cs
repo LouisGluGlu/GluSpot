@@ -31,7 +31,11 @@ internal sealed partial class GroupPanel : Grid
     private readonly StackPanel _local = new() { Spacing = 2 };
     private readonly StackPanel _airplay = new() { Spacing = 2 };
     private readonly TextBlock _status = Ui.Text("", 12, null, Ink.Secondary, 3);
-    private readonly Grid _action = new() { Height = 40 };
+    private readonly Border _action = new() { Height = 40 };
+    /// <summary>A Windows output's device id, by its member id: tapping its row plays there alone.</summary>
+    private readonly Dictionary<string, string> _outputIds = new(StringComparer.OrdinalIgnoreCase);
+    private string _playingId = "";
+    private bool _checkTapped;
     private readonly TextBlock _actionText = Ui.Text("", 14, FontWeights.SemiBold);
     private readonly ProgressRing _actionRing = new() { Width = 16, Height = 16, IsActive = false, Visibility = Visibility.Collapsed };
     private readonly Button _rescan;
@@ -107,7 +111,7 @@ internal sealed partial class GroupPanel : Grid
         badge.Child = new FontIcon { Glyph = "", FontSize = 16, Foreground = new SolidColorBrush(Colors.White) };
         head.Children.Add(badge);
         var words = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(Ui.Text("多设备合唱", 16, FontWeights.SemiBold));
+        words.Children.Add(Ui.Text("播放到", 16, FontWeights.SemiBold));
         words.Children.Add(_status);
         Grid.SetColumn(words, 1);
         head.Children.Add(words);
@@ -127,17 +131,17 @@ internal sealed partial class GroupPanel : Grid
         column.Children.Add(_local);
         column.Children.Add(Label("AirPlay"));
         column.Children.Add(_airplay);
-        var note = Ui.Text("所有设备约晚 2 秒一起出声，暂停和拖动也晚约 2 秒生效。某台设备听着偏早或偏晚时，拖它下面的“同步微调”对齐。", 11, null, Ink.Tertiary, 4);
+        var note = Ui.Text("点一行只在那台设备播放；点右边的圆圈勾选两台或更多，一起播放（约晚 2 秒出声）。某台听着偏早或偏晚时，拖它下面的“同步微调”。", 11, null, Ink.Tertiary, 4);
         note.Margin = new Thickness(4, 2, 4, 0);
         column.Children.Add(note);
 
         // One capsule: 开始合唱 / 更新合唱 / 停止合唱.
         // A capsule: half the height (a larger radius on a Grid draws as an ellipse).
-        Round(_action, 20);
+        Glass.Round(_action, -1, 4);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         label.Children.Add(_actionRing);
         label.Children.Add(_actionText);
-        _action.Children.Add(label);
+        _action.Child = label;
         Ui.Pressable(_action, () => _ = ActAsync());
         _action.Margin = new Thickness(0, 4, 0, 0);
         column.Children.Add(_action);
@@ -170,13 +174,14 @@ internal sealed partial class GroupPanel : Grid
         try
         {
             var outputs = await PlaybackService.OutputsAsync();
-            var playing = _playback.OutputId.Length > 0 ? _playback.OutputId
+            var playing = _playingId = _playback.OutputId.Length > 0 ? _playback.OutputId
                 : global::Windows.Media.Devices.MediaDevice.GetDefaultAudioRenderId(global::Windows.Media.Devices.AudioDeviceRole.Default);
             var locals = new List<GroupMember>();
             foreach (var (id, name) in outputs)
             {
                 if (AirPlayGroup.EndpointFromDeviceId(id) is not { } endpoint) continue;
                 var member = GroupMember.Windows(endpoint, name);
+                _outputIds[member.Id] = id;
                 locals.Add(member);
                 _known[member.Id] = member;
                 // With no group yet, the output playing now is where the group starts.
@@ -242,7 +247,7 @@ internal sealed partial class GroupPanel : Grid
             .Concat(_playback.GroupMembers.Where(m => m.Receiver is not null && _receivers.All(r => r.Id != m.Id))).ToList();
         // Rows are rebuilt only when what they show changes: the helper's delay updates must not cut a slider drag.
         var drawn = string.Join('|', _locals.Concat(shownAirplay).Select(m => m.Id)) + '#' + string.Join('|', _chosen.Order())
-            + '#' + string.Join('|', _playback.GroupMembers.Select(m => m.Id)) + '#' + _scanning + _playback.GroupActive;
+            + '#' + string.Join('|', _playback.GroupMembers.Select(m => m.Id)) + '#' + _scanning + _playback.GroupActive + _playingId;
         if (drawn != _rowsDrawn)
         {
             _rowsDrawn = drawn;
@@ -272,13 +277,15 @@ internal sealed partial class GroupPanel : Grid
         _action.IsHitTestVisible = enabled;
         _actionRing.IsActive = connecting;
         _actionRing.Visibility = connecting ? Visibility.Visible : Visibility.Collapsed;
+        // The capsule is for playing on several at once: it shows only once two are ticked, or while they play.
+        _action.Visibility = connecting || _playback.GroupActive || chosen.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
 
         var failure = _error ?? (!_playback.GroupActive && !connecting ? _playback.GroupStatus : null);
         _status.Foreground = failure is not null ? Warn : Ink.Secondary;
         _status.Text = connecting ? "正在连接所选设备…"
             : failure ?? (_playback.GroupActive
                 ? $"正在合唱 · {_playback.GroupMembers.Count} 个设备 · 晚约 {Math.Max(0.1, _playback.GroupDelay.TotalSeconds):0.0} 秒"
-                : chosen.Count < 2 ? "勾选两个或更多设备，一起播放" : why ?? $"已选 {chosen.Count} 个设备");
+                : chosen.Count < 2 ? "点一台设备在那里播放，或勾选几台一起播放" : why ?? $"已选 {chosen.Count} 个设备，一起播放");
     }
 
     private void Fill(StackPanel into, IReadOnlyList<GroupMember> members, string none, string? searching)
@@ -294,7 +301,8 @@ internal sealed partial class GroupPanel : Grid
         var restricted = m.Receiver?.Restricted == true;
         var on = _chosen.Contains(m.Id);
         var running = _playback.GroupActive && _playback.GroupMembers.Any(x => x.Id == m.Id);
-        var box = Round(new StackPanel { Padding = new Thickness(8, 7, 10, 7), Spacing = 6, Background = on ? Ink.Fill(8) : new SolidColorBrush(Colors.Transparent) }, 16);
+        var playingHere = !_playback.GroupActive && _outputIds.TryGetValue(m.Id, out var outId) && string.Equals(outId, _playingId, StringComparison.OrdinalIgnoreCase);
+        var box = Glass.Round(new StackPanel { Padding = new Thickness(8, 7, 10, 7), Spacing = 6, Background = on ? Ink.Fill(8) : new SolidColorBrush(Colors.Transparent) }, 16);
 
         var line = new Grid { ColumnSpacing = 12 };
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -305,7 +313,7 @@ internal sealed partial class GroupPanel : Grid
         line.Children.Add(icon);
         var words = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(Ui.Text(m.Name, 14, FontWeights.Medium));
-        var detail = restricted ? "只允许主人投放" : Kind(m) + (running ? " · 合唱中" : "");
+        var detail = restricted ? "只允许主人投放" : Kind(m) + (running ? " · 一起播放中" : playingHere ? " · 正在播放" : "");
         words.Children.Add(Ui.Text(detail, 11, null, Ink.Secondary));
         Grid.SetColumn(words, 1);
         line.Children.Add(words);
@@ -331,15 +339,44 @@ internal sealed partial class GroupPanel : Grid
         {
             Ui.Hover(box, 5, () => _chosen.Contains(m.Id));
             line.Background = new SolidColorBrush(Colors.Transparent);
-            Ui.Pressable(line, () =>
+            void Toggle()
             {
                 if (!_chosen.Remove(m.Id)) _chosen.Add(m.Id);
                 _error = null;
                 Refresh();
+            }
+            // The circle ticks it for playing together; the row itself plays on this output alone (an AirPlay
+            // speaker only plays in a group, so its row ticks too).
+            check.Background ??= new SolidColorBrush(Colors.Transparent);
+            Ui.Pressable(check, () => { _checkTapped = true; Toggle(); });
+            Ui.Pressable(line, () =>
+            {
+                if (_checkTapped) { _checkTapped = false; return; }
+                if (m.WindowsEndpoint is not null) _ = SoloAsync(m);
+                else Toggle();
             });
         }
         AutomationProperties(box, m, on);
         return box;
+    }
+
+    /// <summary>Plays on this computer's output alone: any group stops, and the output is kept for next time.</summary>
+    private async Task SoloAsync(GroupMember m)
+    {
+        if (!_outputIds.TryGetValue(m.Id, out var id)) return;
+        _playback.StopGroup();
+        _chosen.Clear();
+        _chosen.Add(m.Id);
+        _error = null;
+        try
+        {
+            await _playback.SetOutputAsync(id);
+            App.Settings.OutputDevice = _playback.OutputId;
+            App.Settings.Save();
+            _playingId = id;
+        }
+        catch (Exception e) { CrashLog.Write("output", e); _error = "这台设备现在用不了"; }
+        Refresh();
     }
 
     /// <summary>同步微调: −500…+500 ms in 10 ms steps, applied live and kept per output.</summary>

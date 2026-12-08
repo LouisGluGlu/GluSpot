@@ -34,6 +34,7 @@ public sealed partial class TranslateMark : Grid
     {
         Width = 40;
         Height = 34;
+        Glass.Round(_plate, 14);
         _plate.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(200) };
         Children.Add(_plate);
         var canvas = new Canvas { Width = 1024, Height = 1024 };

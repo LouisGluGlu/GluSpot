@@ -61,6 +61,9 @@
                     <Button x:Name="WallButton" Click="OnWallButton" Style="{StaticResource BarButtonStyle}" Width="40">
                         <Grid x:Name="WallSlot" />
                     </Button>
+                    <Button x:Name="DeviceButton" Click="OnDevices" Style="{StaticResource BarButtonStyle}" Width="40" ToolTipService.ToolTip="播放到…">
+                        <Grid x:Name="DeviceSlot" />
+                    </Button>
                     <Button x:Name="MoreButton" Style="{StaticResource BarButtonStyle}" Width="40" ToolTipService.ToolTip="更多">
                         <Grid x:Name="MoreSlot" />
                         <Button.Flyout>
@@ -70,11 +73,6 @@
                                         <FontIcon Glyph="&#xEB51;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
-                                <MenuFlyoutSubItem x:Name="OutputMenu" Text="输出设备">
-                                    <MenuFlyoutSubItem.Icon>
-                                        <FontIcon Glyph="&#xE7F5;" />
-                                    </MenuFlyoutSubItem.Icon>
-                                </MenuFlyoutSubItem>
                                 <MenuFlyoutSeparator />
                                 <ToggleMenuFlyoutItem x:Name="BackSolid" Text="纯色背景" Click="OnBackground" Tag="solid" />
                                 <ToggleMenuFlyoutItem x:Name="BackDynamic" Text="灵动背景" Click="OnBackground" Tag="dynamic" />

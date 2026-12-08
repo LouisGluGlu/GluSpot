@@ -191,6 +191,40 @@ public static class Glass
     }
 
     /// <summary>New corners for a glass made by <see cref="Make"/>.</summary>
+    private static readonly List<(WeakReference<FrameworkElement> E, double Glass, double Fluent)> _rounded = [];
+
+    /// <summary>One corner rule for everything that sits inside glass: under 玻璃 a capsule or circle
+    /// (<paramref name="glass"/> &lt; 0: half the height, kept as the size changes), under Fluent Windows 11's small
+    /// corner (<paramref name="fluent"/>, 4 inside the cards' 8). Follows a change of 界面风格.</summary>
+    public static T Round<T>(T e, double glass, double fluent = 4) where T : FrameworkElement
+    {
+        if (_rounded.Count == 0) StyleChanged += Reround;
+        _rounded.RemoveAll(x => !x.E.TryGetTarget(out var t) || ReferenceEquals(t, e));
+        _rounded.Add((new WeakReference<FrameworkElement>(e), glass, fluent));
+        Apply(e, glass, fluent);
+        if (glass < 0) e.SizeChanged += (_, _) => { if (!Fluent) Apply(e, glass, fluent); };
+        return e;
+    }
+
+    private static void Reround()
+    {
+        _rounded.RemoveAll(x => !x.E.TryGetTarget(out _));
+        foreach (var (w, g, f) in _rounded) if (w.TryGetTarget(out var e)) Apply(e, g, f);
+    }
+
+    private static void Apply(FrameworkElement e, double glass, double fluent)
+    {
+        var r = new CornerRadius(Fluent ? fluent : glass >= 0 ? glass : Math.Max(0, e.ActualHeight / 2));
+        switch (e)
+        {
+            case Control c: c.CornerRadius = r; break;
+            case Border b: b.CornerRadius = r; break;
+            case Grid g: g.CornerRadius = r; break;
+            case StackPanel sp: sp.CornerRadius = r; break;
+            case ContentPresenter cp: cp.CornerRadius = r; break;
+        }
+    }
+
     public static void SetRadius(Border glass, double radius)
     {
         glass.Tag = radius;

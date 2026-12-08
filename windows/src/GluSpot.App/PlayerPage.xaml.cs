@@ -104,7 +104,13 @@ public sealed partial class PlayerPage : UserControl
     {
         var chevron = Icons.Make("chevron-up", 16);
         LayoutSlot.Children.Add(_layoutIcon);
-        foreach (var b in new UIElement[] { TranslateButton, LayoutButton, WallButton, MoreButton }) Ui.Springy(b, 0.94f);
+        DeviceSlot.Children.Add(Icons.Make("volume-high", 17));
+        foreach (var b in new Button[] { TranslateButton, LayoutButton, WallButton, DeviceButton, MoreButton })
+        {
+            Ui.Springy(b, 0.94f);
+            Glass.Round(b, 17);
+        }
+        Glass.Round(QualityBadge, 12);
         WallSlot.Children.Add(_wallIcon);
         MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
         var close = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
@@ -835,55 +841,14 @@ public sealed partial class PlayerPage : UserControl
         ThemeSystem.IsChecked = App.Settings.Theme == ThemeMode.System;
         ThemeLight.IsChecked = App.Settings.Theme == ThemeMode.Light;
         ThemeDark.IsChecked = App.Settings.Theme == ThemeMode.Dark;
-        _ = FillOutputs();
         _idle.Stop();
     }
 
-    /// <summary>输出设备: the system default and each output Windows has, the one in use ticked.</summary>
-    private async Task FillOutputs()
+    /// <summary>播放到: one panel for where the music plays, this computer's outputs and AirPlay speakers, alone or together.</summary>
+    private void OnDevices(object sender, RoutedEventArgs e)
     {
-        OutputMenu.Items.Clear();
-        OutputMenu.Items.Add(new MenuFlyoutItem { Text = "正在查找…", IsEnabled = false });
-        IReadOnlyList<(string Id, string Name)> outputs;
-        try { outputs = await GluSpot.Windows.PlaybackService.OutputsAsync(); }
-        catch (Exception e) { CrashLog.Write("outputs", e); outputs = []; }
-        OutputMenu.Items.Clear();
-        var current = App.Playback.OutputId;
-        foreach (var (id, name) in new[] { ("", "系统默认") }.Concat(outputs))
-        {
-            var item = new ToggleMenuFlyoutItem { Text = name, IsChecked = id == current };
-            // In 多设备合唱 the group is the output: none of the single outputs is ticked, and picking one ends it.
-            item.IsChecked = item.IsChecked && !App.Playback.GroupActive;
-            item.Click += async (_, _) =>
-            {
-                App.Playback.StopGroup();
-                await App.Playback.SetOutputAsync(id);
-                App.Settings.OutputDevice = App.Playback.OutputId;
-                App.Settings.Save();
-            };
-            OutputMenu.Items.Add(item);
-        }
-        OutputMenu.Items.Add(new MenuFlyoutSeparator());
-        var playback = App.Playback;
-        var group = new ToggleMenuFlyoutItem
-        {
-            Text = playback.GroupActive || playback.GroupConnecting ? $"多设备合唱（{playback.GroupMembers.Count} 个设备）…" : "多设备合唱…",
-            IsChecked = playback.GroupActive,
-        };
-        group.Click += (_, _) =>
-        {
-            group.IsChecked = playback.GroupActive;
-            GroupPanel.Show(MoreButton);
-        };
-        OutputMenu.Items.Add(group);
-        if (playback.GroupActive)
-        {
-            var stop = new MenuFlyoutItem { Text = "停止合唱" };
-            stop.Click += (_, _) => playback.StopGroup();
-            OutputMenu.Items.Add(stop);
-        }
-        if (playback.GroupStatus is { } said && !playback.GroupActive)
-            OutputMenu.Items.Add(new MenuFlyoutItem { Text = said, IsEnabled = false });
+        _idle.Stop();
+        GroupPanel.Show(DeviceButton);
     }
 
     private void OnBackground(object sender, RoutedEventArgs e)
