@@ -61,9 +61,9 @@ public sealed partial class PlayerPage : UserControl
         _idle.IsRepeating = false;
         _idle.Tick += (_, _) => { if (App.Playback.IsPlaying) ShowChrome(false); };
         // The player reports its position coarsely and with jitter: words would rise in steps and twitch back.
-        var smooth = new GluSpot.Core.Playback.SmoothClock();
-        var steady = System.Diagnostics.Stopwatch.StartNew();
-        Lyrics.Position = () => (int)smooth.Read(App.Playback.Position.TotalMilliseconds, steady.Elapsed.TotalMilliseconds, App.Playback.IsPlaying);
+        // Read once a frame (Tick): every reader of the frame sees the same moment, and the clock's easing goes at one
+        // step a frame however many parts ask (it went faster or slower with the number of readers before).
+        Lyrics.Position = () => _now >= 0 ? _now : Now();
         Sea.Position = Lyrics.Position;
         Lyrics.SeekRequested += (_, ms) => App.Playback.Seek(TimeSpan.FromMilliseconds(ms));
         Lyrics.ShowTranslation = App.Settings.ShowTranslation;
@@ -740,8 +740,15 @@ public sealed partial class PlayerPage : UserControl
 
     // Clock
 
+    private readonly GluSpot.Core.Playback.SmoothClock _smooth = new();
+    private readonly System.Diagnostics.Stopwatch _steady = System.Diagnostics.Stopwatch.StartNew();
+    private int _now = -1;
+
+    private int Now() => (int)_smooth.Read(App.Playback.Position.TotalMilliseconds, _steady.Elapsed.TotalMilliseconds, App.Playback.IsPlaying);
+
     private void Tick()
     {
+        _now = Now();
         var p = App.Playback;
         var pos = p.Position;
         var duration = p.Duration;

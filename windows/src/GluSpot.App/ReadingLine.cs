@@ -31,6 +31,10 @@ public sealed partial class ReadingLine : Panel
         /// <summary>A long note's letters (and asides) glow as they are sung: a blurred copy behind, in the ink.</summary>
         public Image? Glow { get; init; }
         public double Room { get; set; }
+        // What was last written, so an unchanged word costs nothing (a written brush is drawn again).
+        public float Lift = float.NaN, Grow = float.NaN, Shine = float.NaN;
+        public double FrontAt = double.NaN, BackAt = double.NaN;
+        public bool Started, Done, Painted;
     }
 
     private readonly List<Piece> _pieces = [];
@@ -165,7 +169,9 @@ public sealed partial class ReadingLine : Panel
     {
         if (_pieces.Count == 0) return;
         var n = _units.Count;
-        var sentence = _units.Sum(u => u.Progress(pos)) / Math.Max(1, n);
+        double sum = 0;
+        for (var k = 0; k < n; k++) sum += _units[k].Progress(pos);
+        var sentence = sum / Math.Max(1, n);
         var dim = Color.FromArgb((byte)(Reading.Unread * 255), _ink.R, _ink.G, _ink.B);
         foreach (var p in _pieces)
         {
@@ -187,24 +193,51 @@ public sealed partial class ReadingLine : Panel
                 glow = Reading.SparseGlow * level;
                 if (_bloom) read = read > 0 ? 1 : 0;
             }
-            var move = new Vector3(0, (float)(-lift * _size), 0);
-            var size = new Vector3((float)grow, (float)grow, 1);
-            p.Text.Translation = move;
-            p.Text.Scale = size;
-            if (p.Glow is { } g)
+            // Sub-pixel steps of the rise are kept (whole-pixel steps showed as a stutter); unchanged values are skipped.
+            var y = (float)(-lift * _size);
+            var gr = (float)grow;
+            if (Math.Abs(y - p.Lift) > 0.01f || Math.Abs(gr - p.Grow) > 0.0002f || float.IsNaN(p.Lift))
             {
-                if (glow > 0.01 && g.Source is null) Bake(p);
-                g.Opacity = glow;
-                g.Translation = move;
-                g.Scale = size;
+                p.Lift = y;
+                p.Grow = gr;
+                var move = new Vector3(0, y, 0);
+                var size = new Vector3(gr, gr, 1);
+                p.Text.Translation = move;
+                p.Text.Scale = size;
+                if (p.Glow is { } g)
+                {
+                    g.Translation = move;
+                    g.Scale = size;
+                }
+            }
+            if (p.Glow is { } gl && (Math.Abs((float)glow - p.Shine) > 0.004f || float.IsNaN(p.Shine)))
+            {
+                if (glow > 0.01 && gl.Source is null) Bake(p);
+                p.Shine = (float)glow;
+                gl.Opacity = glow;
             }
             // A finished or untouched word has no front inside it, so no edge of ink shows before it is sung.
             var feather = 0.75 / p.Chars;
             var front = (1 + feather) * read;
-            p.Front.Offset = Math.Clamp(front - feather, 0, 1);
-            p.Back.Offset = Math.Clamp(front, 0, 1);
-            p.Front.Color = read <= 0 ? dim : _ink;
-            p.Back.Color = read >= 1 ? _ink : dim;
+            var fa = Math.Clamp(front - feather, 0, 1);
+            var ba = Math.Clamp(front, 0, 1);
+            if (Math.Abs(fa - p.FrontAt) > 0.002 || Math.Abs(ba - p.BackAt) > 0.002 || double.IsNaN(p.FrontAt))
+            {
+                p.FrontAt = fa;
+                p.BackAt = ba;
+                p.Front.Offset = fa;
+                p.Back.Offset = ba;
+            }
+            var started = read > 0;
+            var done = read >= 1;
+            if (started != p.Started || done != p.Done || !p.Painted)
+            {
+                p.Painted = true;
+                p.Started = started;
+                p.Done = done;
+                p.Front.Color = started ? _ink : dim;
+                p.Back.Color = done ? _ink : dim;
+            }
         }
     }
 }
