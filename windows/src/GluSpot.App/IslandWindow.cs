@@ -257,9 +257,11 @@ public sealed partial class IslandWindow : Window
         _open.Children.Add(stack);
 
         _shell.Children.Add(_glass);
+        // The inner glow sits under the face with the rim: like it, it shows only where the face fades out along
+        // the bottom (win-sync-6.53 §1: left, right and top are the solid face).
+        _shell.Children.Add(_glow);
         _shell.Children.Add(_face);
         _shell.Children.Add(_ripples);
-        _shell.Children.Add(_glow);
         _shell.Children.Add(_compact);
         _shell.Children.Add(_open);
         _root.Children.Add(_shadow);
