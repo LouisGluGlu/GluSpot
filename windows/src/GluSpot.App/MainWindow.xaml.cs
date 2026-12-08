@@ -47,6 +47,8 @@ public sealed partial class MainWindow : Window
         // that strip drags the window.
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
+        Draggable(TopBar);
+        Draggable(Player.Bar);
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
@@ -65,7 +67,7 @@ public sealed partial class MainWindow : Window
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
         _bar.OpenRequested += () => { if (App.Playback.Current is not null) OpenPlayer(); };
         // The capsules sit over the drag strip: they take the pointer themselves.
-        foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot }) e.SizeChanged += (_, _) => Passthrough();
+        foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot, TopBar, Player.Bar }) e.SizeChanged += (_, _) => Passthrough();
         LeftHost.PointerEntered += (_, _) => _pointer = Pane.Left;
         RightHost.PointerEntered += (_, _) => _pointer = Pane.Right;
 
@@ -326,14 +328,42 @@ public sealed partial class MainWindow : Window
 
     // Player page: comes down from the top of the window; Esc, the chevron or Ctrl+Shift+P closes it.
 
-    /// <summary>Marks the top bar's capsules as passthrough, so the drag strip under them does not swallow their clicks.</summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessage(nint hwnd, uint msg, nint w, nint l);
+
+    /// <summary>A press on <paramref name="area"/> that moves more than a few pixels drags the window, wherever it
+    /// starts (on a capsule or a button too, as on the Mac); a press that stays put is a click as before.</summary>
+    private void Draggable(UIElement area)
+    {
+        global::Windows.Foundation.Point? from = null;
+        area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            var p = e.GetCurrentPoint(null);
+            from = e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse && p.Properties.IsLeftButtonPressed && !IsFullScreen ? p.Position : null;
+        }), true);
+        area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) =>
+        {
+            if (from is not { } f) return;
+            var p = e.GetCurrentPoint(null);
+            if (!p.Properties.IsLeftButtonPressed) { from = null; return; }
+            if (Math.Abs(p.Position.X - f.X) + Math.Abs(p.Position.Y - f.Y) < 5) return;
+            from = null;
+            // The system's own move loop (snapping included), as a press on a title bar starts.
+            ReleaseCapture();
+            PostMessage(WinRT.Interop.WindowNative.GetWindowHandle(this), 0x0112 /* WM_SYSCOMMAND */, 0xF012 /* SC_MOVE | HTCAPTION */, 0);
+        }), true);
+        area.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => from = null), true);
+        area.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => from = null), true);
+    }
+
+    /// <summary>The whole top strip takes the pointer itself (see <see cref="Draggable"/>): the window is dragged from
+    /// anywhere on it, not only from the gaps between the capsules.</summary>
     private void Passthrough()
     {
         if (Content.XamlRoot is not { } root) return;
         var scale = root.RasterizationScale;
         var rects = new List<global::Windows.Graphics.RectInt32>();
-        if (!Player.IsOpen)
-            foreach (var e in new FrameworkElement[] { TabsSlot, BarSlot, IslandSlot })
+        foreach (var e in Player.IsOpen ? new FrameworkElement[] { Player.Bar } : [TopBar])
             {
                 if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0) continue;
                 var at = e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));

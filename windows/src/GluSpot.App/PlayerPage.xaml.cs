@@ -34,6 +34,8 @@ public sealed partial class PlayerPage : UserControl
 
     /// <summary>The empty strip of the top bar, which drags the window while the page is up.</summary>
     public UIElement DragRegion => DragArea;
+    /// <summary>The whole top strip: a press anywhere on it that moves (its buttons too) drags the window.</summary>
+    public FrameworkElement Bar => TopBar;
 
     public PlayerPage()
     {

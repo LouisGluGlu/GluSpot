@@ -99,6 +99,8 @@ public sealed partial class HomePage : Grid
         public Vector3 At { get; set; } = new(float.NaN, 0, 0);
         public Size Size { get; set; }
         public bool Placed => !float.IsNaN(At.X);
+        /// <summary>What the editing controls were last made for, so they are not made again under a pressed pointer.</summary>
+        public string Dressed { get; set; } = "";
     }
 
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
@@ -538,11 +540,12 @@ public sealed partial class HomePage : Grid
     /// the switch between sideways and downwards.</summary>
     private void Dress(Block b)
     {
-        b.Chrome.Children.Clear();
+        Pose(b);
         b.Chrome.Visibility = _editing ? Visibility.Visible : Visibility.Collapsed;
-        var scale = _editing && _resizing != b.Section.Id ? 0.965f : 1f;
-        b.Face.CenterPoint = new Vector3((float)b.Size.Width / 2, (float)b.Size.Height / 2, 0);
-        Motion.To(b.Face, "Scale", new Vector3(scale, scale, 1), Enter);
+        var key = _editing ? "on:" + b.Section.Layout : "off";
+        if (key == b.Dressed) return;
+        b.Dressed = key;
+        b.Chrome.Children.Clear();
         if (!_editing) return;
         var id = b.Section.Id;
         // Over the content, so a press carries the block instead of opening it.
@@ -602,6 +605,14 @@ public sealed partial class HomePage : Grid
             b.Chrome.Children.Add(handle);
             Pop(handle);
         }
+    }
+
+    /// <summary>A little smaller while editing; full size while its corner is pulled.</summary>
+    private void Pose(Block b)
+    {
+        var scale = _editing && _resizing != b.Section.Id ? 0.965f : 1f;
+        b.Face.CenterPoint = new Vector3((float)b.Size.Width / 2, (float)b.Size.Height / 2, 0);
+        Motion.To(b.Face, "Scale", new Vector3(scale, scale, 1), Enter);
     }
 
     private static void Pop(FrameworkElement e)
@@ -717,7 +728,7 @@ public sealed partial class HomePage : Grid
         _pin = (int)Math.Round(b.At.X / (CellSize + Gap));
         _resizing = s.Id;
         Canvas.SetZIndex(b.Host, 50);
-        Dress(b);
+        Pose(b);
     }
 
     private void Pull(Block b, PointerRoutedEventArgs e)
@@ -746,7 +757,7 @@ public sealed partial class HomePage : Grid
         var to = b.Size;
         b.Size = from;
         Grow(b, from, to);
-        Dress(b);
+        Pose(b);
         Later(400, () => Canvas.SetZIndex(b.Host, 0));
     }
 
