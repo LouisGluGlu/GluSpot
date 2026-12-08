@@ -66,7 +66,8 @@ public sealed class GroupSender : IDisposable
     }
 
     /// <summary>Starts the helper and connects its pipe. Throws with a Chinese message when it cannot.</summary>
-    public static async Task<GroupSender> StartAsync(string helper, string sourceId, IReadOnlyList<GroupMember> members, CancellationToken cancel)
+    public static async Task<GroupSender> StartAsync(string helper, string sourceId, IReadOnlyList<GroupMember> members,
+        IReadOnlyDictionary<string, int> offsets, CancellationToken cancel)
     {
         var epoch = AirPlayGroup.NewEpoch();
         var pipe = AirPlayGroup.NewPipeName();
@@ -85,7 +86,11 @@ public sealed class GroupSender : IDisposable
         foreach (var a in args) info.ArgumentList.Add(a);
         var process = Process.Start(info) ?? throw new InvalidOperationException("无法启动合唱助手");
         var sender = new GroupSender(process, epoch, members);
+        Log.Write($"start epoch={epoch} helper={helper} members=" + string.Join(" | ", members.Select(m => $"{m.Name} [{m.WindowsEndpoint ?? m.Receiver?.Host}]")));
         sender.StartReaders();
+        // Calibrations go in before the group arms, so each output starts in place.
+        foreach (var m in members)
+            if (m.WindowsEndpoint is { } ep && offsets.TryGetValue(ep, out var ms) && ms != 0) sender.SetLocalOffset(ep, ms);
         try
         {
             sender._pipe = await Task.Run(() => sender.ConnectPipe(pipe, cancel), cancel);
@@ -127,7 +132,11 @@ public sealed class GroupSender : IDisposable
             try
             {
                 while (_process.StandardOutput.ReadLine() is { } line)
-                    if (AirPlayGroup.ParseEvent(line) is { } ev) OnEvent(ev);
+                    if (AirPlayGroup.ParseEvent(line) is { } ev)
+                    {
+                        Log.Event(ev.Event, line);
+                        OnEvent(ev);
+                    }
             }
             catch (Exception) { }
             End(LastError ?? "helper exited");
@@ -173,9 +182,27 @@ public sealed class GroupSender : IDisposable
         }
     }
 
+    /// <summary>Shifts one local Windows output against the group (positive later), live. False once the run ended.</summary>
+    public bool SetLocalOffset(string endpoint, int ms)
+    {
+        if (_ended != 0) return false;
+        try
+        {
+            lock (_process)
+            {
+                _process.StandardInput.WriteLine(AirPlayGroup.OffsetCommand(endpoint, ms));
+                _process.StandardInput.Flush();
+            }
+            Log.Write($"offset {endpoint} {ms} ms");
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
     private void End(string? why)
     {
         if (Interlocked.Exchange(ref _ended, 1) != 0) return;
+        Log.Write("ended: " + (why ?? "(no reason)"));
         _ready.TrySetException(new InvalidOperationException(AirPlayGroup.Explain(why)));
         _queue.CompleteAdding();
         if (!_stop.IsCancellationRequested) Ended?.Invoke(this, why);
@@ -235,11 +262,13 @@ public sealed class GroupSender : IDisposable
         try { _queue.CompleteAdding(); } catch (ObjectDisposedException) { }
         try
         {
+            Log.Write("stop requested");
             if (!_process.HasExited)
-            {
-                _process.StandardInput.WriteLine("stop");
-                _process.StandardInput.Flush();
-            }
+                lock (_process)
+                {
+                    _process.StandardInput.WriteLine("stop");
+                    _process.StandardInput.Flush();
+                }
         }
         catch (Exception) { }
         // A writer blocked in WriteFile (the helper not reading) is released by cancelling its I/O.
@@ -253,6 +282,42 @@ public sealed class GroupSender : IDisposable
         }
         catch (Exception) { }
         _process.Dispose();
+    }
+
+    /// <summary>%LOCALAPPDATA%\GluSpot\group.log: the helper's events as it wrote them, its stats every 5 s, and
+    /// starts, offsets and stops, so a report of “不同步” comes with each output's timing. At most 2 MB, then rotated.</summary>
+    public static class Log
+    {
+        public static string FilePath { get; } = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GluSpot", "group.log");
+        private static readonly object Gate = new();
+        private static long _lastStats;
+
+        public static void Event(string name, string line)
+        {
+            if (name == "stats")
+            {
+                var now = Environment.TickCount64;
+                if (now - Interlocked.Read(ref _lastStats) < 5000) return;
+                Interlocked.Exchange(ref _lastStats, now);
+            }
+            Write(line);
+        }
+
+        public static void Write(string text)
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                    if (File.Exists(FilePath) && new FileInfo(FilePath).Length > 2_000_000)
+                        File.Move(FilePath, FilePath + ".1", overwrite: true);
+                    File.AppendAllText(FilePath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {text}{Environment.NewLine}");
+                }
+            }
+            catch (Exception) { }
+        }
     }
 
     /// <summary>This process's creation time as the 100 ns FILETIME the helper compares against.</summary>

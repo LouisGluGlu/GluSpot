@@ -109,10 +109,12 @@ public partial class App : Application
             Settings.Save();
         }
         Playback.SourceId = sourceId!;
+        Playback.LocalOffsets = GluSpot.Core.Playback.AirPlayGroup.ParseOffsets(Settings.GetString(SettingKeys.AirPlayOffsets));
         _window = Window = new MainWindow();
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();
         _window.Activate();
+        if (Environment.GetCommandLineArgs().Contains("--group-preview")) _ = GroupPanel.PreviewAsync(_window);
         try { Tray.Start(Microsoft.UI.Win32Interop.GetWindowFromWindowId(_window.AppWindow.Id)); }
         catch (Exception ex) { CrashLog.Write("tray", ex); }
         try { IslandWindow.Start(); }

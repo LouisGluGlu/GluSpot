@@ -166,7 +166,8 @@ void memberStates(std::ostream& out, const std::vector<std::unique_ptr<Member>>&
     out << ']';
 }
 bool stdinCommands(std::string& pending, std::vector<std::unique_ptr<Member>>& members,
-                   const GroupArguments& args, std::optional<GroupMembershipCommand>& membership) {
+                   const GroupArguments& args, std::optional<GroupMembershipCommand>& membership,
+                   std::vector<LocalOffsetCommand>& offsets) {
     const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     if (!input || input == INVALID_HANDLE_VALUE || GetFileType(input) != FILE_TYPE_PIPE) return false;
     DWORD available = 0;
@@ -186,6 +187,7 @@ bool stdinCommands(std::string& pending, std::vector<std::unique_ptr<Member>>& m
             if (!args.directPcm()) if (const auto command = groupVolumeCommand(line, members.size()))
                 latest[command->receiver] = command->volume;
             if (const auto command = groupMembershipCommand(line, args)) membership = *command;
+            if (const auto command = localOffsetCommand(line); command && offsets.size() < 64) offsets.push_back(*command);
             if (args.directPcm()) if (const auto command = ownedGroupVolumeCommand(line, args.pcmEpoch))
                 for (size_t index = 0; index < members.size(); ++index)
                     if (members[index]->args.id == command->receiver && members[index]->committed)
@@ -218,6 +220,7 @@ void localRenderStats(std::ostream& out, const LocalRenderDiagnostics& d, const 
         << ",\"write_presentation_offset_ms\":" << d.writePresentationOffsetMs
         << ",\"write_presentation_epoch_offset_ms\":" << d.writePresentationEpochOffsetMs
         << ",\"stream_latency_ms\":" << d.streamLatencyMs << ",\"buffer_duration_ms\":" << d.bufferDurationMs
+        << ",\"presentation_offset_ms\":" << d.presentationOffsetMs
         << ",\"phase_error_ms\":" << d.phaseErrorMs << ",\"resample_ratio\":" << d.resampleRatio << '}';
 }
 #endif
@@ -409,7 +412,20 @@ int runGroupHelper(int argc, wchar_t** argv) {
         for (const auto& receiver : args.receivers) members.push_back(makeMember(receiver, true));
         std::string pending;
         std::optional<GroupMembershipCommand> membershipCommand;
-        if (groupInterrupted || stdinCommands(pending, members, args, membershipCommand)) { status("stopped"); return 0; }
+        // Per-output calibration, kept so an output joining later takes its value too.
+        std::vector<LocalOffsetCommand> offsetCommands;
+        std::map<std::string, int32_t> localOffsets;
+        auto applyOffsets = [&] {
+            for (const auto& command : offsetCommands) {
+                localOffsets[command.endpoint] = command.milliseconds;
+#if GLUSPOT_HAS_LOCAL_RENDERER
+                locals.setOffset(command.endpoint, command.milliseconds);
+#endif
+            }
+            offsetCommands.clear();
+        };
+        if (groupInterrupted || stdinCommands(pending, members, args, membershipCommand, offsetCommands)) { status("stopped"); return 0; }
+        applyOffsets();
         if (args.directPcm()) std::cout << "{\"event\":\"capabilities\",\"pcm_epoch\":" << args.pcmEpoch
             << ",\"reconfigure_pcm\":1,\"owned_presentation\":1}\n" << std::flush;
         status("connecting");
@@ -486,7 +502,8 @@ int runGroupHelper(int argc, wchar_t** argv) {
         };
         GroupPcmConditioner conditioner;
         BufferTimingTracker timing;
-        while (!failed && !groupInterrupted && !stdinCommands(pending, members, args, membershipCommand)) {
+        while (!failed && !groupInterrupted && !stdinCommands(pending, members, args, membershipCommand, offsetCommands)) {
+            applyOffsets();
             retired.erase(std::remove_if(retired.begin(), retired.end(), [](auto& transport) {
                 return transport.cleanup.wait_for(0ms) == std::future_status::ready;
             }), retired.end());
@@ -540,6 +557,8 @@ int runGroupHelper(int argc, wchar_t** argv) {
                                         return frame <= UINT64_MAX - *base && history->pull(*base + frame, output);
                                     });
                                 if (!locals.add(endpoint, std::move(renderer), base)) throw std::runtime_error("Cannot add output");
+                                if (const auto offset = localOffsets.find(endpoint); offset != localOffsets.end())
+                                    locals.setOffset(endpoint, offset->second);
                                 stagedLocals.insert(endpoint); joiningLocals.emplace(endpoint, JoiningLocal{base});
                             }
 #endif

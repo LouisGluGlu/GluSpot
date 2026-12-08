@@ -238,6 +238,36 @@ public static class AirPlayGroup
         catch (JsonException) { return null; }
     }
 
+    /// <summary>The helper's calibration bound for one Windows output, and the UI's (finer, within it).</summary>
+    public const int MaxOffsetMs = 1000;
+    public const int UiOffsetMs = 500;
+
+    /// <summary>The stdin line that shifts one local output by <paramref name="ms"/> (positive later).</summary>
+    public static string OffsetCommand(string endpoint, int ms) =>
+        "{\"command\":\"set_local_offset\",\"endpoint_hex\":\"" + Convert.ToHexStringLower(System.Text.Encoding.UTF8.GetBytes(endpoint))
+        + "\",\"offset_ms\":" + Math.Clamp(ms, -MaxOffsetMs, MaxOffsetMs).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
+
+    /// <summary>Stored calibrations: <c>endpoint=ms</c> lines. Unreadable lines are skipped, values clamped.</summary>
+    public static Dictionary<string, int> ParseOffsets(string? stored)
+    {
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in (stored ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var eq = line.LastIndexOf('=');
+            if (eq <= 0 || EndpointFromDeviceId(line[..eq]) != line[..eq]) continue;
+            if (int.TryParse(line[(eq + 1)..], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var ms) && ms != 0)
+                result[line[..eq]] = Math.Clamp(ms, -MaxOffsetMs, MaxOffsetMs);
+        }
+        return result;
+    }
+
+    public static string FormatOffsets(IReadOnlyDictionary<string, int> offsets) =>
+        string.Join('\n', offsets.Where(o => o.Value != 0).OrderBy(o => o.Key, StringComparer.Ordinal)
+            .Select(o => o.Key + "=" + o.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>The calibration in words: “准时”, “提前 120 毫秒”, “推迟 40 毫秒”.</summary>
+    public static string OffsetText(int ms) => ms == 0 ? "准时" : ms < 0 ? $"提前 {-ms} 毫秒" : $"推迟 {ms} 毫秒";
+
     /// <summary>A helper error message in words for the user.</summary>
     public static string Explain(string? message)
     {

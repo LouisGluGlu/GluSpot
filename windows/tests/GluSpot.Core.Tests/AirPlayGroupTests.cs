@@ -164,3 +164,37 @@ public class AirPlayGroupTests
         Assert.Null(AirPlayGroup.ParseEvent(""));
     }
 }
+
+public class AirPlayGroupOffsetTests
+{
+    private const string Endpoint = "{0.0.0.00000000}.{5c6a8e0b-1111-4a2b-9c3d-0123456789ab}";
+
+    [Fact]
+    public void Offset_command_matches_the_helper_grammar()
+    {
+        var line = AirPlayGroup.OffsetCommand(Endpoint, -180);
+        Assert.Matches("""^\{"command":"set_local_offset","endpoint_hex":"(?:[0-9a-f]{2})+","offset_ms":-180\}$""", line);
+        Assert.Contains(Convert.ToHexStringLower(System.Text.Encoding.UTF8.GetBytes(Endpoint)), line);
+        Assert.EndsWith("\"offset_ms\":1000}", AirPlayGroup.OffsetCommand(Endpoint, 5000));
+    }
+
+    [Fact]
+    public void Offsets_round_trip_and_skip_bad_lines()
+    {
+        var stored = AirPlayGroup.FormatOffsets(new Dictionary<string, int> { [Endpoint] = -120, ["{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}"] = 0 });
+        Assert.Equal(Endpoint + "=-120", stored);
+        var back = AirPlayGroup.ParseOffsets(stored + "\nnot-an-endpoint=40\n" + Endpoint.Replace("5c6a", "6c6a") + "=x\n");
+        Assert.Single(back);
+        Assert.Equal(-120, back[Endpoint]);
+        Assert.Equal(1000, AirPlayGroup.ParseOffsets(Endpoint + "=99999")[Endpoint]);
+        Assert.Empty(AirPlayGroup.ParseOffsets(null));
+    }
+
+    [Fact]
+    public void Offset_text()
+    {
+        Assert.Equal("准时", AirPlayGroup.OffsetText(0));
+        Assert.Equal("提前 120 毫秒", AirPlayGroup.OffsetText(-120));
+        Assert.Equal("推迟 40 毫秒", AirPlayGroup.OffsetText(40));
+    }
+}

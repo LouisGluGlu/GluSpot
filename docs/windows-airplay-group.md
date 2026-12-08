@@ -7,23 +7,38 @@ Date: 2026-12-08. Branch: `work/win-motion-r1`. Ports the 6.52 multi-device grou
 ## What the user sees
 
 Player › 更多 › 输出设备 lists the single outputs as before, then a separator and
-**多设备合唱…**. It opens a dialog with two lists of checkboxes:
+**多设备合唱…**. That opens a glass card (`GroupPanel.cs`) under 更多, laid out
+like the Mac's and iPhone's AirPlay picker. It replaced the first version's
+plain `ContentDialog` after the user found that version unattractive. The card
+has:
 
-- **这台电脑** — every enabled Windows render endpoint. The output now playing is
-  ticked at first (or the running group's members when one is active).
-- **AirPlay** — receivers found on the local network in a 4-second browse, with
-  **重新查找** to browse again. Owner-only receivers (`act=2`) are shown disabled
-  with “只允许主人投放”.
+- A title row: an accent badge, **多设备合唱**, one status line (what is ticked,
+  “正在合唱 · n 个设备 · 晚约 1.9 秒”, or a failure in red), and a round
+  重新查找 button.
+- **这台电脑** and **AirPlay** sections. Each output is a row with a round device
+  icon, its name, a kind line (这台电脑 / HomePod mini / AirPlay, “· 合唱中”) and a
+  round check. Tapping a row ticks it. With no group running, the output now
+  playing starts ticked. Owner-only receivers (`act=2`) are dimmed as
+  “只允许主人投放”.
+- Under every ticked Windows output, **同步微调**: −500…+500 ms in 10 ms steps,
+  shown as “提前 120 毫秒”, “准时” or “推迟 40 毫秒”. Double-click resets it. It
+  applies live to a running group and is kept per output in settings
+  (`airplay.offsets`).
+- A short note on the ~2 s delay and on calibration.
+- One capsule button: **开始合唱**, **更新合唱** (the selection differs from the
+  running group) or **停止合唱** (it matches). It reads “正在连接…” with a ring
+  while connecting.
 
-The note under the lists says that every device sounds about 2 seconds late and
-that pause and seek also take effect about 2 seconds late, and that the firewall
-must let GluSpotAirPlay in. **开始合唱** stays disabled until two to eight valid,
-distinct outputs are ticked. It shows “正在连接…” and keeps the dialog open until
-the group is armed. A failure is shown in the dialog in Chinese and nothing is
-left running. While a group runs, the menu item reads “多设备合唱（n 个设备）…”
-and is checked. A **停止合唱** item follows it, and the dialog's buttons become
-**更新合唱** and **停止合唱**. Picking any single output ends the group first. When
-the helper stops the group on its own, the reason stays in the menu as a disabled line.
+The card is denser than the bars' glass (a 66–69 % tint over the frost) so rows
+stay legible over bright covers. It closes on a click outside or on Esc. While a
+group runs, the menu item reads “多设备合唱（n 个设备）…” and is checked, and
+**停止合唱** follows it. Picking any single output ends the group first. When
+the helper stops the group itself, the reason stays as a disabled menu line and
+as the card's red status.
+
+`GluSpot.exe --group-preview` (development only) opens the card by itself and
+saves the window to `%LOCALAPPDATA%\GluSpot\shots\group-panel-*.png`. It
+starts nothing.
 
 ## PCM source
 
@@ -123,6 +138,25 @@ merges both adverts per device and prefers a LAN IPv4 over link-local.
   on about one group delay before the old song's tail has been heard.
 - Changing members restarts the group (new epoch, reconnect). The helper's warm
   `reconfigure_pcm` join is supported natively but not yet used from C#.
+- **Per-output calibration (同步微调).** The helper aligns each Windows output by
+  its endpoint clock (`IAudioClock`). That clock does not see a Bluetooth codec's
+  buffer or a speaker's own DSP. Likewise, an AirPlay receiver's acoustic output
+  is its RTP/NTP time plus whatever the device adds. No device reports these
+  delays, so they cannot be measured automatically, and the user's first test
+  reported 设备不同步. 6.52 had no correction for them either. The helper now
+  takes `set_local_offset` (endpoint, ms) on stdin. It is sent for every ticked
+  output before the group arms, and again on every slider change. The offset
+  shifts that renderer's presentation epoch, bounded to ±1000 ms (the UI uses
+  ±500): the 3 s shared history and the ≥1.5 s local lead cover it. A change
+  re-anchors the renderer's cursor once (one short jump) rather than slewing,
+  which would trip the 250 ms lost-synchronization guard. Stats report it per
+  output as `presentation_offset_ms`. AirPlay receivers share NTP time and are
+  not offset individually.
+- **Diagnostics.** `%LOCALAPPDATA%\GluSpot\group.log` (2 MB, then rotated) keeps
+  starts with their members, every helper event, the full stats line every 5 s
+  (each local output's `phase_error_ms`, `presentation_offset_ms` and stream
+  latency; each receiver's feedback and latency), offset changes and stops. A
+  later report of desync can be read against it.
 - Receiver volume is left as the receiver has it. Neither the helper nor this app
   sends a default volume.
 
@@ -144,6 +178,23 @@ merges both adverts per device and prefers a LAN IPv4 over link-local.
   sources. It is copied from ignored `build/native-airplay/` into the app's
   `native\` folder when present. Release packaging must build it with
   `packaging/windows/build-airplay.ps1`.
+
+### Second round (same day, after the user's feedback “界面不美观 / 设备不同步”)
+
+- The helper was rebuilt from this checkout with the toolchain that built 6.52's
+  (msys2 UCRT g++ 16.2, Ninja, the already-fetched Mbed TLS source, offline).
+  All 12 CTest suites pass, including new
+  `calibrationReachesOnlyItsOwnOutput`: per-endpoint routing,
+  case-insensitive endpoint match, and the command grammar with its rejections.
+- Core tests: 3 more (`AirPlayGroupOffsetTests`).
+- Real helper, two local endpoints, silence only: −150 ms sent before arming
+  and +80 ms sent live 3 s later. Both appear in each output's stats; phase
+  error stayed under 0.2 ms; no resync failure; clean stop.
+- `--group-preview` screenshots checked the card over the home page in the dark
+  theme. The light theme was not captured.
+- The cause of the user's desync was not measured. The calibration addresses a
+  constant per-device offset. If what they heard was drift or jumps,
+  `group.log` from such a session is needed.
 
 ## Not verified (needs real hardware and listening)
 

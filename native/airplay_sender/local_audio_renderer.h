@@ -17,6 +17,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <atomic>
 #include <mutex>
 #include <span>
 #include <sstream>
@@ -39,6 +40,8 @@ struct LocalRenderDiagnostics {
     double writePresentationEpochOffsetMs = 0;
     double streamLatencyMs = 0, bufferDurationMs = 0;
     double phaseErrorMs = 0, resampleRatio = 1;
+    // User calibration: positive plays this output later, negative earlier (codec delay the endpoint clock hides).
+    int32_t presentationOffsetMs = 0;
 };
 
 namespace local_render_detail {
@@ -102,6 +105,13 @@ public:
         SetEvent(begin_);
         return true;
     }
+    // Shifts this output against the group timeline (bounded to +/-1 s: the shared history keeps 3 s and the local
+    // schedule leads it by at least 1.5 s). Takes effect on the next write; the cursor re-anchors once (one short
+    // jump) rather than slewing, which would trip the 250 ms synchronization guard.
+    void setPresentationOffsetMs(int32_t milliseconds) {
+        offsetMs_.store(std::clamp(milliseconds, int32_t(-1000), int32_t(1000)));
+        offsetVersion_.fetch_add(1);
+    }
     std::string error() const { std::lock_guard lock(mutex_); return error_; }
     LocalRenderDiagnostics diagnostics() const { std::lock_guard lock(mutex_); return stats_; }
 
@@ -115,6 +125,8 @@ private:
     LocalRenderDiagnostics stats_;
     std::string error_;
     Clock::time_point presentationEpoch_{};
+    std::atomic<int32_t> offsetMs_{0};
+    std::atomic<uint32_t> offsetVersion_{0};
 
     static Clock::time_point estimatedWriteTime(IAudioClock* clock, uint64_t frequency,
         uint64_t writtenFrames, UINT32 padding, REFERENCE_TIME latency, LocalRenderDiagnostics& stats) {
@@ -234,6 +246,8 @@ private:
                     bool cursorStarted = false;
                     double cursor = 0;
                     unsigned missingIntervals = 0;
+                    uint32_t appliedOffsetVersion = offsetVersion_.load();
+                    int32_t appliedOffsetMs = offsetMs_.load();
                     std::vector<int16_t> source;
                     source.reserve((size_t(capacity) + 16) * 2);
                     HANDLE events[]{stop_, samples.value};
@@ -249,8 +263,15 @@ private:
                         if (!available) continue;
                         const auto presentation = estimatedWriteTime(clock.Get(), frequency, stats.writtenFrames,
                                                                     padding, latency, stats);
-                        stats.writePresentationEpochOffsetMs = std::chrono::duration<double, std::milli>(presentation - epoch).count();
-                        double desired = std::chrono::duration<double>(presentation - epoch).count() * 44100;
+                        if (const auto version = offsetVersion_.load(); version != appliedOffsetVersion) {
+                            appliedOffsetVersion = version;
+                            appliedOffsetMs = offsetMs_.load();
+                            cursorStarted = false;
+                        }
+                        stats.presentationOffsetMs = appliedOffsetMs;
+                        const auto shifted = epoch + std::chrono::milliseconds(appliedOffsetMs);
+                        stats.writePresentationEpochOffsetMs = std::chrono::duration<double, std::milli>(presentation - shifted).count();
+                        double desired = std::chrono::duration<double>(presentation - shifted).count() * 44100;
                         const UINT32 prefix = desired < 0 ? UINT32(std::min<double>(available, std::ceil(-desired))) : 0;
                         const UINT32 audible = available - prefix;
                         desired += prefix;

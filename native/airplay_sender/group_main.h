@@ -374,6 +374,15 @@ public:
         return result;
     }
     const std::vector<Output>& outputs() const { return outputs_; }
+    // Applies a calibration to the output for this endpoint; false when there is none.
+    bool setOffset(const std::string& endpoint, int32_t milliseconds) {
+        bool found = false;
+        for (const auto& output : outputs_) if (groupSameEndpoint(output.endpoint, endpoint)) {
+            output.renderer->setPresentationOffsetMs(milliseconds);
+            found = true;
+        }
+        return found;
+    }
     bool add(const std::string& endpoint, std::unique_ptr<Renderer> renderer,
              std::shared_ptr<uint64_t> sourceBase = std::make_shared<uint64_t>(0)) {
         if (stopped_ || !renderer || outputs_.size() >= 8 || std::any_of(outputs_.begin(), outputs_.end(),
@@ -403,6 +412,28 @@ private:
     std::vector<Output> outputs_;
     bool stopped_ = false;
 };
+
+constexpr int32_t groupLocalOffsetLimitMs = 1000;
+// {"command":"set_local_offset","endpoint_hex":"<lowercase UTF-8 hex>","offset_ms":<integer>}: a per-output
+// calibration in milliseconds, positive later. Accepted before or after the group is armed.
+struct LocalOffsetCommand { std::string endpoint; int32_t milliseconds = 0; };
+inline std::optional<LocalOffsetCommand> localOffsetCommand(const std::string& line) {
+    if (line.size() > 8192) return std::nullopt;
+    static const std::regex grammar(R"re(^\{"command":"set_local_offset","endpoint_hex":"((?:[0-9a-f]{2}){1,2048})","offset_ms":(-?(?:0|[1-9][0-9]{0,5}))\}$)re");
+    std::smatch match;
+    if (!std::regex_match(line, match, grammar)) return std::nullopt;
+    LocalOffsetCommand result;
+    const auto hex = match[1].str();
+    auto digit = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+    for (size_t index = 0; index < hex.size(); index += 2) result.endpoint += char(digit(hex[index]) * 16 + digit(hex[index + 1]));
+    try { groupText(result.endpoint, 2048, "offset endpoint"); } catch (...) { return std::nullopt; }
+    const auto value = match[2].str();
+    long parsed = 0;
+    if (std::from_chars(value.data(), value.data() + value.size(), parsed).ec != std::errc{}) return std::nullopt;
+    if (parsed < -groupLocalOffsetLimitMs || parsed > groupLocalOffsetLimitMs) return std::nullopt;
+    result.milliseconds = int32_t(parsed);
+    return result;
+}
 
 struct GroupVolumeCommand { size_t receiver = 0; double volume = 0; };
 inline std::optional<GroupVolumeCommand> groupVolumeCommand(const std::string& line, size_t members) {

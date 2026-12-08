@@ -41,6 +41,7 @@ public:
     std::string error() const { return state_->error; }
     gluspot::LocalRenderDiagnostics diagnostics() const { return state_->stats; }
     void requestStop() noexcept { state_->stopped = true; state_->stats.playing = false; }
+    void setPresentationOffsetMs(int32_t milliseconds) { state_->stats.presentationOffsetMs = milliseconds; }
     bool render(double desired, size_t frames) {
         if (state_->stopped || !state_->stats.armed) return false;
         const double phase = desired - state_->cursor;
@@ -261,9 +262,36 @@ void hotJoinAndSubsetSoloKeepHistoryEpochAndOldClock() {
     outputs.stop();
     assert(state->stopped);
 }
+void calibrationReachesOnlyItsOwnOutput() {
+    Rig rig;
+    Outputs outputs({"SPEAKERS", "BLUETOOTH"}, rig.factory());
+    assert(outputs.setOffset("bluetooth", -180));
+    assert(rig.states[1]->stats.presentationOffsetMs == -180 && rig.states[0]->stats.presentationOffsetMs == 0);
+    assert(!outputs.setOffset("HDMI", 40));
+    using gluspot::localOffsetCommand;
+    const auto hex = [](const std::string& text) {
+        std::string out; const char* digits = "0123456789abcdef";
+        for (unsigned char c : text) { out += digits[c >> 4]; out += digits[c & 15]; }
+        return out;
+    };
+    const auto parsed = localOffsetCommand(R"({"command":"set_local_offset","endpoint_hex":")" + hex("{0.0.0.00000000}.{abc}") + R"(","offset_ms":-180})");
+    assert(parsed && parsed->endpoint == "{0.0.0.00000000}.{abc}" && parsed->milliseconds == -180);
+    assert(localOffsetCommand(R"({"command":"set_local_offset","endpoint_hex":"41","offset_ms":0})")->milliseconds == 0);
+    for (const auto& line : std::vector<std::string>{
+        R"({"command":"set_local_offset","endpoint_hex":"41","offset_ms":1001})",
+        R"({"command":"set_local_offset","endpoint_hex":"41","offset_ms":-1001})",
+        R"({"command":"set_local_offset","endpoint_hex":"4","offset_ms":0})",
+        R"({"command":"set_local_offset","endpoint_hex":"4G","offset_ms":0})",
+        R"({"command":"set_local_offset","endpoint_hex":"0a","offset_ms":0})",
+        R"({"command":"set_local_offset","endpoint_hex":"41","offset_ms":01})",
+        R"({"command":"set_local_offset","endpoint_hex":"41","offset_ms":1.5})",
+        R"({"command":"set_local_offset","endpoint_hex":"41"})", "stop"})
+        assert(!localOffsetCommand(line));
+}
 } // namespace
 
 int main() {
+    calibrationReachesOnlyItsOwnOutput();
     sharedTimelineIndependentDeviceClocks();
     everyInitializationAndArmFailureStopsPeers();
     disconnectedOutputCannotLeaveTheOtherPlaying();

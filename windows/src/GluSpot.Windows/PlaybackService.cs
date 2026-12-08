@@ -262,6 +262,21 @@ public sealed class PlaybackService : IDisposable
     /// <summary>The installation's AirPlay sender identity (MAC-like); the app keeps it in settings.</summary>
     public string SourceId { get; set; } = AirPlayGroup.NewSourceId();
 
+    /// <summary>同步微调 per Windows output (Core Audio endpoint ID → ms, positive later): the endpoint clock does not
+    /// see a Bluetooth codec's or a speaker's own delay, so the listener aligns such an output by ear. The app
+    /// stores it; a running group takes a change at once.</summary>
+    public Dictionary<string, int> LocalOffsets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public int OffsetFor(string endpoint) => LocalOffsets.TryGetValue(endpoint, out var ms) ? ms : 0;
+
+    public void SetLocalOffset(string endpoint, int ms)
+    {
+        ms = Math.Clamp(ms, -AirPlayGroup.MaxOffsetMs, AirPlayGroup.MaxOffsetMs);
+        if (ms == 0) LocalOffsets.Remove(endpoint); else LocalOffsets[endpoint] = ms;
+        if (_group is { } g && g.Members.Any(m => string.Equals(m.WindowsEndpoint, endpoint, StringComparison.OrdinalIgnoreCase)))
+            g.SetLocalOffset(endpoint, ms);
+    }
+
     /// <summary>Raised when the group starts, stops, connects or changes its delay.</summary>
     public event EventHandler? GroupChanged;
 
@@ -298,7 +313,7 @@ public sealed class PlaybackService : IDisposable
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            sender = await GroupSender.StartAsync(helper, SourceId, members, timeout.Token);
+            sender = await GroupSender.StartAsync(helper, SourceId, members, LocalOffsets, timeout.Token);
             await sender.Ready.WaitAsync(timeout.Token);
             var feeding = sender;
             tap = await PcmTap.CreateAsync(pcm =>

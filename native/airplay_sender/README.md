@@ -352,6 +352,14 @@ Only applied membership changes confirmed output selection. Failed newcomers
 leave the original group running. Removed receiver/renderer cleanup happens
 off the packet thread. A one-output native subset retains the same timeline.
 
+Per-output calibration (Windows 6.53, December 2026): a newline-delimited
+`{"command":"set_local_offset","endpoint_hex":"<lowercase UTF-8 hex>","offset_ms":<integer>}`
+shifts one local Windows output against the shared timeline, positive later, bounded to ±1000 ms
+(the 3 s history and the at-least-1.5 s local lead cover it). It is accepted before or after arming,
+is kept for an output that joins later, and re-anchors that renderer's cursor once instead of slewing.
+Stats report it per output as `presentation_offset_ms`. The endpoint clock does not see Bluetooth
+codec or speaker DSP delay; this is how a listener aligns such an output with AirPlay receivers.
+
 Owned receiver volume uses `set_owned_volume` with `epoch`, exact UTF-8
 `receiver_hex` and normalized `volume`; mutable receiver indices are rejected
 in this mode. System-capture groups retain their established commands and

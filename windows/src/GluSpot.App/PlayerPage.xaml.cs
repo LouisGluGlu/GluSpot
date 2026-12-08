@@ -852,10 +852,10 @@ public sealed partial class PlayerPage : UserControl
             Text = playback.GroupActive || playback.GroupConnecting ? $"多设备合唱（{playback.GroupMembers.Count} 个设备）…" : "多设备合唱…",
             IsChecked = playback.GroupActive,
         };
-        group.Click += async (_, _) =>
+        group.Click += (_, _) =>
         {
             group.IsChecked = playback.GroupActive;
-            await GroupDialog.ShowAsync(XamlRoot, ActualTheme);
+            GroupPanel.Show(MoreButton);
         };
         OutputMenu.Items.Add(group);
         if (playback.GroupActive)
