@@ -43,8 +43,9 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
+            <!-- The drag strip lies under the keys: declared first, so the close key on top of it takes the click. -->
             <Grid x:Name="DragArea" Grid.ColumnSpan="3" Margin="-16,-8,-16,-8" Background="Transparent" />
+            <Grid x:Name="CloseSlot" VerticalAlignment="Center" />
             <StackPanel x:Name="RightSlot" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Border x:Name="ButtonsSlot">
                 <StackPanel x:Name="Buttons" Orientation="Horizontal">
@@ -127,7 +128,7 @@
                     <ColumnDefinition Width="56" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Width="56" Height="56" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                <Border x:Name="HeaderCover" Width="56" Height="56" CornerRadius="8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                     <Image x:Name="HeaderImage" Stretch="UniformToFill" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">

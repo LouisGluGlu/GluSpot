@@ -245,7 +245,11 @@ public sealed partial class CoverStack : Canvas
         {
             if (_from is not { } from) return;
             var x = e.GetCurrentPoint(this).Position.X - _pressX;
-            if (Math.Abs(x) > 6) _dragged = true;
+            if (Math.Abs(x) > 6 && !_dragged)
+            {
+                _dragged = true;
+                Wheel.Release();
+            }
             if (!_dragged) return;
             _gliding = false;
             _at = Clamp(from - x / (_size * 0.56));
@@ -257,7 +261,11 @@ public sealed partial class CoverStack : Canvas
             if (_from is null) return;
             _from = null;
             if (_dragged) Settle(Math.Round(_at));
-            else Tap(e.GetCurrentPoint(this).Position);
+            else
+            {
+                Wheel.Release();
+                Tap(e.GetCurrentPoint(this).Position);
+            }
         }), true);
         PointerCanceled += (_, _) => _from = null;
         PointerCaptureLost += (_, _) => _from = null;
@@ -327,6 +335,12 @@ public sealed partial class CoverStack : Canvas
         if (d == 0) return;
         if (!Wheel.Precise(p))
         {
+            // The page's scroll, begun on an empty part, carries on over the covers.
+            if (Wheel.PageHeld && Ui.Ancestor<ScrollViewer>(_pad) is { } held)
+            {
+                Wheel.Page(held, d);
+                return;
+            }
             Settle(Math.Round(_target) + (d > 0 ? -1 : 1));
             return;
         }

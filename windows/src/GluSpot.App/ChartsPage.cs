@@ -157,7 +157,7 @@ public static class ChartsPage
 
     private static FrameworkElement Row(ChartSong s, int rank, List<Song> queue, int index)
     {
-        var g = new Grid { Height = 60, Padding = new Thickness(8, 0, 12, 0), CornerRadius = new CornerRadius(10), ColumnSpacing = 12, Background = new SolidColorBrush(Colors.Transparent) };
+        var g = new Grid { Height = 60, Padding = new Thickness(8, 0, 12, 0), CornerRadius = new CornerRadius(Glass.Fluent ? 4 : 14), ColumnSpacing = 12, Background = new SolidColorBrush(Colors.Transparent) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

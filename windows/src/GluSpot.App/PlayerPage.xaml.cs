@@ -76,6 +76,20 @@ public sealed partial class PlayerPage : UserControl
 
     public bool IsOpen { get; private set; }
 
+    /// <summary>For the walk-through: the close key's centre in the page, and whether an element is part of it.</summary>
+    public global::Windows.Foundation.Point CloseKeyCentre()
+    {
+        var p = CloseSlot.TransformToVisual(this).TransformPoint(default);
+        return new(p.X + CloseSlot.ActualWidth / 2, p.Y + CloseSlot.ActualHeight / 2);
+    }
+
+    public bool IsCloseKey(UIElement? e)
+    {
+        for (DependencyObject? d = e; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (d == CloseSlot) return true;
+        return false;
+    }
+
     private Microsoft.UI.Xaml.Shapes.Path _playGlyph = null!;
     private readonly IconView _layoutIcon = Icons.Make("image", 17);
     private readonly IconView _wallIcon = Icons.Make("grid-outline", 16);
@@ -379,6 +393,9 @@ public sealed partial class PlayerPage : UserControl
         var before = CoverColumn.Visibility == Visibility.Visible && Cover.ActualWidth > 0 ? BodyRect(Cover) : (global::Windows.Foundation.Rect?)null;
         var card = BodyRect(ControlCard);
         var header = Header.Visibility == Visibility.Visible;
+        // The phone's page: the cover is either big or the 56 one in the song row at the top; it travels between them.
+        var small = header && HeaderCover.ActualWidth > 0 ? BodyRect(HeaderCover) : (global::Windows.Foundation.Rect?)null;
+        var sideBefore = Side.Visibility == Visibility.Visible;
         Apply();
         Body.UpdateLayout();
         // The control card moves to its new place on the same spring rather than jumping between columns.
@@ -389,6 +406,28 @@ public sealed partial class PlayerPage : UserControl
             Motion.To(ControlCard, "Translation", Vector3.Zero, Motion.Snappy);
         }
         if (!header && Header.Visibility == Visibility.Visible) Motion.FadeIn(Header, 220);
+        if (Header.Visibility == Visibility.Visible && before is { } big && HeaderCover.ActualWidth > 0)
+        {
+            // Big → the song row: the small cover starts where the big one was, at its size, and settles into the row.
+            var row = BodyRect(HeaderCover);
+            var s = (float)(big.Width / row.Width);
+            HeaderCover.CenterPoint = new Vector3((float)row.Width / 2, (float)row.Height / 2, 0);
+            HeaderCover.Translation = new Vector3((float)(big.X + big.Width / 2 - (row.X + row.Width / 2)), (float)(big.Y + big.Height / 2 - (row.Y + row.Height / 2)), 0);
+            HeaderCover.Scale = new Vector3(s, s, 1);
+            Motion.To(HeaderCover, "Translation", Vector3.Zero, Motion.Snappy);
+            Motion.To(HeaderCover, "Scale", Vector3.One, Motion.Snappy);
+            Motion.Arrive(Side, 0, 40, Motion.Snappy, 260);
+            return;
+        }
+        if (sideBefore && Side.Visibility == Visibility.Visible && before is null && CoverColumn.Visibility != Visibility.Visible)
+        {
+            // 歌词 ↔ 播放列表 on the phone's page: the content changes in place, coming up softly.
+            Motion.Arrive(Side, 0, 24, Motion.Snappy, 220);
+            return;
+        }
+        // The song row → big: the cover grows out of the small one; the title comes up under it.
+        before ??= small;
+        if (small is not null && CoverColumn.Visibility == Visibility.Visible) Motion.FadeIn(TitleBlock, 260);
         if (before is not { } from) return;
         if (CoverColumn.Visibility != Visibility.Visible || Cover.ActualWidth <= 0) return;
         var to = BodyRect(Cover);

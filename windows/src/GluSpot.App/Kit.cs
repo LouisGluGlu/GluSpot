@@ -89,11 +89,22 @@ public static class Glass
         set
         {
             _fluent = value;
+            Corners();
             Restyle();
             StyleChanged?.Invoke();
         }
     }
     private static bool? _fluent;
+
+    /// <summary>The corners WinUI's own controls take (text boxes, tool tips, lists, dialogs): 玻璃 follows the glass UI's
+    /// rounder shapes, Fluent keeps Windows 11's 4 and 8. Controls made after the change take the new ones.</summary>
+    public static void Corners()
+    {
+        var res = Application.Current.Resources;
+        var fluent = Fluent;
+        res["ControlCornerRadius"] = new CornerRadius(fluent ? 4 : 12);
+        res["OverlayCornerRadius"] = new CornerRadius(fluent ? 8 : 16);
+    }
 
     /// <summary>界面风格 changed: shapes drawn outside <see cref="Make"/> (the tab lens…) follow it.</summary>
     public static event Action? StyleChanged;
@@ -156,10 +167,23 @@ public static class Glass
         var brush = _factory.CreateBrush();
         brush.SetSourceParameter("backdrop", c.CreateBackdropBrush());
         var sprite = c.CreateSpriteVisual();
-        sprite.Brush = brush;
         var geo = c.CreateRoundedRectangleGeometry();
         geo.CornerRadius = new Vector2(radius, radius);
-        sprite.Clip = c.CreateGeometricClip(geo);
+        // The rounded shape as a drawn (anti-aliased) mask: a geometric clip cuts hard, stair-stepped corners.
+        var shape = c.CreateShapeVisual();
+        var fill = c.CreateSpriteShape(geo);
+        fill.FillBrush = c.CreateColorBrush(Colors.White);
+        shape.Shapes.Add(fill);
+        var surface = c.CreateVisualSurface();
+        surface.SourceVisual = shape;
+        var mask = c.CreateSurfaceBrush(surface);
+        mask.Stretch = CompositionStretch.None;
+        mask.HorizontalAlignmentRatio = 0;
+        mask.VerticalAlignmentRatio = 0;
+        var masked = c.CreateMaskBrush();
+        masked.Source = brush;
+        masked.Mask = mask;
+        sprite.Brush = masked;
         ElementCompositionPreview.SetElementChildVisual(host, sprite);
         host.Tag = brush;
         void Fit(Size s)
@@ -167,6 +191,8 @@ public static class Glass
             var v = new Vector2((float)s.Width, (float)s.Height);
             sprite.Size = v;
             geo.Size = v;
+            shape.Size = v;
+            surface.SourceSize = v;
         }
         Fit(new Size(host.ActualWidth, host.ActualHeight));
         host.SizeChanged += (_, e) => Fit(e.NewSize);
@@ -358,6 +384,29 @@ public static class Wheel
 {
     public static bool Precise(Microsoft.UI.Input.PointerPoint p) =>
         p.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Touchpad || p.Properties.MouseWheelDelta % 120 != 0;
+
+    /// <summary>A mouse wheel that began scrolling the page on an empty part keeps scrolling the page for 3 s after its
+    /// last notch, even over a row of covers; a sideways drag or a click on a cover gives the wheel back to the covers.</summary>
+    private static long _pageUntil;
+    private static double _aim = double.NaN;
+    private static ScrollViewer? _aimed;
+    private static long _aimedAt;
+
+    public static bool PageHeld => Environment.TickCount64 < _pageUntil;
+    public static void HoldPage() => _pageUntil = Environment.TickCount64 + 3000;
+    public static void Release() => _pageUntil = 0;
+
+    /// <summary>One notch of the page, animated; quick notches add up instead of restarting from where the page is.</summary>
+    public static void Page(ScrollViewer page, double delta)
+    {
+        var now = Environment.TickCount64;
+        var from = _aimed == page && now - _aimedAt < 400 && !double.IsNaN(_aim) ? _aim : page.VerticalOffset;
+        _aim = Math.Clamp(from - delta, 0, page.ScrollableHeight);
+        _aimed = page;
+        _aimedAt = now;
+        page.ChangeView(null, _aim, null, false);
+        HoldPage();
+    }
 }
 
 /// <summary>Small helpers for building pages in code.</summary>
@@ -385,6 +434,27 @@ public static class Ui
             IsTextScaleFactorEnabled = false,
         };
         return t;
+    }
+
+    /// <summary>Corners by 界面风格: <paramref name="glass"/> under 玻璃 (999 for a capsule), no rounder than
+    /// <paramref name="fluent"/> under Fluent; it follows a change of style while shown.</summary>
+    public static T Round<T>(T e, double glass, double fluent = 8) where T : FrameworkElement
+    {
+        void Set()
+        {
+            var r = new CornerRadius(Glass.Fluent ? Math.Min(fluent, glass) : glass);
+            switch (e)
+            {
+                case Control c: c.CornerRadius = r; break;
+                case Border b: b.CornerRadius = r; break;
+                case Grid g: g.CornerRadius = r; break;
+                case StackPanel s: s.CornerRadius = r; break;
+            }
+        }
+        Set();
+        e.Loaded += (_, _) => { Set(); Glass.StyleChanged -= Set; Glass.StyleChanged += Set; };
+        e.Unloaded += (_, _) => Glass.StyleChanged -= Set;
+        return e;
     }
 
     public static FontWeight Heavy => FontWeights.Bold;
@@ -556,7 +626,7 @@ public static class Ui
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         if (glyph.Length > 0) row.Children.Add(Icons.Make(glyph, 13, prominent ? Ink.White : Ink.Primary));
         if (label.Length > 0) row.Children.Add(new TextBlock { Text = label, FontSize = 13 });
-        var b = new Button { Content = row, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6) };
+        var b = Round(new Button { Content = row, Padding = new Thickness(12, 6, 12, 6) }, 999);
         Springy(b);
         if (prominent)
         {

@@ -86,6 +86,7 @@ public partial class App : Application
     private void Launch()
     {
         Settings = AppFolders.OpenSettings();
+        Glass.Corners();
         var client = new NcmClient(new DpapiCookieVault(AppFolders.NeteaseSessionFile),
             Settings.GetString("ncm.wnmcid"), Settings.GetString("ncm.deviceId"));
         // The device identity stays the same between runs, as NetEase's own clients keep it.

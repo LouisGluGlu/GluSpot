@@ -154,6 +154,15 @@ public sealed partial class HomePage : Grid
         _column.Children.Add(_grid);
         _column.Children.Add(_add);
         _scroll.Content = _column;
+        // A mouse wheel turned over an empty part scrolls the page and holds it for 3 s (Wheel.HoldPage); a row of covers
+        // takes the wheel itself, so this counts only a wheel turned outside one.
+        _scroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
+        {
+            var p = e.GetCurrentPoint(_scroll);
+            if (Wheel.Precise(p) || p.Properties.IsHorizontalMouseWheel) return;
+            var over = e.OriginalSource as DependencyObject;
+            if (over is not CoverStack && (over is null || Ui.Ancestor<CoverStack>(over) is null)) Wheel.HoldPage();
+        }), true);
         Children.Add(_scroll);
         _tray = Tray();
         Children.Add(_tray);

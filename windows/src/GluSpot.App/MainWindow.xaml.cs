@@ -342,24 +342,69 @@ public sealed partial class MainWindow : Window
             LeftHost.Children.Add(left);
         }
         var key = n >= 1 ? path[^1].Key : null;
-        if (key != _rightKey && RightHost.Children.Count > 0 && RightHost.Children[0] is FrameworkElement old) Fade(old);
-        if (key != _rightKey || n == 0) Detach(RightHost);
+        // The phone's navigation: a page opened slides in over the whole width while the one under it drifts a third
+        // to the left; back slides it out to the right and the one under comes back from the left.
+        var pop = _shownTab == _tab && n < _shownCount;
+        var w = (float)Math.Max(1, Panes.ActualWidth);
+        var push = Spring.Compose(0.92, 260);
+        if (key != _rightKey && RightHost.Children.Count > 0 && RightHost.Children[0] is FrameworkElement old)
+        {
+            if (_phone && pop) SlideAway(old, w);
+            else if (_phone) Leave(old, -w * 0.3f, true);
+            else Fade(old);
+        }
+        if (_phone && pop && n == 0 && LeftHost.Children.Count > 0)
+        {
+            Under = false;
+            Motion.Arrive(LeftHost.Children[0], -w * 0.3f, 0, push, 120);
+        }
+        var shownBefore = _shownTab == _tab ? _shownCount : 0;
+        _shownTab = _tab;
+        _shownCount = n;
+        if (key != _rightKey || n == 0)
+            foreach (var c in RightHost.Children.ToList()) if (c != _leaving) RightHost.Children.Remove(c);
+        _covering++;
         if (n >= 1 && _phone)
         {
-            // The phone pushes: the opened page alone, Esc / back returns.
-            LeftColumn.Width = new GridLength(0);
+            // The phone pushes: the opened page alone, over the one under it, which drifts left and goes; Esc / back returns.
+            LeftColumn.Width = new GridLength(1, GridUnitType.Star);
             DividerColumn.Width = new GridLength(0);
-            RightColumn.Width = new GridLength(1, GridUnitType.Star);
+            RightColumn.Width = new GridLength(0);
+            Grid.SetColumn(RightHost, 0);
+            Grid.SetColumnSpan(RightHost, 3);
             Divider.Visibility = Visibility.Collapsed;
+            if (!pop && shownBefore == 0 && n == 1 && !Under && LeftHost.Children.Count > 0 && key != _rightKey)
+            {
+                var under = (UIElement)LeftHost.Children[0];
+                var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+                var drift = c.CreateVector3KeyFrameAnimation();
+                drift.Target = "Translation";
+                drift.InsertKeyFrame(1, new Vector3(-w * 0.3f, 0, 0), c.CreateCubicBezierEasingFunction(new Vector2(0.25f, 0.1f), new Vector2(0.25f, 1)));
+                drift.Duration = TimeSpan.FromMilliseconds(300);
+                under.StartAnimation(drift);
+                Motion.FadeOut(under, 260);
+                var token = _covering;
+                var hide = _ui.CreateTimer();
+                hide.Interval = TimeSpan.FromMilliseconds(320);
+                hide.IsRepeating = false;
+                hide.Tick += (_, _) => { if (token == _covering) Under = true; };
+                hide.Start();
+            }
+            else Under = true;
             if (key != _rightKey)
             {
                 var page = path[^1].Build(Pane.Right);
-                RightHost.Children.Add(page);
-                Motion.Arrive(page, 60, 0, Spring.Compose(0.9, 320), 260);
+                // Under the page sliding away.
+                RightHost.Children.Insert(0, page);
+                if (pop) Motion.Arrive(page, -w * 0.3f, 0, push, 120);
+                else Motion.Arrive(page, w, 0, push, 90);
             }
         }
         else if (n >= 1)
         {
+            Uncover();
+            Grid.SetColumn(RightHost, 2);
+            Grid.SetColumnSpan(RightHost, 1);
             LeftColumn.Width = new GridLength(44, GridUnitType.Star);
             DividerColumn.Width = new GridLength(1);
             RightColumn.Width = new GridLength(56, GridUnitType.Star);
@@ -373,6 +418,13 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            if (!(_phone && pop)) Uncover();
+            // The page sliding away keeps the whole width until it is gone.
+            if (_leaving is null)
+            {
+                Grid.SetColumn(RightHost, 2);
+                Grid.SetColumnSpan(RightHost, 1);
+            }
             LeftColumn.Width = new GridLength(1, GridUnitType.Star);
             DividerColumn.Width = new GridLength(0);
             RightColumn.Width = new GridLength(0);
@@ -382,6 +434,102 @@ public sealed partial class MainWindow : Window
     }
 
     private static void Detach(Panel host) => host.Children.Clear();
+
+    /// <summary>The page under, shown again without the phone's back slide (a wider window, another way back): put
+    /// where it belongs and fully visible, whatever drift it was left in.</summary>
+    private void Uncover()
+    {
+        var was = Under;
+        Under = false;
+        if (!was || LeftHost.Children.Count == 0) return;
+        var e = (UIElement)LeftHost.Children[0];
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var place = c.CreateVector3KeyFrameAnimation();
+        place.Target = "Translation";
+        place.InsertKeyFrame(1, Vector3.Zero);
+        place.Duration = TimeSpan.FromMilliseconds(1);
+        e.StartAnimation(place);
+        Motion.FadeIn(e, 160);
+    }
+
+    private FrameworkElement? _leaving;
+
+    /// <summary>The page under the phone's opened one: kept laid out but unseen and untouchable, so it comes back at once
+    /// (collapsed, it had to lay itself out again first, holding the back slide up).</summary>
+    private bool Under
+    {
+        get => LeftHost.Opacity == 0;
+        set
+        {
+            LeftHost.Opacity = value ? 0 : 1;
+            LeftHost.IsHitTestVisible = !value;
+        }
+    }
+
+    /// <summary>The phone's back: the page slides out to the right where it is (moving a long page elsewhere first
+    /// would lay it all out again and hold the slide back), then goes.</summary>
+    private void SlideAway(FrameworkElement page, float w)
+    {
+        if (_leaving is { } earlier) RightHost.Children.Remove(earlier);
+        _leaving = page;
+        page.IsHitTestVisible = false;
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var slide = c.CreateVector3KeyFrameAnimation();
+        slide.Target = "Translation";
+        slide.InsertKeyFrame(1, new Vector3(w, 0, 0), c.CreateCubicBezierEasingFunction(new Vector2(0.25f, 0.1f), new Vector2(0.25f, 1)));
+        slide.Duration = TimeSpan.FromMilliseconds(300);
+        page.StartAnimation(slide);
+        var gone = _ui.CreateTimer();
+        gone.Interval = TimeSpan.FromMilliseconds(320);
+        gone.IsRepeating = false;
+        gone.Tick += (_, _) =>
+        {
+            RightHost.Children.Remove(page);
+            if (_leaving != page) return;
+            _leaving = null;
+            if (Path.Count == 0 || !_phone)
+            {
+                Grid.SetColumn(RightHost, 2);
+                Grid.SetColumnSpan(RightHost, 1);
+            }
+        };
+        gone.Start();
+    }
+
+    private int _shownTab = -1;
+    /// <summary>Counts pane changes, so a late "hide the page under" does not undo a back that came first.</summary>
+    private int _covering;
+    private int _shownCount;
+
+    /// <summary>The phone's leaving page: slides by <paramref name="dx"/> where it was (out to the right on back, a third to
+    /// the left under a page opened over it, fading then).</summary>
+    private void Leave(FrameworkElement page, float dx, bool fade)
+    {
+        var at = RightHost.TransformToVisual(Ghosts).TransformPoint(default);
+        var w = RightHost.ActualWidth;
+        var h = RightHost.ActualHeight;
+        RightHost.Children.Remove(page);
+        if (w <= 0 || h <= 0) return;
+        page.Width = w;
+        page.Height = h;
+        Canvas.SetLeft(page, at.X);
+        Canvas.SetTop(page, at.Y);
+        Ghosts.Children.Add(page);
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var ease = c.CreateCubicBezierEasingFunction(new Vector2(0.25f, 0.1f), new Vector2(0.25f, 1));
+        var slide = c.CreateVector3KeyFrameAnimation();
+        slide.Target = "Translation";
+        slide.InsertKeyFrame(0, Vector3.Zero);
+        slide.InsertKeyFrame(1, new Vector3(dx, 0, 0), ease);
+        slide.Duration = TimeSpan.FromMilliseconds(300);
+        page.StartAnimation(slide);
+        if (fade) Motion.FadeOut(page, 240);
+        var gone = _ui.CreateTimer();
+        gone.Interval = TimeSpan.FromMilliseconds(320);
+        gone.IsRepeating = false;
+        gone.Tick += (_, _) => Ghosts.Children.Remove(page);
+        gone.Start();
+    }
 
     private string? _rightKey;
 
@@ -443,7 +591,8 @@ public sealed partial class MainWindow : Window
     public void OpenPlayer()
     {
         if (Player.IsOpen) return;
-        Player.Translation = new Vector3(0, -(float)Root.ActualHeight, 0);
+        // Wide: down from the top. The phone: up from the play bar at the bottom.
+        Player.Translation = new Vector3(0, (_phone ? 1 : -1) * (float)Root.ActualHeight, 0);
         Player.Opacity = 0;
         Player.Visibility = Visibility.Visible;
         Player.Opened();
@@ -462,12 +611,12 @@ public sealed partial class MainWindow : Window
         if (!Player.IsOpen) return;
         Player.Closed();
         _bar.Covered(false);
-        Player.Opacity = 0;
-        Motion.To(Player, "Translation", new Vector3(0, -(float)Root.ActualHeight, 0), Motion.Sheet);
+        // It slides away whole (it used to vanish at once, the slide unseen) and is hidden once out of sight.
+        Motion.To(Player, "Translation", new Vector3(0, (_phone ? 1 : -1) * (float)Root.ActualHeight, 0), Motion.Sheet);
         SetTitleBar(DragRegion);
         Passthrough();
         var hide = _ui.CreateTimer();
-        hide.Interval = TimeSpan.FromMilliseconds(400);
+        hide.Interval = TimeSpan.FromMilliseconds(560);
         hide.IsRepeating = false;
         hide.Tick += (_, _) => { if (!Player.IsOpen) Player.Visibility = Visibility.Collapsed; };
         hide.Start();
@@ -799,13 +948,40 @@ public sealed partial class MainWindow : Window
         Player.SmokeLayout(lyrics: false);
         await Task.Delay(700);
         Shot("phone-player-cover");
+        {
+            // What a click on the close key lands on, in the page's own hit testing.
+            var at = Player.CloseKeyCentre();
+            var top = Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(at, Player).FirstOrDefault();
+            CrashLog.Write("smoke", $"close key hit at {at.X:0},{at.Y:0}: {top?.GetType().Name} {(top as FrameworkElement)?.Name} inside close {Player.IsCloseKey(top)}");
+        }
+        Player.NextLayout();
+        await Task.Delay(140);
+        Shot("phone-switch-mid");
+        await Task.Delay(700);
+        Shot("phone-switch-end");
+        Player.NextLayout();
+        Player.NextLayout();
+        await Task.Delay(140);
+        Shot("phone-switch-back-mid");
+        await Task.Delay(700);
         Player.SmokeLayout(lyrics: true);
         await Task.Delay(1200);
         Shot("phone-player-lyrics");
         Player.SmokeLayout(lyrics: false);
         ClosePlayer();
+        await Task.Delay(150);
+        Shot("phone-player-closing");
         await Task.Delay(800);
         Shot("phone-home");
+        _pointer = null;
+        Open(ChartsPage.Songs());
+        await Task.Delay(120);
+        Shot("phone-push-mid");
+        await Task.Delay(1500);
+        Back();
+        await Task.Delay(120);
+        Shot("phone-pop-mid");
+        await Task.Delay(800);
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         await Task.Delay(500);
         if (IslandWindow.Instance is { } island) await island.SmokeAsync();

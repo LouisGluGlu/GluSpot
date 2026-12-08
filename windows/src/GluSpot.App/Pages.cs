@@ -22,7 +22,7 @@ public sealed partial class Segmented : Grid
     public Segmented(string[] labels, int index, Action<int> changed)
     {
         _index = index;
-        CornerRadius = new CornerRadius(8);
+        Ui.Round(this, 999);
         Padding = new Thickness(2);
         Background = Ink.Fill(7);
         HorizontalAlignment = HorizontalAlignment.Left;
@@ -31,7 +31,7 @@ public sealed partial class Segmented : Grid
         {
             var at = i;
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            var part = new Grid { CornerRadius = new CornerRadius(6), Padding = new Thickness(12, 4, 12, 4), MinWidth = 56 };
+            var part = Ui.Round(new Grid { Padding = new Thickness(12, 4, 12, 4), MinWidth = 56 }, 999, 6);
             var t = Ui.Text(labels[i], 13);
             t.HorizontalAlignment = HorizontalAlignment.Center;
             part.Children.Add(t);
@@ -81,7 +81,7 @@ public static class Form
             first = false;
             card.Children.Add(r);
         }
-        s.Children.Add(new Border { CornerRadius = new CornerRadius(10), Background = Ink.Fill(4), BorderBrush = Ink.Fill(6), BorderThickness = new Thickness(1), Child = card });
+        s.Children.Add(Ui.Round(new Border { Background = Ink.Fill(4), BorderBrush = Ink.Fill(6), BorderThickness = new Thickness(1), Child = card }, 20));
         if (footer is not null)
         {
             var f = Ui.Text(footer, 12, null, Ink.Secondary, 4);
@@ -151,7 +151,8 @@ public sealed partial class ListsPage : Grid
             item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
-        var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
+        var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, Padding = new Thickness(10, 6, 10, 6) };
+        Ui.Round(more, 999);
         header.Children.Add(more);
         _more = more;
         _column.Children.Add(header);
