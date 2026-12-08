@@ -28,7 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _clock;
     private readonly TabsBar _tabs = new();
     private readonly MusicBar _bar = new();
-    private readonly IslandButton _islandButton;
+    private readonly WindowKeys _keys;
     private readonly SolidColorBrush _plain = new(Ink.Ui(Rgb.DarkBase));
     private readonly LinearGradientBrush _edge = new() { StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(0, 1) };
     private readonly Dictionary<int, List<Route>> _paths = [];
@@ -50,6 +50,8 @@ public sealed partial class MainWindow : Window
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        // 方案 A: no system buttons; the window's own keys sit in the capsules (WindowKeys).
+        Chrome();
 
         Plain.Fill = _plain;
         Edge.Fill = _edge;
@@ -58,8 +60,8 @@ public sealed partial class MainWindow : Window
         TabsSlot.Children.Add(_tabs);
         BarSlot.Children.Add(_bar);
         BarHost.SizeChanged += (_, e) => BarSlot.Width = Math.Min(560, e.NewSize.Width);
-        _islandButton = new IslandButton(ShrinkToIsland);
-        IslandSlot.Children.Add(_islandButton);
+        _keys = new WindowKeys(glass: true);
+        IslandSlot.Children.Add(_keys);
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
         _bar.OpenRequested += () => { if (App.Playback.Current is not null) OpenPlayer(); };
         // The capsules sit over the drag strip: they take the pointer themselves.
@@ -69,10 +71,11 @@ public sealed partial class MainWindow : Window
 
         // Closing the window while a song is loaded keeps it playing in the background, with the island (when it is
         // on) and the tray icon; 退出 on the island's or the tray's menu quits.
+        // Closing (Alt+F4, the taskbar) only hides the window: quitting is the tray icon's 退出 alone.
         AppWindow.Closing += (_, e) =>
         {
             App.History.Flush();
-            if (App.Quitting || App.Playback.Current is null) return;
+            if (App.Quitting) return;
             e.Cancel = true;
             AppWindow.Hide();
         };
@@ -156,7 +159,6 @@ public sealed partial class MainWindow : Window
             Motion.FadeIn(BarSlot, 240);
         }
         else if (!has) BarSlot.Visibility = Visibility.Collapsed;
-        _islandButton.Visibility = has && App.Settings.IslandEnabled ? Visibility.Visible : Visibility.Collapsed;
         _bar.Refresh();
         if (p.Error is { } error) ShowError(error);
     }
@@ -169,6 +171,29 @@ public sealed partial class MainWindow : Window
         if (App.Playback.IsPlaying && App.Playback.Current is { } s) App.History.Heard(ms, s.Id);
         _bar.Tick();
         (_tabPages[3] as MePage)?.Tick();
+    }
+
+    /// <summary>The window's frame without the system's title bar and buttons; the border and its resizing stay.</summary>
+    private void Chrome()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter p) p.SetBorderAndTitleBar(true, false);
+    }
+
+    public bool IsFullScreen => AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
+
+    public event Action? FullScreenChanged;
+
+    /// <summary>The window key: full screen and back to the window.</summary>
+    public void ToggleFullScreen()
+    {
+        if (IsFullScreen)
+        {
+            AppWindow.SetPresenter(AppWindowPresenterKind.Overlapped);
+            Chrome();
+        }
+        else AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        FullScreenChanged?.Invoke();
+        _ui.TryEnqueue(DispatcherQueuePriority.Low, Passthrough);
     }
 
     /// <summary>变为灵动岛: the window steps aside and the island takes over.</summary>
@@ -385,8 +410,12 @@ public sealed partial class MainWindow : Window
                 if (Player.IsOpen) ClosePlayer();
                 SelectTab(e.Key - VirtualKey.Number1);
                 break;
+            case VirtualKey.F11:
+                ToggleFullScreen();
+                break;
             case VirtualKey.Escape:
-                if (Player.IsOpen) ClosePlayer();
+                if (IsFullScreen) ToggleFullScreen();
+                else if (Player.IsOpen) ClosePlayer();
                 else if (Path.Count > 0) Back();
                 else return;
                 break;

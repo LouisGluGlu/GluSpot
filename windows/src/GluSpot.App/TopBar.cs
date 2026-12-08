@@ -270,23 +270,58 @@ public sealed partial class MusicBar : Grid
     public void Covered(bool covered) => _hairTrack.Visibility = covered ? Visibility.Collapsed : Visibility.Visible;
 }
 
-/// <summary>变为灵动岛 (MacIslandButton): the window goes and the island takes over.</summary>
-public sealed partial class IslandButton : Grid
+/// <summary>The window's own keys, in place of the system's (desktop spec: 方案 A): 最小化 turns the window into the
+/// island, the other key goes full screen and back. There is no close key: quitting is in the tray icon's menu.
+/// In a glass capsule of their own (the library's top bar), or bare inside the player's capsule.</summary>
+public sealed partial class WindowKeys : Grid
 {
-    public IslandButton(Action tap)
+    private const string Enter = "M1,5 V1 H5 M9,1 H13 V5 M13,9 V13 H9 M5,13 H1 V9";
+    private const string Leave = "M5,1 V5 H1 M13,5 H9 V1 M9,13 V9 H13 M1,9 H5 V13";
+    private readonly Path _frame = new() { StrokeThickness = 1.6, Width = 14, Height = 14, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+    private readonly Grid _frameKey;
+    private readonly Rectangle _minus = new() { Width = 12, Height = 1.6, RadiusX = 0.8, RadiusY = 0.8 };
+
+    public WindowKeys(bool glass)
     {
-        // pip.enter drawn: a window with a small filled one in its lower right corner.
-        var mark = new Grid { Width = 16, Height = 13 };
-        mark.Children.Add(new Rectangle { Stroke = Ink.Primary, StrokeThickness = 1.6, RadiusX = 2.5, RadiusY = 2.5 });
-        mark.Children.Add(new Rectangle { Fill = Ink.Primary, Width = 7, Height = 5, RadiusX = 1.2, RadiusY = 1.2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 3, 3) });
-        var hit = new Grid { Width = 40, Height = 34, Background = new SolidColorBrush(Colors.Transparent) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Key(_minus, "变为灵动岛", () => App.Window?.ShrinkToIsland()));
+        _frameKey = Key(_frame, "", () => App.Window?.ToggleFullScreen());
+        row.Children.Add(_frameKey);
+        if (glass) Children.Add(Glass.Make(row, 17));
+        else Children.Add(row);
+        VerticalAlignment = VerticalAlignment.Center;
+        Loaded += (_, _) =>
+        {
+            Refresh();
+            if (App.Window is { } w) w.FullScreenChanged += Refresh;
+        };
+        Unloaded += (_, _) => { if (App.Window is { } w) w.FullScreenChanged -= Refresh; };
+        ActualThemeChanged += (_, _) => Paint();
+        Paint();
+    }
+
+    private void Paint()
+    {
+        _frame.Stroke = global::GluSpot.App.Ink.Primary;
+        _minus.Fill = global::GluSpot.App.Ink.Primary;
+    }
+
+    private void Refresh()
+    {
+        var full = App.Window?.IsFullScreen == true;
+        _frame.Data = (Geometry)Microsoft.UI.Xaml.Markup.XamlBindingHelper.ConvertValue(typeof(Geometry), full ? Leave : Enter);
+        ToolTipService.SetToolTip(_frameKey, full ? "退出全屏（F11）" : "全屏（F11）");
+    }
+
+    private static Grid Key(FrameworkElement mark, string tip, Action tap)
+    {
         mark.HorizontalAlignment = HorizontalAlignment.Center;
         mark.VerticalAlignment = VerticalAlignment.Center;
+        var hit = new Grid { Width = 40, Height = 34, CornerRadius = new CornerRadius(17) };
         hit.Children.Add(mark);
-        var g = Glass.Make(hit, 17);
-        Children.Add(g);
-        VerticalAlignment = VerticalAlignment.Center;
-        ToolTipService.SetToolTip(this, "变为灵动岛");
-        Ui.Pressable(this, tap);
+        Ui.Hover(hit, 8);
+        if (tip.Length > 0) ToolTipService.SetToolTip(hit, tip);
+        Ui.Pressable(hit, tap);
+        return hit;
     }
 }

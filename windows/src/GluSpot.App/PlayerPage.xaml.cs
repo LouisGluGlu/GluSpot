@@ -84,7 +84,9 @@ public sealed partial class PlayerPage : UserControl
 
         ButtonsSlot.Child = null;
         ButtonsSlot.Child = Glass.Make(Buttons, 17);
-        RightSlot.Children.Add(new IslandButton(() => App.Window?.ShrinkToIsland()));
+        // 方案 A: the window's keys close the page's capsule, after a hairline.
+        Buttons.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Width = 1, Height = 16, Margin = new Thickness(4, 0, 4, 0), Fill = Ink.Fill(18), VerticalAlignment = VerticalAlignment.Center });
+        Buttons.Children.Add(new WindowKeys(glass: false));
 
         ControlCard.Children.Remove(CardContent);
         ControlCard.Children.Add(Glass.Make(CardContent, 26));

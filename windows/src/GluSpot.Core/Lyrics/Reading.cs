@@ -50,7 +50,9 @@ public static class Reading
     public static List<(string Text, bool Space)> Pieces(string text)
     {
         var output = new List<(string, bool)>();
-        foreach (var token in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        // Any white space parts words: some LRCs space theirs with no-break spaces (U+00A0), which left a whole line
+        // one "word" that then floated letter by letter with its gaps measured at nothing.
+        foreach (var token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             if (!IsCjk(token)) { output.Add((token, true)); continue; }
             for (var i = 0; i < token.Length; i++)
@@ -74,9 +76,21 @@ public static class Reading
         return p.Select((x, i) => new ReadUnit(x.Text, line.StartMs + i * each, each, x.Space)).ToList();
     }
 
-    public static List<ReadUnit> Units(IEnumerable<LyricWord> words) =>
-        words.Select(w => new ReadUnit(w.Text.Trim(), w.StartMs, w.DurationMs, w.Text.EndsWith(' ')))
-            .Where(u => u.Text.Length > 0).ToList();
+    /// <summary>Timed words as units. A gap between words may come at the end of one, at the start of the next, as
+    /// a word of its own, or as a no-break or ideographic space: any of them puts space after the word before.</summary>
+    public static List<ReadUnit> Units(IEnumerable<LyricWord> words)
+    {
+        var output = new List<ReadUnit>();
+        foreach (var w in words)
+        {
+            var text = w.Text.Trim();
+            var gapBefore = w.Text.Length > 0 && char.IsWhiteSpace(w.Text[0]);
+            if (gapBefore && output.Count > 0) output[^1] = output[^1] with { SpaceAfter = true };
+            if (text.Length == 0) continue;
+            output.Add(new ReadUnit(text, w.StartMs, w.DurationMs, char.IsWhiteSpace(w.Text[^1])));
+        }
+        return output;
+    }
 
     /// <summary>An aside's reading window: its own clock, or the end of its line and the start of the next.</summary>
     public static (int Start, int End) AsideWindow(LyricLine line, LyricLine? next)

@@ -34,7 +34,7 @@
         <local:SeaBackground x:Name="Sea" Grid.RowSpan="2" />
 
         <!-- Top bar: close on the left, the page's buttons in a capsule on the right; the rest drags the window. -->
-        <Grid x:Name="TopBar" Padding="16,8,150,8" ColumnSpacing="8">
+        <Grid x:Name="TopBar" Padding="16,8,16,8" ColumnSpacing="8">
             <Grid.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.2" />
             </Grid.OpacityTransition>

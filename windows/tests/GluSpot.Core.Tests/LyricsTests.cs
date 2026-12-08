@@ -73,6 +73,18 @@ public class LyricsTests
     {
         Assert.Equal([1, 0.25, 0.175, 0.10, 0.10], new[] { 0, 1, 2, 3, 9 }.Select(d => Reading.Alpha(d == 0, d)));
         Assert.Equal(["hi", "你", "好"], Reading.Pieces("hi 你好").Select(p => p.Text));
+        Assert.Equal(["This", "would", "be"], Reading.Pieces("This would　be").Select(p => p.Text));
+    }
+
+    [Fact]
+    public void WordGapsWherever()
+    {
+        // Trailing, leading, a word of its own, no-break and ideographic: each keeps the words apart.
+        LyricWord W(string t) => new(t, 0, 100);
+        var u = Reading.Units([W("This "), W("would"), W(" be"), W("the"), W(" "), W("final "), W("time　"), W("end")]);
+        Assert.Equal(["This", "would", "be", "the", "final", "time", "end"], u.Select(x => x.Text));
+        Assert.Equal([true, true, false, true, true, true, false], u.Select(x => x.SpaceAfter));
+        Assert.Equal([false, false], Reading.Units([W("你"), W("好")]).Select(x => x.SpaceAfter));
     }
 
     [Fact]

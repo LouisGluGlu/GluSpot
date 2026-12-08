@@ -29,9 +29,9 @@
         <!-- The scroll edge under the bar: pages soften beneath it instead of meeting a band of plain colour. -->
         <Rectangle x:Name="Edge" Height="78" VerticalAlignment="Top" IsHitTestVisible="False" />
 
-        <!-- Along the top: the tabs, the play bar, 变为灵动岛; the free space drags the window, the system's buttons
-             keep the right-hand corner. -->
-        <Grid x:Name="TopBar" Height="66" VerticalAlignment="Top" Padding="16,8,150,8" ColumnSpacing="10">
+        <!-- Along the top: the tabs, the play bar, the window's own keys (变为灵动岛, 全屏); the free space drags the
+             window. There are no system buttons (方案 A). -->
+        <Grid x:Name="TopBar" Height="66" VerticalAlignment="Top" Padding="16,8,16,8" ColumnSpacing="10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
