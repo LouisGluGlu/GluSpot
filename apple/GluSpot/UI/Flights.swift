@@ -179,7 +179,7 @@ struct CoverReel: View {
     }
 
     private func verdict(_ s: MatchState) -> Color {
-        switch s { case .exact: Color(Rgb(hex: 0x2FB36D)); case .likely: Color(Rgb(hex: 0xE5A100)); case .bili: Color(Rgb(hex: 0x00A1D6)); default: Color(Rgb(hex: 0xE5484D)) }
+        switch s { case .exact: Color(Rgb(hex: 0x2FB36D)); case .likely: Color(Rgb(hex: 0xE5A100)); case .source: Color(Rgb(hex: 0x00A1D6)); default: Color(Rgb(hex: 0xE5484D)) }
     }
 }
 

@@ -190,30 +190,24 @@ struct LyricService: Sendable {
 }
 
 /// Where a song's sound comes from (Android PlaybackService): its own platform, else the same song on one
-/// the user is signed in to, else (when 补全音源 is on) the best-matching Bilibili upload.
+/// the user is signed in to, else (when 音源智能匹配 is on) the best 自定义音源 candidate.
 struct Streams: Sendable {
     let api: NeteaseApi
     let qq: QqMusic
-    let bili: Bilibili
+    let providers: ProviderStore
 
     func stream(_ song: Song, level: String) async throws -> AudioStream {
         if Dj.isVoice(song.id) {
             guard let u = Dj.url(song.id) else { throw NcmError(code: "dj", message: "这段语音已经过期") }
             return AudioStream(url: u, level: "standard", bitrate: 0, type: "mp3", trial: false)
         }
-        // Imported with a Bilibili upload as its source: that upload, whatever 补全音源 is set to.
-        if song.id.hasPrefix("kg:bv") {
-            let a = try await bili.audio(String(song.id.dropFirst(5)), title: song.title, durationMs: song.durationMs)
-            guard let url = URL(string: a.stream.url) else { throw NcmError(code: "bili", message: "B 站音源无法播放") }
-            return AudioStream(url: url, level: "bili", bitrate: a.stream.bandwidth, type: a.stream.label, trial: false, headers: Bilibili.streamHeaders)
-        }
+        // Imported from a 自定义音源 (or an old B 站 import a provider claims): that provider, whatever the switch says.
+        if ProviderStore.isImported(song.id) { return try await providers.imported(song, level: level) }
         var own: AudioStream?, refused: Error?
         do { own = try await platform(song, level) } catch { refused = error }
         if let own, !own.trial { return own }
         try Task.checkCancellation()
-        if UserDefaults.standard.bool(forKey: "biliFallback"), !song.title.isEmpty, let a = try? await bili.match(song), let url = URL(string: a.stream.url) {
-            return AudioStream(url: url, level: "bili", bitrate: a.stream.bandwidth, type: a.stream.label, trial: false, headers: Bilibili.streamHeaders)
-        }
+        if let s = await providers.match(song, level: level) { return s }
         if let own { return own }
         throw refused ?? NcmError(code: "not_playable", message: "没有找到可播放的音源")
     }

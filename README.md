@@ -51,6 +51,8 @@
 
 <img width="918" height="371" alt="音乐库" src="docs/media/music-library.png" />
 
+**自定义音源**（6.54 起）：GluSpot 不内置也不推荐任何第三方音源，原来的 B 站补全已经删除。用户可以添加自己有权使用的音源脚本（例如连接自己的 Subsonic / Navidrome 服务器），打开「音源智能匹配」后，网易云和 QQ 音乐都放不了的歌由它补上。脚本在 QuickJS-ng 沙盒里运行，只能访问清单声明的主机。见 [音源 API](docs/providers/README.md) 和 [方案](docs/custom-source-provider-6.54.md)。
+
 **听你习惯的播放器**：GluSpot 跟随系统媒体会话，为它配上封面、歌词与进度。网易云桌面版可开启**精确进度**，按歌曲 ID 取官方歌词与原图封面，两边拖动进度互相跟随。
 
 **内外播放打断**（默认关闭）：后开始的音乐优先，只暂停已确认的音乐，不碰视频与游戏。规则见 [t260](docs/playback-interruption-t260.md)。
@@ -90,6 +92,7 @@ This README is the canonical product, implementation, release-readiness, and pen
 
 ## Current Status
 
+- 2026-12-09: 6.54（iOS / macOS 先行）删除内置 B 站补全、B 站登录和 B 站搜索，改为「自定义音源」：`third_party/quickjs-ng`（v0.18.0，未改动）加 `third_party/gluspot-engine` 沙盒（没有 eval / Function / import，内存 32MB，search 8 秒、resolve 10 秒超时，连续失败 5 次暂停），Swift 宿主在 `apple/GluSpot/Providers/`。打分 `SourceMatch` 由 `BiliMatch` 推广而来，规则和 70 分合格线不变；择优按音质、匹配分、用户排序。「音源智能匹配」默认关，第一次打开要同意说明。旧的 `kg:bv` 曲目保留，由声明了 `claims` 的音源接管，否则提示需要添加音源；旧 B 站会话在升级时删除。MV 只在登录网易云时提供并注明来源。官方示例只有 `docs/providers/subsonic.js`。四端共用的一致性脚本在 `docs/providers/conformance/`。iOS 68 个单元测试通过，其中包括对本机模拟 Subsonic 服务器的端到端测试；真机播放、Android 移植和 Windows 实现还没做（Windows 见 `docs/win-sync-6.54.md`）。
 - 2026-11-18: 6.52 歌单同步加入音轨比对：Apple Music 的 30 秒试听片段和网易云整首对位比较，声音一样的候选自动选好，有区别的标出那一段供对听；后台运行，进度在同步窗口和音乐库显示，完成时提示音加托盘通知。歌名歌手专辑都一致的直接匹配；试听在同步窗口里自己播放、跟随 GluSpot 的输出设备。同步窗口改用新设置界面的样式（纯色底、分组卡片、iOS 列表蓝勾、跟随深浅主题）。新增软件更新（`api/app_update.py`、`local/app_update_controller.py`，设置 → 高级 → 软件更新）：自动检查更新、自动更新两个开关默认关，只认 GitHub 正式版，下载后核对大小和 SHA-256，自动更新在退出时静默安装，便携版只打开下载页。测试见 `tests/test_playlist_audio_compare.py`、`tests/test_app_update.py`；真实升级流程和网易云删曲还没在真机上验证。详见 [6.52 说明](docs/release-6.52.md)。
 - 2026-11-17: 6.52 歌单同步改成两个方向都能用（网易云 ↔ Apple Music），以来源歌单为准：来源里加的歌会加过去，来源里删的歌会删掉（手动模式下删歌前会再确认）。只在目标歌单里的变动、拿不准的匹配，由用户试听后选择或跳过，选过的会记住。Apple Music 不允许删歌，这类歌会单独列出来。每对歌单可以设成手动或自动，自动模式在启动时运行。入口在设置、音乐库「个人歌单」标题旁和自己的歌单页里，登录页不再放同步按钮。Apple 歌单改按曲库 id 比对，修好了第二次同步时误报变动、重复加歌的问题。测试覆盖 `tests/test_playlist_sync.py`；网易云删曲接口和整个流程还没有在真实账号上验证。详见 [6.52 说明](docs/release-6.52.md)。
 - 2026-11-12: `local/liquid_glass_controls.py` is the reusable liquid-glass plate. One slider amount maps to blur (4 px to 23.5 px) and tint (15% to 60%), the old 0–75% span. The plate interior is an even blur and tint, and the bright edge sits on the bottom. Light tints white with black ink; dark tints black with white ink. The comparison demo calls it and does not replace the live controls. See `_demos/liquid_glass_compare/demo.py`.
@@ -933,6 +936,7 @@ These historical entries describe earlier source states. The current t149 single
 
 ## Pending Work
 
+- 6.54 自定义音源：在真机上用真实的 Navidrome 验证播放、拖进度、切歌和音质择优；Android 通过 JNI 接同一份 `gluspot-engine`；Windows 按 `docs/win-sync-6.54.md` 实现。
 - Validate process-loopback compatibility and endpoint fallback on other Windows builds/drivers. Current single-receiver casting forwards all application playback; restrict it to the music app when the later synchronized multi-HomePod/Bluetooth stage is implemented. Other-output playback is not suppressed or synchronized by this stage.
 - Lyric generated-cache identity still follows the established title/artist/preference contract; adding album/duration blindly would split one song when its metadata arrives late or jitters. A future migration must distinguish proven version changes from enrichment while protecting hand-authored files. Online candidate duration/version checks do not retroactively certify an old generated cache.
 - Validate the repaired ordinary rise on the live 170 Hz player/device setup. The old pose interpolation reproduced alternating odd/even velocity plateaus, despite monotonic heights; the replacement must be tested for uninterrupted in-flight motion as well as non-overtaking height. The reported whole-interface freeze still needs live evidence. Do not treat requested timer cadence or synthetic raster costs as display FPS.

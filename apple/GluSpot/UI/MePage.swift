@@ -118,7 +118,7 @@ struct MePage: View {
     }
 
     private var accountsLabel: String {
-        let on = [model.account.map { _ in "网易云" }, model.qqAccount.map { _ in "QQ" }, model.biliAccount.map { _ in "B 站" }].compactMap { $0 }
+        let on = [model.account.map { _ in "网易云" }, model.qqAccount.map { _ in "QQ" }].compactMap { $0 }
         return on.isEmpty ? "未登录" : on.joined(separator: " · ")
     }
 
@@ -207,7 +207,7 @@ struct MePage: View {
     }
 }
 
-/// 账号: the three platforms, and whether Bilibili may fill in for songs none of them plays.
+/// 账号: the two platforms, and the 自定义音源 that may fill in for songs neither plays.
 struct AccountsPage: View {
     @Environment(AppModel.self) private var model
     @State private var leaving: Platform?
@@ -218,13 +218,14 @@ struct AccountsPage: View {
             Section {
                 row(.netease, model.account?.nickname, model.account?.avatarUrl)
                 row(.qq, model.qqAccount?.nickname, model.qqAccount?.avatarUrl)
-                row(.bili, model.biliAccount.map { $0.name + ($0.vip ? " · 大会员" : "") }, model.biliAccount?.face)
             }
             .listRowBackground(Color.primary.opacity(0.07))
             Section {
-                Toggle("补全音源", isOn: $model.biliFallback).onChange(of: model.biliFallback) { Haptics.toggle() }
+                NavigationLink(value: Route.providers) {
+                    LabeledContent("自定义音源", value: model.providers.smartMatch ? "智能匹配已开" : model.providers.entries.isEmpty ? "未添加" : "\(model.providers.entries.count) 个")
+                }
             } footer: {
-                Text("网易云和 QQ 音乐都放不了、或只有试听片段时，从哔哩哔哩找同一首（歌手必须对得上，拿不准就不放）。不登录也能用，登录后音质更高。")
+                Text("GluSpot 不提供任何音源。你可以添加自己有权使用的音源脚本（例如自己的 NAS），网易云和 QQ 音乐都放不了时由它补上。")
             }
             .listRowBackground(Color.primary.opacity(0.07))
         }
@@ -233,7 +234,7 @@ struct AccountsPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("退出\(leaving?.label ?? "")？", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible, presenting: leaving) { p in
             Button("退出登录", role: .destructive) {
-                Task { switch p { case .netease: await model.logout(); case .qq: await model.logoutQq(); case .bili: await model.logoutBili() } }
+                Task { switch p { case .netease: await model.logout(); case .qq: await model.logoutQq() } }
             }
         }
     }

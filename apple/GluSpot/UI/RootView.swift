@@ -694,6 +694,7 @@ struct RoutePage: View {
         case .daily: SongListPage(title: "每日推荐", songs: model.daily)
         case .history: HistoryPage()
         case .accounts: AccountsPage()
+        case .providers: ProvidersPage().barsPage().navigationTitle("自定义音源").navigationBarTitleDisplayMode(.inline)
         case .appIcons: AppIconPage()
         case .session(let id): if let s = model.importer.sessions.first(where: { $0.id == id }) { SessionPage(session: s) }
         case .record(let id): RecordPage(gsId: id)

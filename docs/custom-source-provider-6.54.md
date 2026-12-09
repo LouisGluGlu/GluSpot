@@ -77,7 +77,7 @@
 export async function search(query, ctx) { ... }   // 返回候选数组
 export async function resolve(track, ctx) { ... }  // 返回播放地址
 export async function login(input, ctx) { ... }    // 可选
-export async function account(ctx) { ... }         // 可选
+export async function account(_, ctx) { ... }      // 可选；第一个参数总是 null
 ```
 
 ### 4.1 Provider 必须或可以实现的函数（API v1）
@@ -87,7 +87,7 @@ export async function account(ctx) { ... }         // 可选
 | `search(query, ctx)` | 是 | `{ title, artist, album, durationMs, keyword }`。智能匹配时宿主传入歌曲信息，搜索页传入关键字 | `[{ id, title, artist, album?, durationMs?, cover?, qualities?, signals? }]`，最多 30 条 |
 | `resolve(track, ctx)` | 是 | `{ id, quality }`，`quality` 取值 `hires / lossless / exhigh / standard` | `{ url, headers?, format?, bitrate?, quality, expiresAt?, alternatives?: [同结构] }` |
 | `login(input, ctx)` | 否 | `form` 方式是 `{ fields }`；`qr` 方式是 `{ step: "start" }` 和 `{ step: "poll", key }` | `{ state: "done" \| "waiting" \| "qr", qrText?, message? }` |
-| `account(ctx)` | 否 | — | `{ name, avatar?, vip? }` 或 `null` |
+| `account(_, ctx)` | 否 | `null`（所有函数都是「输入, ctx」两个参数） | `{ name, avatar?, vip? }` 或 `null` |
 | `lyrics(track, ctx)` | 否（以后再说） | — | v1 不接，歌词仍走现有的歌词服务 |
 
 - `signals` 是 Provider 给宿主的额外打分依据，例如 `{ plays, official, category }`，宿主决定怎么用，Provider 不能自己给分。

@@ -7,7 +7,7 @@ enum Route: Hashable {
     case artist(String, Int?), album(Album), charts(String), wall, gs(String), imports
     /// A platform's playlist (or the GluSpot list that follows it); `page` its own page whatever follows it.
     case playlist(Playlist), page(Playlist)
-    case daily, history, accounts, appIcons
+    case daily, history, accounts, appIcons, providers
     case session(ObjectIdentifier), record(String)
 }
 

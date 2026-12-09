@@ -37,3 +37,12 @@
   (MiSans字体知识产权许可协议): free to use, including commercially, on condition that the software states
   it uses MiSans, the font is not modified, the font files are not redistributed on their own, and every copy
   keeps the copyright notice and the agreement.
+
+## QuickJS-ng (the 自定义音源 script engine)
+
+- Compiled into both apps through `third_party/Package.swift`: the library sources in `third_party/quickjs-ng/`,
+  release v0.18.0, unmodified (provenance and file hashes in `GLUSPOT-PROVENANCE.md`).
+- Source: https://github.com/quickjs-ng/quickjs
+- Copyright (c) 2017-2026 Fabrice Bellard, (c) 2017-2024 Charlie Gordon, (c) 2023-2026 Ben Noordhuis and other
+  contributors.
+- License: MIT, full text in `third_party/quickjs-ng/LICENSE`.

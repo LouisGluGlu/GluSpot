@@ -290,7 +290,7 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(["qq:x", "12", "gs-1"].map { PlayHistory.platform($0) }, ["qq", "netease", "other"])
     }
 
-    // MARK: ported from Android's QrcTest, TrackMatchTest, QqMusicTest and BiliMatchTest
+    // MARK: ported from Android's QrcTest, TrackMatchTest, QqMusicTest and BiliMatchTest (now SourceMatch)
 
     func testQrcDecryptsWhatTheDesktopDecrypts() throws {
         let hex = "C90DB2E3F6940A43538B45865EB6753863C981F936A71A093B450246D48B65F00E18C3F4862A65A894F936992C633D0FF4D53DAD7B0E16CCECDAD4369797CD4C825FAE98805C9369"
@@ -329,27 +329,181 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(NcmCrypto.md5Hex("abc"), "900150983cd24fb0d6963f7d28e17f72")
     }
 
-    func testBiliMatch() {
-        let sunny = BiliMatch.Song(title: "晴天", artist: "周杰伦", durationMs: 269_000)
-        func v(_ id: String, _ t: String, _ a: String, _ ms: Int, _ plays: Int, _ c: String) -> BiliMatch.Video { .init(bvid: id, title: t, author: a, durationMs: ms, plays: plays, category: c) }
+    func testSourceMatch() {
+        let sunny = SourceMatch.Song(title: "晴天", artist: "周杰伦", durationMs: 269_000)
+        func v(_ id: String, _ t: String, _ a: String, _ ms: Int, _ plays: Int, _ c: String) -> SourceMatch.Candidate { .init(id: id, title: t, artist: a, durationMs: ms, plays: plays, category: c) }
         let found = [v("BV1BZbSzZEGT", "【𝐇𝐢-𝐑𝐞𝐬无损音质】｜《晴天》- 周杰伦 -‘故事的小黄花’", "VV音乐局", 270_000, 3_595_167, "音乐综合"),
                      v("BV1d4411N7zD", "【4K修复】周杰伦 - 晴天MV 2160P修复版", "zyl2012_音乐无限", 317_000, 17_755_047, "MV"),
                      v("BV1nnWFzGEJQ", "周杰伦——《晴天》", "寻意zzzz", 267_000, 536_149, "音乐综合"),
                      v("BV1k1Gcz9ETR", "【4K Hi-Res】晴天-周杰伦", "如歌如梦", 270_000, 1_302_830, "音乐综合"),
                      v("BVpiano", "《晴天》周杰伦-钢琴教程（4/5级）", "梦露piano", 0, 35_762, "")]
-        XCTAssertEqual(BiliMatch.best(sunny, found)?.bvid, "BV1BZbSzZEGT")
-        XCTAssertTrue(BiliMatch.score(sunny, found[1]) < BiliMatch.accept)
-        XCTAssertTrue(BiliMatch.score(sunny, found[4]) < BiliMatch.accept)
-        XCTAssertNil(BiliMatch.best(sunny, [v("BVc", "晴天 周杰伦 翻唱 女声版", "someone", 268_000, 900_000, "翻唱")]))
-        XCTAssertNil(BiliMatch.best(sunny, [v("BVx", "晴天（完整版）", "某歌手", 269_000, 2_000_000, "音乐综合")]))
-        XCTAssertEqual(BiliMatch.score(sunny, v("BVo", "周杰伦 - 稻香", "周杰伦", 223_000, 9_000_000, "音乐综合")), -.infinity)
-        let pages = [BiliMatch.Part(cid: 1, name: "01 七里香", durationMs: 299_000), .init(cid: 2, name: "02 晴天", durationMs: 270_000), .init(cid: 3, name: "03 稻香", durationMs: 223_000)]
-        XCTAssertEqual(BiliMatch.part(pages, videoTitle: "周杰伦经典合集", title: "晴天", durationMs: 269_000), 2)
-        XCTAssertNil(BiliMatch.part([.init(cid: 9, name: "", durationMs: 600_000)], videoTitle: "晴天 周杰伦", title: "晴天", durationMs: 269_000))
-        XCTAssertEqual(BiliMatch.part([.init(cid: 9, name: "", durationMs: 275_000)], videoTitle: "晴天 周杰伦", title: "晴天", durationMs: 269_000), 9)
-        XCTAssertEqual(BiliMatch.queries(sunny), ["晴天 周杰伦 无损", "周杰伦 晴天 无损", "晴天 无损"])
+        // The rules BiliMatch had, unchanged for upload-style providers.
+        XCTAssertEqual(SourceMatch.best(sunny, found)?.id, "BV1BZbSzZEGT")
+        XCTAssertTrue(SourceMatch.score(sunny, found[1]) < SourceMatch.accept)
+        XCTAssertTrue(SourceMatch.score(sunny, found[4]) < SourceMatch.accept)
+        XCTAssertNil(SourceMatch.best(sunny, [v("BVc", "晴天 周杰伦 翻唱 女声版", "someone", 268_000, 900_000, "翻唱")]))
+        XCTAssertNil(SourceMatch.best(sunny, [v("BVx", "晴天（完整版）", "某歌手", 269_000, 2_000_000, "音乐综合")]))
+        XCTAssertEqual(SourceMatch.score(sunny, v("BVo", "周杰伦 - 稻香", "周杰伦", 223_000, 9_000_000, "音乐综合")), -.infinity)
+        // Structured answers (a Subsonic server): the artist field counts, a plain title is enough.
+        XCTAssertEqual(SourceMatch.best(sunny, [v("s1", "晴天", "周杰倫", 269_500, 0, ""), v("s2", "晴天", "某翻唱", 269_000, 0, "")])?.id, "s1")
+        XCTAssertGreaterThanOrEqual(SourceMatch.score(SourceMatch.Song(title: "Hey Jude", artist: "The Beatles", durationMs: 0), v("x", "Hey Jude (Remastered 2015)", "The Beatles", 431_000, 0, "")), SourceMatch.accept)
+        // Order: the quality asked for, then the score, then the user's order.
+        let wanted = 2
+        XCTAssertTrue(SourceMatch.prefer(.init(quality: 2, score: 75, order: 1), .init(quality: 1, score: 99, order: 0), wanted: wanted))
+        XCTAssertTrue(SourceMatch.prefer(.init(quality: 1, score: 75, order: 1), .init(quality: 0, score: 99, order: 0), wanted: wanted))
+        XCTAssertTrue(SourceMatch.prefer(.init(quality: 3, score: 90, order: 1), .init(quality: 2, score: 80, order: 0), wanted: wanted))
+        XCTAssertTrue(SourceMatch.prefer(.init(quality: 2, score: 80, order: 0), .init(quality: 3, score: 80, order: 1), wanted: wanted))
     }
 
+    static let manifestHead = """
+    /* @gluspot-provider
+    {
+      "apiVersion": 1,
+      "id": "test-src",           // a comment
+      "name": "测试音源",
+      "hosts": ["api.example.com", "192.168.1.20:4533"],
+      "capabilities": ["search", "resolve"],
+      "qualities": ["lossless", "standard", "dolby"]
+    }
+    */
+
+    """
+
+    func testBundledQuickJsLicense() throws {
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let shipped = try Data(contentsOf: here.appending(path: "../GluSpot/App/Licenses/QuickJS-ng-LICENSE.txt"))
+        XCTAssertEqual(shipped, try Data(contentsOf: here.appending(path: "../../third_party/quickjs-ng/LICENSE")), "the app's copy must match the vendored license")
+        XCTAssertNotNil(Bundle.main.url(forResource: "QuickJS-ng-LICENSE", withExtension: "txt"))
+    }
+
+    func testProviderManifest() throws {
+        let m = try ProviderManifest.parse(Self.manifestHead + "export function search() { return [] }")
+        XCTAssertEqual(m.id, "test-src")
+        XCTAssertEqual(m.qualities, ["lossless", "standard"])
+        XCTAssertEqual(m.login, "none")
+        XCTAssertTrue(m.allows(URL(string: "https://api.example.com/rest?x=1")!))
+        XCTAssertFalse(m.allows(URL(string: "http://api.example.com/rest")!), "http only on the local network")
+        XCTAssertFalse(m.allows(URL(string: "https://evil.example.com/")!))
+        XCTAssertFalse(m.allows(URL(string: "https://api.example.com.evil.net/")!))
+        XCTAssertTrue(m.allows(URL(string: "http://192.168.1.20:4533/rest")!))
+        XCTAssertFalse(m.allows(URL(string: "http://192.168.1.20:8080/rest")!), "the declared port only")
+        XCTAssertTrue(ProviderManifest.isLocal("10.0.0.2"))
+        XCTAssertTrue(ProviderManifest.isLocal("nas.local"))
+        XCTAssertFalse(ProviderManifest.isLocal("172.32.0.1"))
+        XCTAssertFalse(ProviderManifest.isLocal("8.8.8.8"))
+        XCTAssertThrowsError(try ProviderManifest.parse("export function search() {}"))
+        XCTAssertThrowsError(try ProviderManifest.parse(Self.manifestHead.replacingOccurrences(of: "test-src", with: "Bad ID")))
+        XCTAssertThrowsError(try ProviderManifest.parse(Self.manifestHead.replacingOccurrences(of: "\"apiVersion\": 1", with: "\"apiVersion\": 2")))
+        XCTAssertEqual(ProviderHost.clean("GET https://a.example/x?token=secret ok"), "GET https://a.example/x?… ok")
+        let stream = try ProviderStore.stream(["url": "https://cdn.example.net/a.flac", "quality": "lossless", "format": "FLAC", "headers": ["Referer": "x"]], m)
+        XCTAssertEqual(stream.level, "lossless")
+        XCTAssertEqual(stream.mime, "audio/flac")
+        XCTAssertEqual(stream.headers["Referer"], "x")
+        XCTAssertThrowsError(try ProviderStore.stream(["url": "http://cdn.example.net/a.mp3"], m))
+        XCTAssertEqual(ProviderStore.providerQuality("jymaster"), "hires")
+        XCTAssertEqual(ProviderStore.providerQuality("higher"), "standard")
+    }
+
+    private func engine(_ body: String) throws -> ProviderEngine { try load(Self.manifestHead + body) }
+
+    private func load(_ source: String) throws -> ProviderEngine {
+        let m = try ProviderManifest.parse(source)
+        return try ProviderEngine(source: source, manifest: m, host: ProviderHost(manifest: m, log: { _ in }))
+    }
+
+    /// docs/providers/conformance: the scripts every platform's tests run, with the same expectations.
+    private func conformance(_ name: String) throws -> ProviderEngine {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../docs/providers/conformance/\(name)")
+        return try load(String(contentsOf: url, encoding: .utf8))
+    }
+
+    private func outcome(_ e: ProviderEngine, _ f: String = "search", _ arg: Any = ["title": "晴天"], seconds: Double = 3) async -> Result<Any, Error> {
+        do { return .success(try await e.call(f, .init(value: arg), seconds: seconds).value) } catch { return .failure(error) }
+    }
+
+    func testProviderSandbox() async throws {
+        let e = try conformance("sandbox.js")
+        let found = try await e.call("search", .init(value: ["title": "晴天"]), seconds: 3).value as? [[String: Any]]
+        XCTAssertEqual(found?.first?["title"] as? String, "晴天")
+        XCTAssertEqual(found?.first?["artist"] as? String, "900150983cd24fb0d6963f7d28e17f72")
+        let r = try await e.call("resolve", .init(value: ["id": "7", "quality": "lossless"]), seconds: 3).value as? [String: Any]
+        XCTAssertEqual(r?["url"] as? String, "https://x.example/7")
+        for f in ["evil", "ctor", "dyn", "out"] {
+            if case .success(let v) = await outcome(e, f) { XCTFail("\(f) should fail, got \(v)") }
+        }
+        if case .failure(let why) = await outcome(e, "out") { XCTAssertTrue(why.localizedDescription.contains("清单没有声明"), why.localizedDescription) }
+        let started = Date()
+        if case .success = await outcome(e, "spin", seconds: 1) { XCTFail("an endless loop must be stopped") }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+        if case .success = await outcome(e, "hog", seconds: 5) { XCTFail("memory must be limited") }
+        let frozen = try await e.call("frozen", .init(value: NSNull()), seconds: 3).value as? String
+        XCTAssertEqual(frozen, "function")
+        let globals = try await e.call("globals", .init(value: NSNull()), seconds: 3).value as? String
+        XCTAssertEqual(globals, "undefined,undefined,undefined,undefined,undefined")
+        // Still usable after all that.
+        let again = try await e.call("search", .init(value: ["title": "a"]), seconds: 3).value as? [Any]
+        XCTAssertNotNil(again)
+        XCTAssertThrowsError(try engine("export function search( {"))
+    }
+
+    /// The example Subsonic provider end to end, against a local test server on 127.0.0.1:4533 (skipped
+    /// when none runs): add, sign in, 音源智能匹配, quality order, and a stream that really plays bytes.
+    @MainActor func testSubsonicExample() async throws {
+        let ping = URLRequest(url: URL(string: "http://127.0.0.1:4533/seen")!, timeoutInterval: 0.5)
+        let up = (try? await URLSession.shared.data(for: ping)) != nil
+        try XCTSkipUnless(up, "no test Subsonic server on 127.0.0.1:4533")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "providers-\(UUID().uuidString)")
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../docs/providers/subsonic.js")
+        let source = try String(contentsOf: script, encoding: .utf8).replacingOccurrences(of: "192.168.1.20:4533", with: "127.0.0.1:4533")
+        let store = ProviderStore(folder: folder)
+        let (wasOn, wasOk) = (store.smartMatch, store.consented)
+        defer { store.remove("subsonic"); store.smartMatch = wasOn; store.consented = wasOk; try? FileManager.default.removeItem(at: folder) }
+        store.consented = false
+        store.smartMatch = false
+        _ = try await store.save(source, origin: "test")
+        XCTAssertEqual(store.entries.map(\.id), ["subsonic"])
+        let bad = try await store.login("subsonic", ["fields": ["server": "http://127.0.0.1:4533", "username": "me", "password": "wrong"]])
+        XCTAssertNotEqual(bad["state"] as? String, "done")
+        let r = try await store.login("subsonic", ["fields": ["server": "http://127.0.0.1:4533", "username": "me", "password": "test-pass"]])
+        XCTAssertEqual(r["state"] as? String, "done")
+        await store.refreshAccount("subsonic")
+        XCTAssertEqual(store.status["subsonic"]?.account, "me @ 127.0.0.1:4533")
+        let song = Song(id: "123", title: "晴天", artist: "周杰伦", album: "", artworkUrl: "", durationMs: 12_000, playable: nil)
+        let off = await store.match(song, level: "lossless")
+        XCTAssertNil(off, "off until consented and switched on")
+        store.consented = true
+        store.smartMatch = true
+        let l = await store.match(song, level: "lossless")
+        let lossless = try XCTUnwrap(l)
+        XCTAssertEqual(lossless.level, "lossless")
+        XCTAssertEqual(lossless.mime, "audio/wav")
+        XCTAssertEqual(lossless.via, "我的 Subsonic")
+        XCTAssertEqual(store.choices("123").map(\.candidate.id), ["1"], "the piano version is not the song")
+        let st = await store.match(song, level: "standard")
+        let standard = try XCTUnwrap(st)
+        XCTAssertEqual(standard.level, "standard")
+        XCTAssertTrue(standard.url.absoluteString.contains("maxBitRate=128"))
+        let (bytes, _) = try await URLSession.shared.data(from: lossless.url)
+        XCTAssertEqual(String(decoding: bytes.prefix(4), as: UTF8.self), "RIFF")
+        let imported = try await store.imported(Song(id: "ext:subsonic:1", title: "晴天", artist: "", album: "", artworkUrl: "", durationMs: 0, playable: nil), level: "exhigh")
+        XCTAssertEqual(imported.provider, "subsonic")
+        do { _ = try await store.imported(Song(id: "kg:bvBV1xx", title: "x", artist: "", album: "", artworkUrl: "", durationMs: 0, playable: nil), level: "exhigh"); XCTFail() }
+        catch { XCTAssertEqual(error.localizedDescription, "需要添加对应的自定义音源") }
+    }
+
+    func testProviderStorageAndCrypto() async throws {
+        defer { ProviderHost.forget("test-src") }
+        let e = try conformance("storage-crypto.js")
+        let r = try await e.call("search", .init(value: NSNull()), seconds: 3).value as? [Any]
+        XCTAssertEqual(r?[0] as? String, "me")
+        XCTAssertTrue(r?[1] is NSNull)
+        XCTAssertEqual(r?[2] as? Bool, true)
+        XCTAssertEqual(r?[3] as? String, "你好")
+        XCTAssertEqual(r?[4] as? String, "ba7816bf")
+        XCTAssertEqual(r?[5] as? Int, 64)
+        XCTAssertEqual(r?[6] as? String, "hé")
+        XCTAssertEqual(r?[7] as? Int, 8)
+    }
     func testSearchMerge() {
         func s(_ id: String, _ t: String, _ a: String, _ p: Bool?) -> Song { Song(id: id, title: t, artist: a, album: "", artworkUrl: "", durationMs: 0, playable: p) }
         let lists = [(name: "netease", songs: [s("1", "晴天", "周杰伦", false), s("2", "稻香", "周杰伦", true)]),
@@ -403,14 +557,6 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(TrackMatch.sameVersion("一路向北", "一路向北 (钢琴版)"))
     }
 
-    /// BiliMatchTest.signingHelpers.
-    func testBiliHelpers() {
-        XCTAssertEqual(Bilibili.enc("a b~c/d"), "a%20b~c%2Fd")
-        XCTAssertEqual(Bilibili.clockMs("4:30"), 270_000)
-        XCTAssertEqual(Bilibili.clockMs("1:02:03"), 3_723_000)
-        XCTAssertEqual(Bilibili.clean("<em class=\"keyword\">晴天</em> - A&amp;B"), "晴天 - A&B")
-        XCTAssertEqual(Bilibili.mixin("7cd084941338484aae1ad9425b84077c4932caff0ff746eab6f01bf08b70ac45").count, 32)
-    }
 
     func testQqPushPackets() throws {
         for v in [0, 127, 128, 16_383, 16_384, 2_097_151] {

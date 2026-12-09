@@ -3,9 +3,9 @@ import Observation
 import SwiftUI
 
 enum Platform: String, Identifiable {
-    case netease, qq, bili
+    case netease, qq
     var id: String { rawValue }
-    var label: String { self == .netease ? "网易云音乐" : self == .qq ? "QQ 音乐" : "哔哩哔哩" }
+    var label: String { self == .netease ? "网易云音乐" : "QQ 音乐" }
 }
 
 enum ThemeMode: String, CaseIterable, Identifiable {
@@ -71,7 +71,7 @@ final class AppModel {
     @ObservationIgnored let client = NcmClient()
     @ObservationIgnored let api: NeteaseApi
     @ObservationIgnored let qq = QqMusic()
-    @ObservationIgnored let bili = Bilibili()
+    let providers = ProviderStore()
     let player: Player
     let gs = GsStore(file: URL.applicationSupportDirectory.appending(path: "playlists.json"))
     let undo = UndoLog(file: URL.applicationSupportDirectory.appending(path: "undo.json"))
@@ -87,10 +87,7 @@ final class AppModel {
     /// cover, albums (its songs stacked) or mix.
     var plCover = UserDefaults.standard.string(forKey: "pl.cover") ?? "cover" { didSet { UserDefaults.standard.set(plCover, forKey: "pl.cover") } }
     var qqAccount: Account?
-    var biliAccount: BiliAccount?
     private(set) var qqPlaylists: [Playlist] = []
-    /// 补全音源: a matching Bilibili upload when no platform can play a song.
-    var biliFallback = UserDefaults.standard.bool(forKey: "biliFallback") { didSet { UserDefaults.standard.set(biliFallback, forKey: "biliFallback") } }
 
     private(set) var account: Account?
     private(set) var playlists: [Playlist] = []
@@ -159,7 +156,8 @@ final class AppModel {
 
     init() {
         api = NeteaseApi(client: client)
-        player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
+        Self.dropBilibili()
+        player = Player(api: api, streams: Streams(api: api, qq: qq, providers: providers))
         sync = PlatformSync(api: api, qq: qq)
         importer = ImportCenter(self)
         sleep.attach(player)
@@ -170,7 +168,6 @@ final class AppModel {
         ready = true
         if await qq.loggedIn { qqAccount = await qq.account() }
         await refresh()
-        biliAccount = await bili.account()
     }
 
     func refresh() async {
@@ -297,7 +294,14 @@ final class AppModel {
     }
 
     func logoutQq() async { await qq.logout(); qqAccount = nil; qqPlaylists = [] }
-    func logoutBili() async { await bili.logout(); biliAccount = nil }
+
+    /// 6.54 took the built-in Bilibili source out: its session goes, and 补全音源 does not become
+    /// 音源智能匹配 (that starts off, as there are no providers yet).
+    private static func dropBilibili() {
+        guard UserDefaults.standard.object(forKey: "biliFallback") != nil || SecureStore.read("bilibili") != nil else { return }
+        SecureStore.delete("bilibili")
+        UserDefaults.standard.removeObject(forKey: "biliFallback")
+    }
 
     func tracks(_ id: String) async throws -> [Song] { QqSong.isQq(id) ? try await qq.playlistTracks(id) : try await api.playlistTracks(id) }
 

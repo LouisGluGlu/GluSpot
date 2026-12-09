@@ -370,10 +370,12 @@ final class Player {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    /// Asks again at the chosen quality and carries on from here.
-    func pickBili(_ track: Int) {
+    /// Plays another candidate the 自定义音源 found for this song, from here, and keeps the choice.
+    func pickSource(_ option: ProviderStore.Option) {
         guard let song = current else { return }
-        Task { await streams.bili.pick(song.id, track); if current?.id == song.id { reloadQuality() } }
+        streams.providers.pick(song.id, option)
+        prefetched = nil
+        reloadQuality()
     }
 
     func reloadQuality() { if current != nil { load(autoplay: wantsPlay, from: livePositionMs) } }
@@ -421,10 +423,12 @@ final class Player {
         base = 0
         itemDurationMs = 0
         flac = nil
-        flacTask = s.type.lowercased() == "flac" ? Task { await FlacSource.open(s.url) } : nil
-        // Bilibili's audio is a fragmented MP4 sent as plain bytes, from servers that ask who is asking.
-        let item = s.headers.isEmpty ? AVPlayerItem(url: s.url)
-            : AVPlayerItem(asset: AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": s.headers, AVURLAssetOverrideMIMETypeKey: "audio/mp4"]))
+        flacTask = s.type.lowercased() == "flac" && s.headers.isEmpty ? Task { await FlacSource.open(s.url) } : nil
+        // A 自定义音源 may need headers sent along, and may name a container its server does not.
+        var options: [String: Any] = [:]
+        if !s.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = s.headers }
+        if let mime = s.mime { options[AVURLAssetOverrideMIMETypeKey] = mime }
+        let item = options.isEmpty ? AVPlayerItem(url: s.url) : AVPlayerItem(asset: AVURLAsset(url: s.url, options: options))
         attach(item)
         durationWatch = item.observe(\.duration) { [weak self] item, _ in
             let d = item.duration.seconds

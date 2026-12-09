@@ -614,17 +614,18 @@ private struct SeekBar: View {
 /// The quality the service actually granted; tapping it offers the others.
 private struct QualityBadge: View {
     @Environment(Player.self) private var player
-    @State private var tracks: [BiliStream] = []
+    @State private var options: [ProviderStore.Option] = []
 
     var body: some View {
         @Bindable var player = player
         if let s = player.stream {
             Menu {
-                if s.level == "bili" {
-                    Section("哔哩哔哩音轨") {
-                        ForEach(tracks) { t in
-                            Button { Haptics.confirm(); player.pickBili(t.id) } label: {
-                                Label("\(t.label) · \(t.bandwidth / 1000) kbps", systemImage: t.label == s.type ? "checkmark" : "")
+                if !s.provider.isEmpty, options.count > 1 {
+                    Section("自定义音源候选") {
+                        let chosen = player.current.flatMap { player.streams.providers.picked($0.id) }
+                        ForEach(options) { o in
+                            Button { Haptics.confirm(); player.pickSource(o) } label: {
+                                Label("\(o.candidate.title) · \(o.providerName) · \(Int(o.score)) 分", systemImage: o.id == chosen ? "checkmark" : "")
                             }
                         }
                     }
@@ -633,12 +634,12 @@ private struct QualityBadge: View {
                     Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }.pickerStyle(.inline).labelsHidden()
                 }
             } label: {
-                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + (s.level == "bili" ? s.type : s.type.uppercased())) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
+                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.primary)
                     .padding(.horizontal, 12).frame(height: 30).glassEffect(.regular.interactive(), in: .capsule)
             }
             .buttonStyle(.plain)
-            .task(id: s.url) { tracks = if let song = player.current { await player.streams.bili.choice(song.id)?.streams ?? [] } else { [] } }
+            .task(id: s.url) { options = player.current.map { player.streams.providers.choices($0.id) } ?? [] }
         }
     }
 }

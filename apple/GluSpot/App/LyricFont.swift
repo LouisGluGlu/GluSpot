@@ -56,5 +56,12 @@ struct AboutRows: View {
                 Button("MiSans 字体知识产权许可协议") { reading = u }.quickLookPreview($reading)
             }
         }
+        if let u = Bundle.main.url(forResource: "QuickJS-ng-LICENSE", withExtension: "txt") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("开源组件")
+                Text("自定义音源的脚本引擎是 QuickJS-ng（MIT 许可）。").font(.caption).foregroundStyle(.secondary)
+            }
+            Button("QuickJS-ng 许可证") { reading = u }.quickLookPreview($reading)
+        }
     }
 }

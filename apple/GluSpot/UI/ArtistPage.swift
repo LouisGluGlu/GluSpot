@@ -189,7 +189,7 @@ struct ArtistPage: View {
     }
 
     @ViewBuilder private func mvs(_ d: ArtistData) -> some View {
-        title("MV · \(d.mvs.count)")
+        title("MV · \(d.mvs.count) · 来源：网易云音乐")
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 12) {
                 ForEach(d.mvs) { mv in
@@ -263,7 +263,7 @@ private struct ArtistHeader: View {
     let playing: (Int) -> Void
 
     var body: some View {
-        let still = data.head?.cover ?? "", own = data.names.isDisjoint(with: (player.current?.artist ?? "").split(whereSeparator: { "/,、&".contains($0) }).map { BiliMatch.norm(String($0)) })
+        let still = data.head?.cover ?? "", own = data.names.isDisjoint(with: (player.current?.artist ?? "").split(whereSeparator: { "/,、&".contains($0) }).map { SourceMatch.norm(String($0)) })
             ? nil : MvMatch.of(player.current?.title ?? "", data.mvs)
         Color.clear
             .overlay { AsyncImage(url: Art.sized(still.isEmpty ? data.info?.avatar ?? "" : still, 1000)) { $0.resizable().scaledToFill() } placeholder: { Color.clear } }
@@ -461,7 +461,7 @@ private struct MvViewer: View {
             else { VideoBox(player: av).ignoresSafeArea() }
             HStack(spacing: 10) {
                 Button("关闭", systemImage: "xmark") { dismiss() }.labelStyle(.iconOnly).frame(width: 44, height: 44).glassEffect(.regular.interactive(), in: .circle)
-                Text(mv.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) { Text(mv.name).font(.system(size: 16, weight: .semibold)).lineLimit(1); Text("来源：网易云音乐").font(.system(size: 11)).opacity(0.7) }
             }
             .foregroundStyle(.white).buttonStyle(.plain).padding(.horizontal, 12).padding(.top, 8)
         }

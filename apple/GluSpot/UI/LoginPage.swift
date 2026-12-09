@@ -74,33 +74,6 @@ struct LoginPage: View {
                     }
                 }
             }
-        case .bili: await bili()
-        }
-    }
-
-    private func bili() async {
-        do {
-            let code = try await model.bili.qrStart()
-            qr = Self.code(code.url)
-            text = "用哔哩哔哩 App 扫码登录"
-            while !Task.isCancelled {
-                try await Task.sleep(for: .seconds(2))
-                guard let state = try? await model.bili.qrPoll(code.key) else { continue }
-                switch state {
-                case .waiting: break
-                case .scanned: text = "已扫码，请在手机上确认"
-                case .expired: text = "二维码已过期"; expired = true; return
-                case .confirmed:
-                    text = "登录成功"
-                    let model = model
-                    Task { model.biliAccount = await model.bili.account(); model.login = nil }
-                    return
-                }
-            }
-        } catch {
-            if Task.isCancelled { return }
-            text = error.localizedDescription
-            expired = true
         }
     }
 
