@@ -204,8 +204,82 @@ public sealed partial class ListScaffold : Grid
         g.Loaded += (_, _) => Fade();
     }
 
+    private Grid? _header;
+
+    /// <summary>The header's height: a little over half the pane below the tab bar, at most 420 (MacArtistPage.page).</summary>
+    public double HeaderHeight => Math.Min(420, Math.Max(0, ActualHeight - TopInset) * 0.56) + TopInset;
+
+    public event Action? HeaderResized;
+
+    /// <summary>A picture across the top, under the tab bar, behind the page (the artist's still and videos), fading
+    /// into whatever is behind the page toward its bottom, and carried up as the page scrolls.</summary>
+    /// <summary>The header's mask down its height, as (place, opacity).</summary>
+    public static readonly (float At, double Keep)[] HeaderMask = [(0f, 1.0), (0.5f, 0.95), (0.78f, 0.5), (1f, 0.0)];
+
+    public void Header(FrameworkElement backdrop, FrameworkElement? over = null)
+    {
+        if (_header is not null) Children.Remove(_header);
+        var g = new Grid { VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
+        // As the cover stream: the picture is drawn only through an alpha mask, its own copy too faint to see.
+        var holder = new Grid { Opacity = 0.004 };
+        holder.Children.Add(backdrop);
+        g.Children.Add(holder);
+        var masked = new Grid();
+        g.Children.Add(masked);
+        // What masks itself (the videos, drawn frame by frame) goes over it as it is.
+        if (over is not null) g.Children.Add(over);
+        g.Loaded += (_, _) =>
+        {
+            try
+            {
+                var c = CompositionTarget.GetCompositorForCurrentThread();
+                var surface = c.CreateVisualSurface();
+                surface.SourceVisual = ElementCompositionPreview.GetElementVisual(backdrop);
+                var source = c.CreateSurfaceBrush(surface);
+                source.Stretch = CompositionStretch.None;
+                source.HorizontalAlignmentRatio = 0;
+                source.VerticalAlignmentRatio = 0;
+                var mask = c.CreateLinearGradientBrush();
+                mask.StartPoint = new Vector2(0.5f, 0);
+                mask.EndPoint = new Vector2(0.5f, 1);
+                foreach (var (at, keep) in HeaderMask)
+                    mask.ColorStops.Add(c.CreateColorGradientStop(at, global::Windows.UI.Color.FromArgb((byte)Math.Round(keep * 255), 255, 255, 255)));
+                var brush = c.CreateMaskBrush();
+                brush.Source = source;
+                brush.Mask = mask;
+                var sprite = c.CreateSpriteVisual();
+                sprite.Brush = brush;
+                ElementCompositionPreview.SetElementChildVisual(masked, sprite);
+                void Fit(global::Windows.Foundation.Size n)
+                {
+                    var size = new Vector2((float)n.Width, (float)n.Height);
+                    surface.SourceSize = size;
+                    sprite.Size = size;
+                }
+                g.SizeChanged += (_, e) => Fit(e.NewSize);
+                Fit(new global::Windows.Foundation.Size(g.ActualWidth, g.ActualHeight));
+            }
+            catch (Exception e) { CrashLog.Write("header mask", e); }
+        };
+        _header = g;
+        Children.Insert(0, g);
+        void Size()
+        {
+            g.Height = HeaderHeight;
+            HeaderResized?.Invoke();
+        }
+        SizeChanged += (_, _) => Size();
+        Size();
+        Fade();
+    }
+
     private void Fade()
     {
+        if (_header is not null)
+        {
+            var y = Math.Min(_scroll.VerticalOffset, _header.Height);
+            _header.Translation = new Vector3(0, (float)-y, 0);
+        }
         if (_stream is null) return;
         var away = Math.Clamp(_scroll.VerticalOffset / 260, 0, 1);
         _stream.Opacity = 1 - away;

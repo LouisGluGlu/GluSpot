@@ -1,3 +1,4 @@
+using GluSpot.Core.Library;
 using GluSpot.Core.Net;
 using Microsoft.UI;
 using Microsoft.UI.Text;
@@ -45,6 +46,18 @@ public static class ArtistPages
         words.Children.Add(alias);
         head.Children.Add(words);
         col.Children.Add(head);
+        // The header: their wide picture, and their videos playing silently over it (MacArtistHeader); the photo and
+        // name sit at its foot.
+        var still = new CoverView("", 0, 1000) { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch };
+        var backdrop = new Grid();
+        backdrop.Children.Add(still);
+        var videos = new Grid();
+        page.Header(backdrop, videos);
+        void Foot() => head.Margin = new Thickness(4, Math.Max(8, page.HeaderHeight - ListScaffold.TopInset - 12 - 116 - 14 - (pane == Pane.Right ? 56 : 0)), 0, 0);
+        page.HeaderResized += Foot;
+        Foot();
+        MvReel? reel = null;
+        IReadOnlyList<Song> songs = [];
         var facts = Ui.Text("", 13, null, Ink.Secondary);
         facts.Margin = new Thickness(4, 0, 0, 0);
         col.Children.Add(facts);
@@ -60,15 +73,46 @@ public static class ArtistPages
             body.Tag = true;
             try
             {
+                var heading = Try(() => App.Netease.ArtistHeadAsync(id, cts.Token));
+                var listing = Videos(id, cts.Token);
                 var (info, hot) = await App.Netease.ArtistAsync(id, cts.Token);
+                songs = hot;
                 photo.Url = info.Avatar;
+                still.Url = info.Avatar;
                 title.Text = info.Name.Length > 0 ? info.Name : name;
                 alias.Text = string.Join(" · ", info.Alias);
                 alias.Visibility = info.Alias.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
                 facts.Text = $"{info.SongCount} 首歌曲 · {info.AlbumCount} 张专辑";
-                page.Stream(ListScaffold.Arts(hot));
                 body.Children.Clear();
                 if (hot.Count > 0) Songs(body, hot, pane);
+                var head2 = await heading;
+                if (head2 is not null)
+                {
+                    if (head2.Cover.Length > 0) still.Url = head2.Cover;
+                    facts.Text = string.Join(" · ", head2.Roles.Take(2).Append($"{info.SongCount} 首歌曲").Append($"{info.AlbumCount} 张专辑"));
+                }
+                var mvs = await listing;
+                if (mvs.Count > 0)
+                {
+                    facts.Text += $" · {mvs.Count} 支 MV";
+                    Mvs(body, mvs, page);
+                    reel = new MvReel(mvs.Take(50).ToList(), () => songs) { Held = () => App.Window?.PlayerShown == true || MvViewerOpen, Mask = ListScaffold.HeaderMask };
+                    videos.Children.Add(reel);
+                    // Once a video shows, the still under it goes: through the video's fading foot it showed as a ghost.
+                    still.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(900) };
+                    reel.Covering += () => still.Opacity = 0;
+                    reel.Ended += () => still.Opacity = 1;
+                    void Own()
+                    {
+                        var s = App.Playback.Current;
+                        var mine = s is not null && s.Artist.Split(['/', ',', '、', '&']).Select(x => Charts.Norm(x.Trim())).Contains(Charts.Norm(info.Name));
+                        reel.Feature(mine ? MvMatch.Of(s!.Title, mvs) : null);
+                    }
+                    Own();
+                    App.Playback.StateChanged += OnSong;
+                    page.Unloaded += (_, _) => App.Playback.StateChanged -= OnSong;
+                    void OnSong(object? o, EventArgs e) => page.DispatcherQueue.TryEnqueue(Own);
+                }
                 var albums = await Try(() => App.Netease.ArtistAlbumsAsync(id, cts.Token)) ?? [];
                 if (albums.Count > 0) Albums(body, albums);
                 var bio = await Try(() => App.Netease.ArtistIntroAsync(id, cts.Token)) ?? "";
@@ -83,6 +127,54 @@ public static class ArtistPages
             }
         };
         return page;
+    }
+
+    public static bool MvViewerOpen;
+
+    /// <summary>Every one of their videos, a page of 50 at a time.</summary>
+    private static async Task<IReadOnlyList<Mv>> Videos(string id, CancellationToken ct)
+    {
+        var all = new List<Mv>();
+        try
+        {
+            for (var offset = 0; offset < 500;)
+            {
+                var (page, more) = await App.Netease.ArtistMvsAsync(id, offset, ct);
+                all.AddRange(page.Where(m => all.All(x => x.Id != m.Id)));
+                offset += page.Count;
+                if (!more || page.Count == 0) break;
+            }
+        }
+        catch (Exception e) when (e is NcmException or HttpRequestException) { }
+        return all;
+    }
+
+    /// <summary>MV · n: their videos in a row; one opens over the window with its sound.</summary>
+    private static void Mvs(StackPanel body, IReadOnlyList<Mv> mvs, FrameworkElement page)
+    {
+        body.Children.Add(Title($"MV · {mvs.Count}"));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        foreach (var m in mvs.Take(30))
+        {
+            var tile = new StackPanel { Width = 240, Spacing = 4, Background = new SolidColorBrush(Colors.Transparent) };
+            tile.Children.Add(new CoverView(m.Still, 14, 500) { Width = 240, Height = 135 });
+            tile.Children.Add(Ui.Text(m.Name, 13, FontWeights.Medium));
+            var t = TimeSpan.FromMilliseconds(m.DurationMs);
+            tile.Children.Add(Ui.Text($"{(int)t.TotalMinutes}:{t.Seconds:00}", 12, null, Ink.Secondary));
+            var mv = m;
+            Ui.Pressable(tile, () =>
+            {
+                if (page.XamlRoot is null) return;
+                MvViewerOpen = true;
+                MvViewer.Open(mv, page.XamlRoot, () => MvViewerOpen = false);
+            });
+            row.Children.Add(tile);
+        }
+        body.Children.Add(new ScrollViewer
+        {
+            Content = row, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        });
     }
 
     private static async Task<T?> Try<T>(Func<Task<T>> load) where T : class

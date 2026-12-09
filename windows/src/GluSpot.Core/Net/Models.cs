@@ -137,3 +137,9 @@ public sealed record SearchSuggestions(IReadOnlyList<string> Words, IReadOnlyLis
 public sealed record SuggestedSong(string Id, string Title, string Artist);
 
 public sealed record SuggestedAlbum(string Id, string Name, string Artist);
+
+/// <summary>An artist's video (apple Artists.swift Mv): its 16:9 still and length.</summary>
+public sealed record Mv(string Id, string Name, string Still, int DurationMs);
+
+/// <summary>The artist page's header picture and what the artist does (歌手、词曲作者 …).</summary>
+public sealed record ArtistHead(string Cover, IReadOnlyList<string> Roles);

@@ -602,9 +602,10 @@ public sealed partial class SearchPage : Grid
                 Choose(_chosen <= 0 ? _choices.Count - 1 : _chosen - 1);
                 e.Handled = true;
                 break;
-            case global::Windows.System.VirtualKey.Escape when open:
+            case global::Windows.System.VirtualKey.Escape:
+                // Also one still on its way: it must not open after Esc.
                 Hide();
-                e.Handled = true;
+                e.Handled = open;
                 break;
             case global::Windows.System.VirtualKey.Enter:
                 if (open && _chosen >= 0) _choices[_chosen].Take();

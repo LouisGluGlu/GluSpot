@@ -428,6 +428,9 @@ public sealed partial class MainWindow : Window
         return page;
     }
 
+    /// <summary>The player page is up (the artist header's videos wait under it).</summary>
+    public bool PlayerShown => Player.IsOpen;
+
     public void SelectTab(int i)
     {
         // Re-selecting the current tab returns to its top.

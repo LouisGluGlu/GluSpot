@@ -210,6 +210,35 @@ public sealed class NeteaseApi(NcmClient client)
         return (info, b.List("hotSongs").Select(ParseSong).ToList());
     }
 
+    /// <summary>The header's wide picture and the roles under the name (apple Artists.swift artistHead).</summary>
+    public async Task<ArtistHead> ArtistHeadAsync(string id, CancellationToken ct = default)
+    {
+        var d = Ok(await Client.RequestAsync("/api/artist/head/info/get", new() { ["id"] = id }, ct: ct)).Obj("data");
+        var a = d.Obj("artist");
+        var roles = d.Obj("identify").Str("imageDesc").Split(['、', ',', '，'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        return new ArtistHead(Art.Https(a.Str("cover").Length > 0 ? a.Str("cover") : a.Str("avatar")), roles);
+    }
+
+    /// <summary>A page of the artist's videos, newest first.</summary>
+    public async Task<(IReadOnlyList<Mv> Mvs, bool More)> ArtistMvsAsync(string id, int offset, CancellationToken ct = default)
+    {
+        var b = Ok(await Client.RequestAsync("/api/artist/mvs", new() { ["artistId"] = id, ["limit"] = 50, ["offset"] = offset, ["total"] = true }, NcmClient.Crypto.Weapi, ct));
+        var mvs = b.List("mvs").Select(o => new Mv(o.Str("id"), o.Str("name"),
+            Art.Https(o.Str("imgurl16v9").Length > 0 ? o.Str("imgurl16v9") : o.Str("imgurl")), o.Int("duration"))).ToList();
+        return (mvs, b["hasMore"]?.GetValue<bool>() ?? false);
+    }
+
+    /// <summary>An MP4 at most 1080 high; the address expires.</summary>
+    public async Task<string?> MvUrlAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            var url = Ok(await Client.RequestAsync("/api/song/enhance/play/mv/url", new() { ["id"] = id, ["r"] = 1080 }, NcmClient.Crypto.Weapi, ct)).Obj("data").Str("url");
+            return url.Length > 0 ? Art.Https(url) : null;
+        }
+        catch (NcmException) { return null; }
+    }
+
     public async Task<IReadOnlyList<Album>> ArtistAlbumsAsync(string id, CancellationToken ct = default) =>
         Ok(await Client.RequestAsync($"/api/artist/albums/{id}", new() { ["limit"] = 30, ["offset"] = 0, ["total"] = true }, NcmClient.Crypto.Weapi, ct))
             .List("hotAlbums").Select(o => new Album(o.Str("id"), o.Str("name"), Art.Https(o.Str("picUrl")), o.Long("publishTime"), o.Int("size"))).ToList();
