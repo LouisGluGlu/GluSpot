@@ -795,6 +795,7 @@ public sealed partial class PlayerPage : UserControl
             CoverImage.Source = Format.Cover(_coverUrl ?? "", 800);
             HeaderImage.Source = Format.Cover(_coverUrl ?? "", 120);
         }
+        Moving(song, p.IsPlaying);
         if (Effective == PlayerLayout.Queue) ShowQueue();
         if (_wall)
         {
@@ -803,6 +804,31 @@ public sealed partial class PlayerPage : UserControl
             else Wall.Now(song);
         }
         Wake();
+    }
+
+    // The moving cover (phone PlayerPage.motion): NetEase's looping video for the song, over the cover, while signed in.
+
+    private LoopVideo? _movie;
+    private string? _movieFor;
+
+    private async void Moving(Song? song, bool playing)
+    {
+        var moving = playing && IsOpen;
+        if (song?.Id == _movieFor)
+        {
+            if (_movie is not null) _movie.Playing = moving;
+            return;
+        }
+        _movieFor = song?.Id;
+        if (_movie is { } old)
+        {
+            _movie = null;
+            old.Opacity = 0;
+            Later(300, () => { old.Stop(); (old.Parent as Panel)?.Children.Remove(old); });
+        }
+        if (await LoopVideo.UrlAsync(song) is not { } url || _movieFor != song?.Id || Cover.Child is not Grid holder) return;
+        _movie = new LoopVideo(url) { Playing = App.Playback.IsPlaying && IsOpen };
+        holder.Children.Insert(holder.Children.IndexOf(CoverImage) + 1, _movie);
     }
 
     // 私人漫游 and 私人 DJ

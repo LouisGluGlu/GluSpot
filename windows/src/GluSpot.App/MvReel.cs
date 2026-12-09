@@ -435,3 +435,83 @@ public static class MvViewer
         player.Source = MediaSource.CreateFromUri(new Uri(url));
     }
 }
+
+/// <summary>A short video looping silently over a cover (the phone's LoopVideo: NetEase's moving covers), filling it; it
+/// fades in once its first frame is there, and plays only while the song does.</summary>
+public sealed partial class LoopVideo : Grid
+{
+    private readonly MediaPlayer _player = new() { IsMuted = true, IsLoopingEnabled = true, AutoPlay = false, IsVideoFrameServerEnabled = true };
+    private readonly CanvasControl _canvas = new() { IsHitTestVisible = false };
+    private CanvasRenderTarget? _frame;
+    private bool _has;
+    private int _queued;
+    private bool _playing;
+
+    private static readonly Dictionary<string, string> Known = [];
+
+    /// <summary>The song's moving cover (NetEase, signed in), asked once per song; null when it has none.</summary>
+    public static async Task<string?> UrlAsync(Song? song)
+    {
+        if (song is null || App.Account is null || GluSpot.Core.Library.Dj.IsVoice(song.Id) || !long.TryParse(song.Id, out _)) return null;
+        if (!Known.TryGetValue(song.Id, out var url))
+        {
+            url = await App.Netease.DynamicCoverAsync(song.Id) ?? "";
+            Known[song.Id] = url;
+        }
+        return url.Length > 0 ? url : null;
+    }
+
+    public LoopVideo(string url)
+    {
+        IsHitTestVisible = false;
+        Opacity = 0;
+        OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(700) };
+        _player.CommandManager.IsEnabled = false;
+        _player.AudioCategory = MediaPlayerAudioCategory.Movie;
+        Children.Add(_canvas);
+        _player.VideoFrameAvailable += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref _queued, 1) == 0) DispatcherQueue.TryEnqueue(() => { _queued = 0; _canvas.Invalidate(); });
+        };
+        _canvas.Draw += (sender, args) =>
+        {
+            var s = _player.PlaybackSession;
+            int vw = (int)s.NaturalVideoWidth, vh = (int)s.NaturalVideoHeight;
+            float w = (float)sender.ActualWidth, h = (float)sender.ActualHeight;
+            if (vw <= 0 || vh <= 0 || w <= 0 || h <= 0) return;
+            if (_frame is null || (int)_frame.SizeInPixels.Width != vw || (int)_frame.SizeInPixels.Height != vh)
+            {
+                _frame?.Dispose();
+                _frame = new CanvasRenderTarget(sender.Device, vw, vh, 96);
+                _has = false;
+            }
+            try { _player.CopyFrameToVideoSurface(_frame); _has = true; } catch (Exception) { }
+            if (!_has) return;
+            // Filling the square: the middle of the picture.
+            var scale = Math.Max(w / vw, h / vh);
+            float dw = vw * scale, dh = vh * scale;
+            args.DrawingSession.DrawImage(_frame, new global::Windows.Foundation.Rect((w - dw) / 2, (h - dh) / 2, dw, dh), new global::Windows.Foundation.Rect(0, 0, vw, vh));
+            if (Opacity == 0) Opacity = 1;
+        };
+        _player.MediaOpened += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_playing) _player.Play(); });
+        _player.Source = MediaSource.CreateFromUri(new Uri(url));
+        Unloaded += (_, _) => Stop();
+    }
+
+    public bool Playing
+    {
+        set
+        {
+            _playing = value;
+            if (value) _player.Play();
+            else _player.Pause();
+        }
+    }
+
+    public void Stop()
+    {
+        _player.Pause();
+        _player.Source = null;
+        _canvas.RemoveFromVisualTree();
+    }
+}

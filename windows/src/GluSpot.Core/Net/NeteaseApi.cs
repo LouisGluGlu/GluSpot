@@ -410,6 +410,21 @@ public sealed class NeteaseApi(NcmClient client)
         return new LyricSource(Merged("yrc"), Merged("lrc"), word.Length == 0 ? Merged("tlyric") : word);
     }
 
+    /// <summary>The song's moving cover (a short looping video, signed in), or null (apple Dj.swift dynamicCover).</summary>
+    public async Task<string?> DynamicCoverAsync(string id, CancellationToken ct = default)
+    {
+        if (!long.TryParse(id, out var n)) return null;
+        try
+        {
+            var b = await Client.RequestAsync("/api/songplay/dynamic-cover", new() { ["songId"] = n }, ct: ct);
+            if (b.Int("code") != 200) return null;
+            var d = b.Obj("data");
+            var url = d.Str("videoPlayUrl").Length > 0 ? d.Str("videoPlayUrl") : d.Str("url");
+            return url.Length > 0 ? Art.Https(url) : null;
+        }
+        catch (NcmException) { return null; }
+    }
+
     /// <summary>NetEase's own chorus start (ms), or null.</summary>
     public async Task<int?> ChorusStartMsAsync(string id, CancellationToken ct = default)
     {

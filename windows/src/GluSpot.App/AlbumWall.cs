@@ -67,6 +67,7 @@ public sealed partial class AlbumWall : Grid
         public required ScaleTransform Scale { get; init; }
         public required Border Shade { get; init; }
         public List<(WallFill Fill, Border Cover)> Fills { get; } = [];
+        public LoopVideo? Movie;
     }
 
     public event EventHandler<WallAlbum>? AlbumTapped;
@@ -127,6 +128,7 @@ public sealed partial class AlbumWall : Grid
         var changed = s?.Id != _song?.Id;
         _song = s;
         if (changed) Follow(jump: false);
+        foreach (var r in _risers) if (r.Movie is not null) r.Movie.Playing = App.Playback.IsPlaying;
     }
 
     /// <summary>One album per tile; a song not yet played counts once.</summary>
@@ -250,11 +252,21 @@ public sealed partial class AlbumWall : Grid
         }
         _world.Children.Add(box);
         _risers.Add(r);
+        // A moving cover plays in the playing album's block (the phone's wall).
+        if (t.Album == Mine && _song is { } song) Moving(r, song);
         return r;
+    }
+
+    private async void Moving(Riser r, Song song)
+    {
+        if (await LoopVideo.UrlAsync(song) is not { } url || !_risers.Contains(r) || r.Movie is not null) return;
+        r.Movie = new LoopVideo(url) { Playing = App.Playback.IsPlaying };
+        r.Box.Children.Insert(1, r.Movie);
     }
 
     private void Close(Riser r)
     {
+        r.Movie?.Stop();
         _world.Children.Remove(r.Box);
         foreach (var (_, c) in r.Fills) _world.Children.Remove(c);
     }
