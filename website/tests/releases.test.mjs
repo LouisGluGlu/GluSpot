@@ -101,3 +101,11 @@ test("API errors keep downloads on the release list instead of an old pinned bui
     assert.deepEqual(await loadLatestReleases({ fetchImpl }), RELEASES_FALLBACK);
   }
 });
+
+test("Windows files may carry the commit last, as 6.53's do", () => {
+  const assets = [file("GluSpot-6.53-Setup-x64-4ef061a.exe"), file("GluSpot-6.53-Setup-x64-4ef061a.exe.sha256", 101),
+    file("GluSpot-6.53-windows-x64-4ef061a.zip", 200), ...APPLE_ANDROID("6.53")];
+  const selected = selectLatestRelease([release("6.52"), release("6.53", { prerelease: false, assets })]);
+  assert.equal(selected.version, "6.53");
+  assert.equal(selected.file.name, "GluSpot-6.53-Setup-x64-4ef061a.exe");
+});

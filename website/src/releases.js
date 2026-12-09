@@ -7,7 +7,7 @@ export const RELEASE_FALLBACK = { version: null, url: `${REPO}/releases`, file: 
 // all of that platform's files are uploaded. The first pattern is the file the
 // download button fetches directly.
 export const PLATFORM_FILES = {
-  windows: [/^GluSpot-.*-Setup-x64\.exe$/i, /^GluSpot-.*-windows-x64\.zip$/i],
+  windows: [/^GluSpot-.*-Setup-x64(?:-[0-9a-f]{7,40})?\.exe$/i, /^GluSpot-.*-windows-x64(?:-[0-9a-f]{7,40})?\.zip$/i],
   macos: [/^GluSpot-.*-macos-[\w-]+\.dmg$/i],
   ios: [/^GluSpot-.*-ios-[\w-]+\.ipa$/i],
   android: [/^GluSpot-.*-android-[\w-]+\.apk$/i],
