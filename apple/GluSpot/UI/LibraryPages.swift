@@ -496,13 +496,11 @@ struct SearchPage: View {
         async let people = (try? await model.api.searchArtists(q, limit: 3)) ?? []
         let lists = await [(name: "netease", songs: netease), (name: "qq", songs: qq), (name: "apple", songs: apple), (name: "kugou", songs: kugou)]
         if Task.isCancelled { return }
-        let k = BiliMatch.norm(q)
-        let who = await people.first { a in
-            let n = BiliMatch.norm(a.name)
-            return n == k || a.alias.contains { BiliMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
-        }
+        let found = await people
         if Task.isCancelled { return }
-        withAnimation(.appleSmooth) { artist = who; results = MoreSearch.merge(lists, signedIn: model.signedIn) }
+        let rows = MoreSearch.merge(lists, signedIn: model.signedIn, query: q)
+        let who = MoreSearch.singer(q, found, rows)
+        withAnimation(.appleSmooth) { artist = who; results = rows }
         busy = false
     }
 }

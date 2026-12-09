@@ -154,7 +154,8 @@ struct LyricService: Sendable {
     func neteaseTwin(_ song: Song) async -> String? {
         let hits = (try? await api.search([song.title, song.artist].filter { !$0.isEmpty }.joined(separator: " "))) ?? []
         var best: String?, top = 2
-        for h in hits.prefix(10) where Self.sameArtist(song.artist, h.artist) {
+        // Stricter than sameArtist: a fan account (田馥甄的小迷妹) or another version (稻香(治愈版)) is not it.
+        for h in hits.prefix(10) where TrackMatch.sameSinger(song.artist, h.artist) && TrackMatch.sameVersion(song.title, h.title) {
             let s = Self.score(song, h.title, h.artist, h.durationMs)
             if s > top { best = h.id; top = s }
         }

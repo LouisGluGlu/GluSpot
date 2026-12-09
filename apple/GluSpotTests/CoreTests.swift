@@ -350,6 +350,48 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Hans.of("周杰倫"), "周杰伦")
     }
 
+    /// Windows MoreSearchTests: the original that several platforms put near the top leads, versions keep their own
+    /// row, the copy that plays is the singer most platforms name, and a title's namesake is no singer card.
+    func testSearchRanking() {
+        func s(_ id: String, _ t: String, _ a: String) -> Song { Song(id: id, title: t, artist: a, album: "", artworkUrl: "", durationMs: 240_000, playable: nil) }
+        let north = MoreSearch.merge([(name: "netease", songs: [s("1", "一路向北", "李风风"), s("2", "一路向北 (钢琴版)", "纪钧瀚"), s("3", "一路向北", "冷漠")]),
+                                      (name: "qq", songs: [s("qq:a::1", "一路向北", "周杰伦"), s("qq:b::2", "一路向北", "冷漠")]),
+                                      (name: "apple", songs: [s("am:1", "一路向北", "周杰伦"), s("am:2", "一路向北", "冷漠")]),
+                                      (name: "kugou", songs: [s("kg:1", "一路向北", "周杰伦")])], signedIn: [], query: "一路向北")
+        XCTAssertEqual(north.prefix(3).map(\.song.artist), ["周杰伦", "冷漠", "李风风"])
+        XCTAssertEqual(north[0].platforms, ["qq", "apple", "kugou"])
+        XCTAssertEqual(MoreSearch.merge([(name: "netease", songs: [s("1", "A", "x"), s("2", "B", "y")]),
+                                         (name: "qq", songs: [s("qq:c::3", "C", "z"), s("qq:d::4", "D", "w")])], signedIn: []).map(\.song.title),
+                       ["A", "C", "B", "D"])
+
+        let lucky = [(name: "netease", songs: [s("1", "小幸运 (催泪版)", "cici_"), s("2", "小幸运", "胡夏")]),
+                     (name: "qq", songs: [s("qq:a::1", "小幸运", "田馥甄"), s("qq:b::2", "小幸运 (催泪版)", "cici_")]),
+                     (name: "apple", songs: [s("am:1", "小幸运 (催泪版)", "cici_"), s("am:2", "小幸运", "田馥甄")]),
+                     (name: "kugou", songs: [s("kg:1", "小幸运", "田馥甄"), s("kg:2", "小幸运 (催泪版)", "cici_")])]
+        XCTAssertEqual(MoreSearch.merge(lucky, signedIn: [], query: "小幸运")[0].song.artist, "田馥甄")
+        XCTAssertEqual(MoreSearch.merge(Array(lucky.prefix(2)), signedIn: [], query: "小幸运 催泪版")[0].song.artist, "cici_")
+
+        let rice = MoreSearch.merge([(name: "netease", songs: [s("1", "稻香(治愈版)", "周杰伦. / 街道办GDC"), s("2", "稻香", "周杰伦.")]),
+                                     (name: "qq", songs: [s("qq:a::1", "稻香", "周杰伦")]), (name: "apple", songs: [s("am:1", "稻香", "周杰倫")]),
+                                     (name: "kugou", songs: [s("kg:1", "稻香", "周杰伦")])], signedIn: ["netease"], query: "稻香")
+        XCTAssertEqual(rice[0].song.title, "稻香")
+        XCTAssertFalse(["1", "2"].contains(rice[0].song.id))
+
+        func who(_ n: String, _ alias: [String] = []) -> ArtistInfo { ArtistInfo(id: n.count, name: n, avatar: "", alias: alias, songCount: 0, albumCount: 0) }
+        XCTAssertNil(MoreSearch.singer("一路向北", [who("星小北", ["一路向北"]), who("一路向北")], north))
+        XCTAssertEqual(MoreSearch.singer("周杰伦", [who("周杰伦")], north)?.name, "周杰伦")
+
+        XCTAssertTrue(TrackMatch.sameSinger("邓紫棋", "G.E.M.邓紫棋"))
+        XCTAssertTrue(TrackMatch.sameSinger("周杰倫", "周杰伦"))
+        XCTAssertTrue(TrackMatch.sameSinger("周杰伦", "林俊杰 / 周杰伦"))
+        XCTAssertFalse(TrackMatch.sameSinger("田馥甄", "田馥甄的小迷妹"))
+        XCTAssertFalse(TrackMatch.sameSinger("周杰伦", "李风风"))
+        XCTAssertTrue(TrackMatch.sameVersion("稻香", "稻香"))
+        XCTAssertFalse(TrackMatch.sameVersion("稻香", "稻香(治愈版)"))
+        XCTAssertFalse(TrackMatch.sameVersion("晴天", "晴天 (Live)"))
+        XCTAssertFalse(TrackMatch.sameVersion("一路向北", "一路向北 (钢琴版)"))
+    }
+
     /// BiliMatchTest.signingHelpers.
     func testBiliHelpers() {
         XCTAssertEqual(Bilibili.enc("a b~c/d"), "a%20b~c%2Fd")
