@@ -25,6 +25,8 @@ struct PlayerBackdrop: View {
                 .animation(.easeInOut(duration: 1.5), value: player.tint)
         case .dynamic:
             BlobBackground(pool: player.pool, dark: dark, moving: player.playing)
+        case .none:
+            Color(dark ? Ambient.darkBase : Ambient.lightBase)
         }
     }
 }

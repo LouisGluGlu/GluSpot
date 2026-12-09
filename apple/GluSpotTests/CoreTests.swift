@@ -755,6 +755,19 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(j.order.prefix(6).filter { $0 == later }.count, 1)
     }
 
+    func testBackgroundNone() {
+        // 无 is stored as "none", next to the desktop's names, and is neither 纯色 nor 灵动.
+        XCTAssertEqual(Background(rawValue: "none"), Background.none)
+        XCTAssertFalse(Background.none.solidFamily)
+        XCTAssertEqual(Background.none.family, .none)
+        // The pickers: 纯色 starts with 随副歌变色 on; staying in 纯色 keeps 随副歌变色 as it was.
+        XCTAssertEqual(Background.none.with(.solid), .sea)
+        XCTAssertEqual(Background.solid.with(.solid), .solid)
+        XCTAssertEqual(Background.sea.with(.none), Background.none)
+        XCTAssertEqual(Background.dynamic.with(.dynamic), .dynamic)
+        XCTAssertEqual(Background.Family.allCases.map(\.rawValue), ["纯色", "灵动", "无"])
+    }
+
     func testRepeatModeCycle() {
         XCTAssertEqual(RepeatMode.all.next(roaming: false), .shuffle)
         XCTAssertEqual(RepeatMode.shuffle.next(roaming: false), .one)

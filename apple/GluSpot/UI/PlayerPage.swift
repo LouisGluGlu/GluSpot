@@ -90,14 +90,14 @@ struct PlayerPage: View {
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
         .sideSheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
         .sideSheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs).environment(model) }
-        .sideSheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor))) }
+        .sideSheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color(model.neutralAccent(dark: dark) ?? model.followAccent ?? Rgb(hex: model.accentColor))) }
         .sideSheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { close() } }
         .onAppear { Haptics.land() }
         .onDisappear { Haptics.land() }
     }
 
-    /// Only the sea has its own rule; the other two take black on light and white on dark.
+    /// Only the sea has its own rule; the others take black on light and white on dark.
     private func tone(_ turn: Double) -> Rgb {
         let black = Rgb(r: 0.067, g: 0.067, b: 0.067)
         guard model.background == .sea else { return dark ? .white : black }
@@ -291,9 +291,9 @@ struct PlayerPage: View {
             Button("投放与输出", systemImage: "airplayaudio") { routes.open() }
             Button("歌词字体", systemImage: "textformat.size") { fontOpen = true }
             Section {
-                Picker("背景", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-                })) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.menu)
+                Picker("背景", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) })) {
+                    ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu)
                 if model.background.solidFamily {
                     Picker("随副歌变色", selection: $model.background) { Text("开").tag(Background.sea); Text("关").tag(Background.solid) }.pickerStyle(.menu)
                 }
@@ -361,7 +361,7 @@ struct PlayerPage: View {
         ZStack {
             Group {
                 if speaking {
-                    DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle, accent: player.tint ?? Rgb(hex: 0x555555), seed: player.current?.id ?? "")
+                    DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle, accent: model.coverTint ?? Rgb(hex: 0x555555), seed: player.current?.id ?? "")
                 } else {
                     Cover(url: player.current?.artworkUrl ?? "", px: 800, radius: radius)
                         .overlay { if let motion, motion.id == player.current?.id { LoopVideo(url: motion.url, playing: player.playing).clipShape(.rect(cornerRadius: radius, style: .continuous)) } }

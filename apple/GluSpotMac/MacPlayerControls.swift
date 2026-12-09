@@ -158,9 +158,9 @@ struct MacMoreMenu: View {
             Button("歌词与封面来源", systemImage: "arrow.left.arrow.right") { sheet = .sources }
             Button("歌词字体", systemImage: "textformat.size") { sheet = .font }
             Section {
-                Picker("背景", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-                })) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.menu)
+                Picker("背景", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) })) {
+                    ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu)
                 if model.background.solidFamily {
                     Picker("随副歌变色", selection: $model.background) { Text("开").tag(Background.sea); Text("关").tag(Background.solid) }.pickerStyle(.menu)
                 }

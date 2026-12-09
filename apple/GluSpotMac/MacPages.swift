@@ -849,9 +849,9 @@ struct MacSettingsSections: View {
         }
         .onAppear(perform: measure)
         Section("外观") {
-            Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-            }).animation()) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.segmented)
+            Picker("背景样式", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) }).animation()) {
+                ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
             if model.background.solidFamily {
                 Toggle(isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }).animation()) {
                     note("随副歌变色", "副歌到来时背景转为第二种颜色，播放页显示海平面效果；关闭后是固定的封面色")

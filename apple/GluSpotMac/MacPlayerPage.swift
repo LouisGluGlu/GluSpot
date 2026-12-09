@@ -472,10 +472,11 @@ private struct CoverMatch: ViewModifier {
 /// The DJ's face, coloured by the playing cover, in the cover's place.
 private struct MacDjFace: View {
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle,
-               accent: player.tint ?? Rgb(r: 1.0 / 3, g: 1.0 / 3, b: 1.0 / 3), seed: player.current?.id ?? "")
+               accent: model.coverTint ?? Rgb(r: 1.0 / 3, g: 1.0 / 3, b: 1.0 / 3), seed: player.current?.id ?? "")
     }
 }
 

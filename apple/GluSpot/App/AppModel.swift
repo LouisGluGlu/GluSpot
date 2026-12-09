@@ -17,8 +17,19 @@ enum ThemeMode: String, CaseIterable, Identifiable {
 
 enum Background: String {
     case sea = "sea_level", solid = "solid_album", dynamic
+    /// 无: plain #101114 / #F7F7F5, no cover colour anywhere (library, play bar, player page), no chorus change.
+    case none
     /// 纯色 in either form: with 随副歌变色 it is the sea.
-    var solidFamily: Bool { self != .dynamic }
+    var solidFamily: Bool { self == .sea || self == .solid }
+
+    /// 背景样式 as the pickers show it.
+    enum Family: String, CaseIterable, Identifiable { case solid = "纯色", dynamic = "灵动", none = "无"; var id: Self { self } }
+    var family: Family { switch self { case .sea, .solid: .solid; case .dynamic: .dynamic; case .none: .none } }
+    /// The style a picker moves to: 纯色 starts with 随副歌变色 on, as before.
+    func with(_ f: Family) -> Background {
+        guard f != family else { return self }
+        switch f { case .solid: return .sea; case .dynamic: return .dynamic; case .none: return .none }
+    }
     static func stored() -> Background {
         if let s = UserDefaults.standard.string(forKey: "backgroundStyle") { return Background(rawValue: s) ?? .sea }
         return UserDefaults.standard.object(forKey: "seaChange") as? Bool ?? true ? .sea : .solid
@@ -97,8 +108,16 @@ final class AppModel {
     var showTranslation = UserDefaults.standard.object(forKey: "translation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showTranslation, forKey: "translation") }
     }
-    /// Stored with the desktop's names: sea_level, solid_album, dynamic.
+    /// Stored with the desktop's names: sea_level, solid_album, dynamic, none.
     var background = Background.stored() { didSet { UserDefaults.standard.set(background.rawValue, forKey: "backgroundStyle") } }
+    /// The cover's colour for everything that takes it; nothing under 无.
+    var coverTint: Rgb? { background == .none ? nil : player.tint }
+    /// 配色 跟随封面: the cover's colour (nothing under 无).
+    var followAccent: Rgb? { accentMode == "follow" ? coverTint : nil }
+    /// 配色 跟随封面 under 无: near-black on light; a mid grey on dark, since prominent buttons keep white labels.
+    func neutralAccent(dark: Bool) -> Rgb? {
+        accentMode == "follow" && background == .none ? Rgb(hex: dark ? 0x7A7A80 : 0x1C1C1E) : nil
+    }
     /// 纯色: how much of the theme's black (dark) or white (light) goes into the cover colour.
     var solidMix = UserDefaults.standard.object(forKey: "solidMix") as? Double ?? 0.4 {
         didSet { UserDefaults.standard.set(solidMix, forKey: "solidMix") }

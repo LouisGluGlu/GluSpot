@@ -35,9 +35,9 @@ struct RootView: View {
     /// The library takes the cover's colour; with 随副歌变色, the sea's, which turns at the chorus.
     private var base: Rgb {
         let plain = dark ? Ambient.darkBase : Ambient.lightBase
-        guard player.current != nil, let tint = player.tint else { return plain }
+        guard player.current != nil, let tint = model.coverTint else { return plain }
         switch model.background {
-        case .dynamic: return plain
+        case .dynamic, .none: return plain
         case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.mix)
         case .sea:
             let p = player.plan.pair(dark: dark, mix: model.mix)
@@ -48,7 +48,7 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         let base = base
-        let accent = Color(Tint.accent((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor), base: base, dark: dark))
+        let accent = Color(model.neutralAccent(dark: dark) ?? Tint.accent(model.followAccent ?? Rgb(hex: model.accentColor), base: base, dark: dark))
         ZStack(alignment: .bottom) {
             Group {
                 if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !model.playerUp) }
@@ -248,6 +248,7 @@ private struct SeaWatch: View {
 /// Four tabs with a lens under the chosen one (the numbers are LiquidBottomTabs'): pressed, it swells to
 /// 70/56 on a loose spring; dragged, it stretches with its speed, and the bar leans after the finger.
 private struct TabsBar: View {
+    @Environment(AppModel.self) private var model
     let tab: AppTab
     let select: (AppTab) -> Void
     @State private var value: CGFloat?
@@ -277,7 +278,8 @@ private struct TabsBar: View {
                             Image(systemName: t.symbol).font(.system(size: 20)).frame(height: 24)
                             Text(t.label).font(.system(size: 11, weight: .medium))
                         }
-                        .foregroundStyle(t.rawValue == near ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        // Under 无 the lens alone marks the tab: a grey tint would leave it fainter than the others.
+                        .foregroundStyle(t.rawValue == near && model.background != .none ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                         .scaleEffect(pressed && t.rawValue == near ? 1.2 : 1)
                         .animation(.compose(0.6, 250), value: pressed && t.rawValue == near)
                         .frame(width: w, height: 56)
@@ -396,8 +398,8 @@ struct MiniPlayer: View {
             if solid { Capsule().fill(solidField.map { Color($0.color) } ?? .black).shadow(color: .black.opacity(0.18), radius: 10, y: 3) }
             else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing && !model.playerUp).clipShape(.capsule) }
         }
-        .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
-        .animation(.easeInOut(duration: 0.9), value: player.tint)
+        .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(model.coverTint ?? base, 0.32)).opacity(0.5)), in: .capsule)
+        .animation(.easeInOut(duration: 0.9), value: model.coverTint)
         // The bar itself gives: it leans and stretches after the finger, and swells under it.
         .scaleEffect(x: (held ? 1.02 : 1) + abs(strip) / 6000, y: (held ? 1.035 : 1) - abs(strip) / 9000)
         .offset(x: axis == 1 ? strip * 0.05 : 0, y: lift)
@@ -413,7 +415,7 @@ struct MiniPlayer: View {
     private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
     /// The 纯色 bar's colour, by the same rule as the library and the player page.
     private var solidField: SeaField? {
-        guard solid, let tint = player.tint else { return nil }
+        guard solid, let tint = model.coverTint else { return nil }
         guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
         let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
         return SeaField(color: pair.before.color.mixed(pair.after.color, k), ink: k < 0.5 ? pair.before.ink : pair.after.ink)
