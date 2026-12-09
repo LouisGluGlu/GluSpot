@@ -6,9 +6,9 @@
   <p>
     <a href="https://gluspot.top/">官网与交互演示</a>
     &nbsp; · &nbsp;
-    <a href="https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53">下载 6.53（macOS / iOS / Android）</a>
+    <a href="https://gluspot.top/#download">四端加速镜像下载（始终指向最新版）</a>
     &nbsp; · &nbsp;
-    <a href="https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52">下载 6.52（Windows）</a>
+    <a href="https://github.com/LouisGluGlu/GluSpot/releases/latest">GitHub 最新发行版</a>
     &nbsp; · &nbsp;
     <a href="https://github.com/LouisGluGlu/GluSpot/releases">全部发行记录</a>
   </p>
@@ -16,14 +16,14 @@
 
 ## 跨平台一览
 
-GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音乐串连进同一套克制、流畅的播放器里。自 6.52 起，**macOS / iOS / Android** 全面采用统一的新版原生界面，**Windows** 则延续深度打磨的桌面岛与系统伴随体验：
+GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音乐串连进同一套克制、流畅的播放器里。**Windows、macOS、iOS 与 Android** 四端全面采用统一的新版原生架构与视觉动效，所有下载入口均实时指向各平台最新发行版：
 
-| 平台 | 当前版本 | 技术栈与系统要求 | 形态与特色 |
+| 平台 | 最新版直链（国内加速 / GitHub） | 技术栈与系统要求 | 形态与特色 |
 | --- | --- | --- | --- |
-| **macOS** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
-| **iOS** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | SwiftUI 原生 · iOS 26+ | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；提供未签名 IPA，供自签 / 侧载工具签名安装 |
-| **Android** | [6.53](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.53) | Kotlin + Jetpack Compose · Android 8.0+（64 位 ARM） | 新版统一界面、桌面小组件、AirPlay 2 / DLNA 投放；正式签名 APK，可直接覆盖升级 |
-| **Windows** | [6.52](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52) | Python + Qt · Windows 10 1809+ / 11 x64 | 经典多形态桌面岛（Free / Top / 嵌入任务栏与 Finder 栏）、动态封面、网易云 ↔ Apple Music 双向歌单同步与音轨比对、系统媒体跟随与多设备合唱；提供安装版与便携版 |
+| **Windows** | [安装版](https://dl.gluspot.top/latest/windows) · [便携版](https://dl.gluspot.top/latest/windows-zip) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | C# + WinUI 3 原生 · Windows 10 1809+ / 11 x64 | 新版统一界面、玻璃 / Fluent 双风格、顶部灵动岛（全屏收进任务栏）、桌面播放器双向进度跟随与多设备合唱；支持从旧版原地升级 |
+| **macOS** | [DMG 下载](https://dl.gluspot.top/latest/macos) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
+| **iOS** | [IPA 下载](https://dl.gluspot.top/latest/ios) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · iOS 26+ | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；提供未签名 IPA，供自签 / 侧载工具签名安装 |
+| **Android** | [APK 下载](https://dl.gluspot.top/latest/android) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | Kotlin + Jetpack Compose · Android 8.0+（64 位 ARM） | 新版统一界面、桌面小组件、AirPlay 2 / DLNA 投放；正式签名 APK，可直接覆盖升级 |
 
 ## 源 · 多源汇流，缺源补全
 
@@ -44,15 +44,15 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 
 <img width="960" height="548" alt="Windows 桌面版窗口与全屏布局" src="docs/media/player-layouts.gif" />
 
-## 库 · 自由卡片首页（macOS / iOS / Android 6.53）
+## 库 · 自由卡片首页
 
 - 每日推荐、私人漫游、综合歌曲 / 歌手排行榜与置顶歌单皆化作可编辑卡片，支持 4 / 3 / 2 列布局，宽度可拉满全列、高度最高 4 格（单列最高 2 格）。
 - 增删、缩放或改变窗口宽度时，其余卡片平滑滑入空位；撤回误删的歌单时，专辑封面会从垃圾桶里一张张飞回原位（可在设置中关闭）。
 
 ## 岛 · 停靠在屏幕上的音乐岛
 
-- **macOS（6.53）**：自动识别本机有无刘海，轻贴屏幕顶缘或驻留菜单栏；提供「玻璃 / 纯色」双外观（纯色随副歌变色、文字随底色深浅自适应）、直角顶边、切歌封面涟漪光与按压光环，轻点展开即见三行歌词与玻璃方键控制。
-- **Windows（6.52）**：支持 **Free**（自由拖拽）、**Top**（贴顶展开歌词）与 **沉浸栏**（嵌入任务栏空隙或 MyDockFinder Finder 栏），安静停靠而不遮挡图标。
+- **macOS**：自动识别本机有无刘海，轻贴屏幕顶缘或驻留菜单栏；提供「玻璃 / 纯色」双外观（纯色随副歌变色、文字随底色深浅自适应）、直角顶边、切歌封面涟漪光与按压光环，轻点展开即见三行歌词与玻璃方键控制。
+- **Windows**：屏幕顶部中央驻留原生灵动岛，左右两侧衔接状态信息，全屏时自动收进任务栏；内置当前歌词、三行卡片、玻璃控制键及切歌与按键光晕（经典版同时保留多形态停靠历史记录）。
 
 <img width="700" height="112" alt="Windows 桌面版岛形态演示" src="docs/media/installer-loop.gif" />
 
@@ -67,12 +67,13 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 
 ## 获取与开发
 
-- **快速体验与下载**：访问官网 [gluspot.top](https://gluspot.top/)（内含新版界面的静音交互演示，四端下载自动同步最新公开发行版），或直接前往 [GitHub Releases](https://github.com/LouisGluGlu/GluSpot/releases)。
-- **发行说明**：[6.53（macOS · iOS · Android）](docs/release-6.53.md) · [6.52（Windows · Android）](docs/release-6.52.md)
+- **快速体验与加速下载**：访问官网 [gluspot.top](https://gluspot.top/#download)（由 Cloudflare R2 官方镜像 `dl.gluspot.top` 提供加速直连与 SHA-256 校验，始终自动跟随各平台最新公开发行版），或前往 [GitHub Releases](https://github.com/LouisGluGlu/GluSpot/releases/latest)。
+- **固定最新版直链**：[Windows 安装版](https://dl.gluspot.top/latest/windows) · [Windows 便携版](https://dl.gluspot.top/latest/windows-zip) · [macOS DMG](https://dl.gluspot.top/latest/macos) · [iOS IPA](https://dl.gluspot.top/latest/ios) · [Android APK](https://dl.gluspot.top/latest/android)
+- **发行说明**：[最新发行说明](https://github.com/LouisGluGlu/GluSpot/releases/latest) · [6.53](docs/release-6.53.md) · [6.52](docs/release-6.52.md)
 - **源码目录**：
   - `apple/`：macOS 与 iOS 原生 SwiftUI 工程（`GluSpot.xcodeproj`）
-  - `local/`、`api/`：Windows 桌面版（Python + Qt，入口 `local/main.py`，环境脚本 `setup-env.bat` / `launch.bat`，测试 `python -m unittest discover tests -v`，打包 `build-exe.bat` 与 `packaging/windows/build-installer.ps1`）
-  - `website/`：官网 [gluspot.top](https://gluspot.top/)（React + Vite，自动部署于 Cloudflare Pages）
+  - `windows/`（以及历史 Python 分支 `local/`、`api/`）：Windows 桌面版（6.53 起采用 C# + WinUI 3 原生实现）
+  - `website/`：官网 [gluspot.top](https://gluspot.top/)（React + Vite，自动部署于 Cloudflare Pages；`website/r2-sync-worker/` 为 R2 发行镜像同步与固定最新版跳转 Worker）
 
 ## 开源许可
 

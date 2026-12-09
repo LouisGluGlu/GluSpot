@@ -1,8 +1,9 @@
 # 部署记录
 
-- 当前产品版本：macOS / iOS / Android / Windows 6.53；网站包版本：6.53.0（2026-12-03 新版界面：共用应用图标、功能讲解与交互演示、四平台下载卡片）。
-- 下载规则：通过公开 GitHub Releases API 为 Windows、macOS、iOS、Android 分别选择含该平台附件的最高数字版本，包含测试版，跳过草稿与未上传完整的版本；链接与版本文字同步。API 不可用时转到发行列表，不固定旧版。
-- Windows 6.53 上架（2026-12-09）：v6.53 的 Windows 附件名把提交号放在最后（`GluSpot-6.53-Setup-x64-<提交>.exe`、`GluSpot-6.53-windows-x64-<提交>.zip`），`releases.js` 的匹配改为允许可选的提交号；30 项网站测试与正式构建通过。
+- 当前产品与镜像策略（2026-12-09）：Windows、macOS、iOS、Android 四端均已进入原生新版（当前最高公开发行版 6.53，后续任意新版本自动接管，不在代码或文档链接中写死固定版本）。官网与仓库下载入口统一优先读取 Cloudflare R2 镜像清单 `https://dl.gluspot.top/latest.json`，并提供永久指向最新版的跳转入口 `https://dl.gluspot.top/latest/{windows,windows-zip,macos,ios,android}`。
+- R2 零成本加速镜像（2026-12-09）：R2 存储桶绑定自定义域 `dl.gluspot.top`，由同步 Worker（源码 `website/r2-sync-worker/worker.js`，挂载 `sync-dl.gluspot.top` 与 `dl.gluspot.top/latest/*` 路由及 15 分钟 Cron）流式拉取官方 GitHub Release 安装包与 `.sha256`，自动校验字节数与哈希、发布 `latest.json` 并按 6.5 GiB 上限淘汰旧版，严格保持在 Cloudflare 免费额度内。GitHub Actions 工作流 `.github/workflows/sync-r2-releases.yml` 通过 GitHub OIDC 无密钥触发同步。
+- 下载规则：前端优先查询 `https://dl.gluspot.top/latest.json`（避开国内访问 `api.github.com` 超时与匿名限流），不可用时自动回退至公开 GitHub Releases API 与发行列表；卡片同时提供镜像主下载、Windows 便携版 ZIP、GitHub 原源备用链接与 SHA-256 校验复制，严格校验所有下载地址仅归属 `dl.gluspot.top/releases/` 或本仓库 `releases/download/`。
+- Windows 6.53 上架（2026-12-09）：v6.53 的 Windows 附件名把提交号放在最后（`GluSpot-6.53-Setup-x64-<提交>.exe`、`GluSpot-6.53-windows-x64-<提交>.zip`），`releases.js` 的匹配改为允许可选的提交号；网站测试与正式构建通过。
 - 新版界面部署（2026-12-03）：源码 `9a7d3b6ec9cdee65dc3e5e87ee19cf8432a33fc7` 快进推送到 `main`；[Cloudflare Pages 部署检查](https://github.com/LouisGluGlu/GluSpot/runs/144179083842) 成功。线上 `https://gluspot.top/` 加载 `index-DQzrt14T.js` 与 `index-CG3daovA.css`，与本地正式构建一致；`/assets/icon.png`、`favicon.png` 返回 200；浏览器中下载区解析为 Windows 6.52、macOS / iOS / Android 6.53。正式构建、29 项网站测试（8 项发行选择、17 项时间线、4 项路由／打包）及 Wrangler dry-run 通过。
 - 本轮下载修复验证（2026-10-23）：正式构建、23 项网站测试（5 项发行选择、14 项时间线、4 项路由／打包）及 Wrangler dry-run 通过。公开 API 实测选出 `v6.418`；本地正式构建在浏览器中确认两个下载入口均为 `v6.418`，版本文字同步显示 `6.418`。未改动桌面程序及既有发行附件。
 - 下载修复源码：`d80ade6a32e3df4f00814ceba1be848f85b4911c`；[Cloudflare Pages 部署检查](https://github.com/LouisGluGlu/GluSpot/runs/120444690682) 于 2026-10-23 13:38:02 UTC 成功。部署后刷新 `https://gluspot.top/#download`，线上加载 `index-BgeHY898.js`，两个入口均解析为 `https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.418`，版本文字为 `6.418 · 未签名测试版`；已检查并本地保存下载区截图。

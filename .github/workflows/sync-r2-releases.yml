@@ -1,0 +1,65 @@
+name: Sync Releases to Cloudflare R2
+
+on:
+  release:
+    types: [published, edited, released, prereleased, deleted]
+  push:
+    tags:
+      - "v*"
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: sync-r2-releases
+  cancel-in-progress: false
+
+jobs:
+  sync-r2:
+    name: Mirror releases & publish latest.json to dl.gluspot.top
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Fetch repository releases metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=20" \
+            -o /tmp/releases.json
+          jq 'length' /tmp/releases.json
+
+      - name: Trigger OIDC-authenticated Cloudflare R2 sync
+        run: |
+          set -euo pipefail
+          for pass in 1 2 3; do
+            OIDC_TOKEN="$(curl -fsSL \
+              -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://sync-dl.gluspot.top" \
+              | jq -r '.value')"
+
+            curl -fsSL -X POST "https://sync-dl.gluspot.top/sync" \
+              -H "Authorization: Bearer ${OIDC_TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data-binary @/tmp/releases.json \
+              -o /tmp/sync-result.json
+
+            jq '{ok, budgetDeferred, durationMs, keptTags, projectedMiB, syncedCount, skippedCount, prunedCount, platforms}' /tmp/sync-result.json
+
+            if [ "$(jq -r '.ok' /tmp/sync-result.json)" != "true" ]; then
+              echo "R2 sync failed:" >&2
+              cat /tmp/sync-result.json >&2
+              exit 1
+            fi
+
+            if [ "$(jq -r '.budgetDeferred' /tmp/sync-result.json)" != "true" ]; then
+              break
+            fi
+            echo "Additional deferred assets remain; running pass $((pass + 1))..."
+          done

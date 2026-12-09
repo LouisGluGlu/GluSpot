@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AndroidLogo, AppleLogo, ArrowDown, ArrowUpRight, Broadcast, ChartBar, CloudArrowUp, Columns, DeviceMobile,
+  AndroidLogo, AppleLogo, ArrowDown, ArrowUpRight, Broadcast, ChartBar, Check, CloudArrowUp, Columns, Copy, DeviceMobile,
   Island, Microphone, MoonStars, MusicNotes, SquaresFour, UserFocus, Waves, WindowsLogo,
 } from "@phosphor-icons/react";
 import { SONGS } from "./data.js";
@@ -12,10 +12,11 @@ import { PlayerDemo, SleepDemo, SourcesDemo } from "./Demos.jsx";
 import { HERO_PLATFORMS, HeroDevice, MORPH_INTERVAL_MS } from "./HeroDevice.jsx";
 import { TourDuo } from "./TourDuo.jsx";
 import { onFrame, useClock, useMagnetic } from "./lib/motion.js";
+import { EVERGREEN_URLS, REPO, pickNewestRelease } from "./releases.js";
 
 export const PLATFORM_INFO = {
   windows: { name: "Windows", Icon: WindowsLogo, req: "Windows 10 1809+ / 11 · x64", kind: "安装版与便携版",
-    note: "经典桌面岛体验：自由悬浮、贴顶或嵌入任务栏，支持系统媒体跟随与多设备合唱。未签名测试版，首次运行请在 SmartScreen 中选「仍要运行」。" },
+    note: "C# + WinUI 3 原生新版，提供玻璃与 Fluent 双风格、顶部灵动岛与多设备合唱，支持原地升级。未签名，首次运行请在 SmartScreen 中点「更多信息 → 仍要运行」。" },
   macos: { name: "macOS", Icon: AppleLogo, req: "macOS 26+ · Apple 芯片", kind: "DMG 安装包",
     note: "纯 SwiftUI 原生新版，配有自动识别刘海的顶部音乐岛与全套应用图标。未公证，首次打开请在「访达」中右键 → 打开。" },
   ios: { name: "iOS", Icon: DeviceMobile, req: "iOS 26+", kind: "未签名 IPA",
@@ -59,14 +60,14 @@ export function Hero({ releases, ready, motion }) {
       return false;
     });
   }, []);
-  const latest = releases.macos.version ? releases.macos : releases.windows;
+  const latest = pickNewestRelease(releases);
   const autoRunning = motion && ready && !paused;
   return <section className={`hero${ready ? " ready" : ""}`} aria-labelledby="hero-title">
     <div className="aurora" aria-hidden="true"><i /><i /><i /><b /></div>
     <div ref={inner} className="hero-inner">
       <div className="hero-copy">
-        <a className="badge" href={latest.url} target="_blank" rel="noreferrer">
-          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>macOS · iOS · Android 原生新版已来</span>
+        <a className="badge" href={latest.version ? latest.url : `${REPO}/releases/latest`} target="_blank" rel="noreferrer">
+          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>四端原生新版齐聚 · Windows · macOS · iOS · Android</span>
         </a>
         <h1 id="hero-title"><span className="line"><span>音乐，</span></span><span className="line"><span>随心而动。</span></span></h1>
         <p className="hero-sub">一个开源、独立打造的跨平台音乐播放器。一次搜索连起多个在线曲库，缺源自动补上；播放页随封面与副歌换色，歌词逐字亮起；在桌面端，它安静停在屏幕顶缘，陪你听歌从不打扰。</p>
@@ -98,7 +99,7 @@ const PILLARS = [
   { id: "sources", icon: MusicNotes, name: "源", title: "一次搜索，多源汇流", text: "同时搜遍多个在线曲库，同一首歌合为一行，免登录也能查。放不了或只有试听时，悄悄补上能放的那一版。" },
   { id: "player", icon: Waves, name: "海", title: "色随封面，词逐字亮", text: "底色采自专辑封面，副歌到来时整页平滑换色——这就是海平面。逐字歌词、译文、字重与模糊，全按你的眼睛来调。" },
   { id: "home", icon: SquaresFour, name: "库", title: "首页，交给你自己排", text: "每日推荐、漫游、榜单和置顶歌单都是卡片。拖位置、拉大小、换列数；删错了，封面会从垃圾桶里一张张飞回来。" },
-  { id: "mac", icon: Island, name: "岛", title: "屏幕顶上的一座小岛", text: "Mac 上开机即认出有无刘海，底沿溶出清透液态玻璃，纯色随副歌换色；Windows 上可悬浮、贴顶，或静静嵌进任务栏。" },
+  { id: "mac", icon: Island, name: "岛", title: "屏幕顶上的一座小岛", text: "Mac 上开机即认出有无刘海，底沿溶出清透液态玻璃；Windows 上同源呈现顶部灵动岛，全屏时安静收进任务栏。" },
   { id: "more", icon: Broadcast, name: "声", title: "听歌之外，一样顺手", text: "AirPlay 2 与 DLNA 随手投放；私人 DJ 在曲间轻声说话；睡眠定时拉到顺手的时长，临近结束温柔渐弱。" },
 ];
 
@@ -289,7 +290,7 @@ export function More() {
           <span className="point-icon"><item.icon size={20} /></span><h3>{item.title}</h3><p>{item.text}</p>
         </article>)}
       </div>
-      <p className="fine more-note">以上为 iOS、Android 与 macOS 新版界面的主要能力，部分特性依系统而异（桌面小组件与入睡检测仅 Android；任务栏沉浸岛与多设备合唱见 Windows 版），详见各版本发行说明。</p>
+      <p className="fine more-note">以上为 Windows、macOS、iOS 与 Android 四端原生界面的主要能力，部分特性依系统而异（桌面小组件与入睡检测见 Android；Fluent 风格、桌面播放器跟随与多设备合唱见 Windows），详见各版本发行说明。</p>
     </div>
   </section>;
 }
@@ -300,31 +301,63 @@ function bytes(size) {
 }
 
 export function Download({ releases, loading, motion }) {
+  const [copiedId, setCopiedId] = useState(null);
+  const copyTimer = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimer.current), []);
+
+  const copySha = (id, sha256) => {
+    if (!sha256 || !navigator.clipboard?.writeText) return;
+    navigator.clipboard.writeText(sha256).then(() => {
+      setCopiedId(id);
+      clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopiedId(prev => (prev === id ? null : prev)), 1800);
+    }).catch(() => {});
+  };
+
   return <section className="section download" id="download" aria-labelledby="download-title">
     <div className="shell">
       <div className="head center" data-rv>
         <AppIcon size={88} className="download-icon" />
         <span className="eyebrow">下载</span>
         <h2 id="download-title">四端齐聚，即刻开听。</h2>
-        <p>同一枚图标，各自原生。未上架应用商店，所以安装比平时多点一步；全部源码开源在 GitHub，每张卡片实时直链对应平台的最新发行版。</p>
+        <p>同一枚图标，四端皆原生。全部源码开源在 GitHub，下载由官方镜像加速直连，永远指向各平台最新发行版，并附 GitHub 原源与 SHA-256 校验。</p>
       </div>
       <div className="platforms">
         {Object.entries(PLATFORM_INFO).map(([id, info], i) => {
           const release = releases[id];
+          const primaryHref = release.file?.url ?? EVERGREEN_URLS[id] ?? release.url;
+          const portableZip = id === "windows" ? (release.files?.[1]?.url ?? EVERGREEN_URLS.windowsZip) : null;
+          const githubBackup = release.file?.githubUrl && release.file.githubUrl !== release.file.url ? release.file.githubUrl : null;
+          const notesHref = release.version ? release.url : `${REPO}/releases/latest`;
+          const sha256 = release.file?.sha256;
           return <article key={id} className="platform card spot" data-rv style={{ "--d": `${i * 70}ms` }}>
             <header><AppIcon size={52} /><span><b>{info.name}</b><small>{info.req}</small></span><info.Icon size={22} weight="fill" className="os" /></header>
             <div className="version">
               {loading
                 ? <><CatLoader running={motion} label="正在获取最新版本" /><span>正在获取最新版本…</span></>
                 : release.version ? <><b>{release.version}</b><span>{info.kind}{release.file?.size ? ` · ${bytes(release.file.size)}` : ""}</span></>
-                  : <span>暂时无法读取版本，请前往发行列表</span>}
+                  : <span>实时直连最新发行版</span>}
             </div>
             <p className="fine">{info.note}</p>
-            <div className="platform-actions">
-              <a className="btn small" href={release.file?.url ?? release.url} target="_blank" rel="noreferrer" aria-label={`下载 ${info.name} 版 GluSpot${release.version ? ` ${release.version}` : ""}`}>
-                下载{release.version ? ` ${release.version}` : ""}<ArrowUpRight size={15} />
-              </a>
-              <a className="text-link" href={release.url} target="_blank" rel="noreferrer">发行说明</a>
+            <div className="platform-footer">
+              <div className="platform-actions">
+                <a className="btn small" href={primaryHref} target="_blank" rel="noreferrer" aria-label={`下载 ${info.name} 版 GluSpot${release.version ? ` ${release.version}` : " 最新版"}`}>
+                  下载{release.version ? ` ${release.version}` : "最新版"}<ArrowUpRight size={15} />
+                </a>
+                <div className="platform-links">
+                  {portableZip && <a className="text-link" href={portableZip} target="_blank" rel="noreferrer">便携版 ZIP</a>}
+                  {githubBackup && <a className="text-link" href={githubBackup} target="_blank" rel="noreferrer">GitHub 原源</a>}
+                  <a className="text-link" href={notesHref} target="_blank" rel="noreferrer">发行说明</a>
+                </div>
+              </div>
+              {sha256 && <button type="button" className={`sha-line${copiedId === id ? " copied" : ""}`}
+                onClick={() => copySha(id, sha256)} title={`点击复制完整 SHA-256：${sha256}`}
+                aria-label={`复制 ${info.name} 安装包 SHA-256 校验值`}>
+                <span>SHA-256</span>
+                <code>{copiedId === id ? "已复制完整校验值" : `${sha256.slice(0, 10)}…${sha256.slice(-8)}`}</code>
+                {copiedId === id ? <Check size={12} weight="bold" /> : <Copy size={12} />}
+              </button>}
             </div>
           </article>;
         })}

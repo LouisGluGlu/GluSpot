@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  RELEASES_FALLBACK, RELEASE_FALLBACK, REPO, loadLatestReleases, selectLatestRelease, selectLatestReleases,
+  MIRROR_BASE, MIRROR_MANIFEST_URL, RELEASES_API, RELEASES_FALLBACK, RELEASE_FALLBACK, REPO,
+  loadLatestReleases, parseMirrorManifest, pickNewestRelease, selectLatestRelease, selectLatestReleases,
 } from "../src/releases.js";
 
 const file = (name, size = 100) => ({ name, state: "uploaded", size, browser_download_url: `${REPO}/releases/download/x/${name}` });
 const WINDOWS = version => [file(`GluSpot-${version}-test-Setup-x64.exe`), file(`GluSpot-${version}-test-windows-x64.zip`, 200)];
+const WINDOWS_COMMIT_SUFFIX = (version, sha = "4ef061a") => [
+  file(`GluSpot-${version}-Setup-x64-${sha}.exe`, 93436074),
+  file(`GluSpot-${version}-windows-x64-${sha}.zip`, 112610189),
+];
 const APPLE_ANDROID = version => [file(`GluSpot-${version}-macos-arm64-ad73d3e.dmg`), file(`GluSpot-${version}-ios-unsigned-ad73d3e.ipa`),
   file(`GluSpot-${version}-ios-unsigned-ad73d3e.ipa.sha256`), file(`GluSpot-${version}-android-arm64.apk`)];
 
@@ -17,7 +22,7 @@ function release(version, overrides = {}) {
   };
 }
 
-test("selects the highest published Windows version, including prereleases", () => {
+test("selects the highest published Windows version, including prereleases and commit-suffixed assets", () => {
   const selected = selectLatestRelease([
     release("6.417", { published_at: "2026-12-01T00:00:00Z", prerelease: false }),
     release("6.419"), release("6.418"), release("6.09"),
@@ -25,6 +30,16 @@ test("selects the highest published Windows version, including prereleases", () 
   assert.equal(selected.version, "6.419");
   assert.equal(selected.url, `${REPO}/releases/tag/v6.419`);
   assert.deepEqual(selected.file, { name: "GluSpot-6.419-test-Setup-x64.exe", size: 100, url: `${REPO}/releases/download/x/GluSpot-6.419-test-Setup-x64.exe` });
+  assert.equal(selected.files.length, 2);
+  assert.equal(selected.files[1].name, "GluSpot-6.419-test-windows-x64.zip");
+
+  const winNative = selectLatestRelease([
+    release("6.52"),
+    release("6.53", { prerelease: false, assets: WINDOWS_COMMIT_SUFFIX("6.53", "4ef061a") }),
+  ]);
+  assert.equal(winNative.version, "6.53");
+  assert.equal(winNative.file.name, "GluSpot-6.53-Setup-x64-4ef061a.exe");
+  assert.equal(winNative.files[1].name, "GluSpot-6.53-windows-x64-4ef061a.zip");
 });
 
 test("reads a short minor as thousandths, like the Windows file version", () => {
@@ -53,9 +68,7 @@ test("supports subsequent patch versions and ignores malformed responses", () =>
   }
 });
 
-test("each platform follows its own newest release", () => {
-  // As published: 6.52 carried Windows and Android, 6.53 only macOS, iOS and Android,
-  // and the iOS beta tag is not a numeric version.
+test("each platform follows its own newest release and pickNewestRelease picks the highest overall", () => {
   const releases = [
     release("6.53", { assets: APPLE_ANDROID("6.53") }),
     release("6.52-ios-beta.1", { assets: APPLE_ANDROID("6.52") }),
@@ -68,26 +81,111 @@ test("each platform follows its own newest release", () => {
   assert.equal(selected.macos.file.name, "GluSpot-6.53-macos-arm64-ad73d3e.dmg");
   assert.equal(selected.ios.file.name, "GluSpot-6.53-ios-unsigned-ad73d3e.ipa");
   assert.equal(selected.android.url, `${REPO}/releases/tag/v6.53`);
+  assert.equal(pickNewestRelease(selected).version, "6.53");
+
+  const winAhead = { ...selected, windows: { version: "6.54", url: `${REPO}/releases/tag/v6.54`, file: null } };
+  assert.equal(pickNewestRelease(winAhead).version, "6.54");
 });
 
-test("direct links stay on this repository's release downloads", () => {
+test("direct links stay on trusted R2 mirror or repository release downloads", () => {
   const foreign = release("6.60", { assets: WINDOWS("6.60").map(a => ({ ...a, browser_download_url: "https://example.test/evil.exe" })) });
   const selected = selectLatestRelease([foreign]);
   assert.equal(selected.file.url, `${REPO}/releases/tag/v6.60`);
   assert.equal(selectLatestRelease([release("6.53")], "unknown"), RELEASE_FALLBACK);
+
+  const untrustedManifest = parseMirrorManifest({
+    platforms: {
+      macos: {
+        version: "6.53",
+        tag: "v6.53",
+        file: {
+          name: "GluSpot-6.53-macos-arm64-f27b8a9.dmg",
+          size: 7542104,
+          url: "https://evil.example/GluSpot.dmg",
+          githubUrl: "https://evil.example/github.dmg",
+          sha256: "not-a-sha",
+        },
+      },
+    },
+  });
+  assert.equal(untrustedManifest.macos.file.url, `${REPO}/releases/tag/v6.53`);
+  assert.equal(untrustedManifest.macos.file.githubUrl, undefined);
+  assert.equal(untrustedManifest.macos.file.sha256, undefined);
 });
 
-test("loads public releases without using the stable-only latest endpoint", async () => {
+test("loads R2 mirror manifest first so downloads resolve without calling api.github.com", async () => {
+  const calls = [];
+  const sha = "a78d0a3ec820e05618626b2af064b60247398d059d5e91d9c38806d0d6272a2a";
+  const selected = await loadLatestReleases({
+    fetchImpl: async (url, options) => {
+      calls.push(url);
+      assert.equal(options.cache, "no-cache");
+      return {
+        ok: true,
+        json: async () => ({
+          schemaVersion: 1,
+          platforms: {
+            windows: {
+              version: "6.53",
+              tag: "v6.53",
+              files: [
+                {
+                  name: "GluSpot-6.53-Setup-x64-4ef061a.exe",
+                  size: 93436074,
+                  sha256: sha,
+                  url: `${MIRROR_BASE}/releases/v6.53/GluSpot-6.53-Setup-x64-4ef061a.exe`,
+                  githubUrl: `${REPO}/releases/download/v6.53/GluSpot-6.53-Setup-x64-4ef061a.exe`,
+                },
+                {
+                  name: "GluSpot-6.53-windows-x64-4ef061a.zip",
+                  size: 112610189,
+                  sha256: sha,
+                  url: `${MIRROR_BASE}/releases/v6.53/GluSpot-6.53-windows-x64-4ef061a.zip`,
+                  githubUrl: `${REPO}/releases/download/v6.53/GluSpot-6.53-windows-x64-4ef061a.zip`,
+                },
+              ],
+            },
+            macos: {
+              version: "6.53",
+              tag: "v6.53",
+              file: {
+                name: "GluSpot-6.53-macos-arm64-f27b8a9.dmg",
+                size: 7542104,
+                sha256: sha,
+                url: `${MIRROR_BASE}/releases/v6.53/GluSpot-6.53-macos-arm64-f27b8a9.dmg`,
+                githubUrl: `${REPO}/releases/download/v6.53/GluSpot-6.53-macos-arm64-f27b8a9.dmg`,
+              },
+            },
+          },
+        }),
+      };
+    },
+  });
+  assert.deepEqual(calls, [MIRROR_MANIFEST_URL]);
+  assert.equal(selected.windows.version, "6.53");
+  assert.equal(selected.windows.file.url, `${MIRROR_BASE}/releases/v6.53/GluSpot-6.53-Setup-x64-4ef061a.exe`);
+  assert.equal(selected.windows.files[1].url, `${MIRROR_BASE}/releases/v6.53/GluSpot-6.53-windows-x64-4ef061a.zip`);
+  assert.equal(selected.macos.file.sha256, sha);
+  assert.equal(selected.macos.file.githubUrl, `${REPO}/releases/download/v6.53/GluSpot-6.53-macos-arm64-f27b8a9.dmg`);
+});
+
+test("falls back to public GitHub releases API when the R2 mirror manifest fails", async () => {
   const controller = new AbortController();
+  const calls = [];
   const selected = await loadLatestReleases({
     signal: controller.signal,
     fetchImpl: async (url, options) => {
-      assert.match(url, /\/releases\?per_page=100$/);
+      calls.push(url);
       assert.equal(options.signal, controller.signal);
       assert.equal(options.cache, "no-cache");
+      if (url === MIRROR_MANIFEST_URL) {
+        return { ok: false, status: 503 };
+      }
+      assert.equal(url, RELEASES_API);
       return { ok: true, json: async () => [release("6.418")] };
     },
   });
+  assert.deepEqual(calls, [MIRROR_MANIFEST_URL, RELEASES_API]);
   assert.equal(selected.windows.url, `${REPO}/releases/tag/v6.418`);
   assert.deepEqual(selected.android, RELEASE_FALLBACK);
 });
@@ -100,12 +198,4 @@ test("API errors keep downloads on the release list instead of an old pinned bui
   ]) {
     assert.deepEqual(await loadLatestReleases({ fetchImpl }), RELEASES_FALLBACK);
   }
-});
-
-test("Windows files may carry the commit last, as 6.53's do", () => {
-  const assets = [file("GluSpot-6.53-Setup-x64-4ef061a.exe"), file("GluSpot-6.53-Setup-x64-4ef061a.exe.sha256", 101),
-    file("GluSpot-6.53-windows-x64-4ef061a.zip", 200), ...APPLE_ANDROID("6.53")];
-  const selected = selectLatestRelease([release("6.52"), release("6.53", { prerelease: false, assets })]);
-  assert.equal(selected.version, "6.53");
-  assert.equal(selected.file.name, "GluSpot-6.53-Setup-x64-4ef061a.exe");
 });

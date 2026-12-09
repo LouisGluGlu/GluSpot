@@ -27,7 +27,7 @@ npm run check:deploy
 - 首页：可切换 4 / 3 / 2 列，编辑时可缩放、删除卡片并撤回（封面从垃圾桶飞回，可关闭）。
 - Mac 岛：模拟桌面上的岛，玻璃 / 纯色外观，有无刘海，展开卡片带两颗玻璃按键与三行歌词。
 - 更多：与应用相同曲线的睡眠定时滑条，以及歌手主页、排行榜、私人 DJ、投放、GluSpot 歌单、横屏两栏。
-- 下载：Windows、macOS、iOS、Android 四张卡片，每张跟随该平台最新公开发行版（包含测试版），按附件名匹配，跳过草稿和未上传完整的版本，直接链接 GitHub Release 附件。查询失败或超过 5 秒时打开发行列表，不固定旧版本。
+- 下载：Windows、macOS、iOS、Android 四张卡片，优先读取 Cloudflare R2 镜像清单 `https://dl.gluspot.top/latest.json`（失败时自动回退公开 GitHub Releases API 与发行列表），每张始终跟随该平台最新公开发行版（包含测试版），提供 R2 加速直链、Windows 便携版 ZIP、GitHub 原源备用直链与一键复制 SHA-256 校验值；未完成加载时亦可通过 `https://dl.gluspot.top/latest/<platform>` 固定最新版入口 302 跳转至最新安装包。
 
 所有手机、播放页、搜索、首页卡片和 Mac 岛都是依据 SwiftUI 界面源码重绘的网页示意，不是应用截图；页面不播放音频。三首展示曲目的封面保持正向、完整正方形；Airport Bar 不展示歌词。文案只写“在线音乐”，不出现平台名称或标志。演示时钟只在演示可见、页面在前台且未开启“减少动态效果”时运行。
 
@@ -38,6 +38,8 @@ npm run check:deploy
 `gluspot.top` 通过 CNAME 指向 Pages 项目，域名注册保留在阿里云。已验证的源码版本与部署结果见 [部署记录](DEPLOYMENT.md)。
 
 `wrangler.jsonc` 与 `npm run deploy` 保留为 Workers Static Assets 的备选方案；Pages 的 GitHub 自动部署不使用此命令。Wrangler 登录使用官方 OAuth 流程，凭据不属于仓库或网页构建输入。
+
+发行包加速镜像由 Cloudflare R2 公开域名 `https://dl.gluspot.top` 提供，同步与固定最新版跳转逻辑位于 `r2-sync-worker/worker.js`，配合仓库 `.github/workflows/sync-r2-releases.yml`（GitHub Actions OIDC 无密钥鉴权）及 Worker 定时任务自动镜像最新 GitHub Release 附件、生成 `latest.json` 并裁剪历史版本（控制在 R2 免费 10 GB 额度内）。
 
 ## 素材
 
