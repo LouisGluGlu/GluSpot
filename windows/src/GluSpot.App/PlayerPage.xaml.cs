@@ -339,7 +339,7 @@ public sealed partial class PlayerPage : UserControl
         // Without a long enough queue it only gives a little, and springs back.
         if (_entering) return;
         CoverTo(up ? 1.04f : 0.96f, new Spring(0.2, 1));
-        Later(200, () => CoverTo(App.Playback.IsPlaying ? 1f : 0.92f, Motion.Bouncy));
+        Later(200, () => CoverTo(Rest, Motion.Bouncy));
     }
 
     private bool _entering;
@@ -421,7 +421,7 @@ public sealed partial class PlayerPage : UserControl
         Cover.CenterPoint = new Vector3((float)Cover.ActualWidth / 2, (float)Cover.ActualHeight / 2, 0);
         Cover.Scale = new Vector3(1.12f, 1.12f, 1);
         _coverScale = 1.12f;
-        Later(50, () => CoverTo(App.Playback.IsPlaying ? 1f : 0.92f, Motion.Bouncy));
+        Later(50, () => CoverTo(Rest, Motion.Bouncy));
         Later(200, () =>
         {
             Wall.IsHitTestVisible = true;
@@ -638,6 +638,7 @@ public sealed partial class PlayerPage : UserControl
         CardWidth(Math.Min(narrow ? double.PositiveInfinity : 560, Math.Max(280, ((side && !narrow ? w * 0.58 : w) - 40) / _k)));
         PhoneForm(narrow, side, w, h);
         if (layout == PlayerLayout.Queue) ShowQueue();
+        if (!_chromeShown) Grown(Motion.Snappy);
     }
 
     private float _coverScale = 1;
@@ -739,7 +740,7 @@ public sealed partial class PlayerPage : UserControl
         foreach (var t in new FrameworkElement[] { TitleBlock, Header })
         {
             t.Translation = new Vector3(direction * 48, 0, 0);
-            Motion.To(t, "Translation", Vector3.Zero, Spring.Compose(0.86, 380));
+            Motion.To(t, "Translation", t == TitleBlock ? _titleRest : Vector3.Zero, Spring.Compose(0.86, 380));
             Motion.FadeIn(t, 260);
         }
     }
@@ -787,7 +788,7 @@ public sealed partial class PlayerPage : UserControl
         else QualityBadge.Visibility = Visibility.Collapsed;
         if (App.Settings.Background == BackgroundStyle.Dynamic && _playing != (p.IsPlaying && IsOpen)) { _playing = p.IsPlaying && IsOpen; RefreshExtras(); }
         // Paused, the cover sits back a little, as on the phone (.appleBouncy).
-        if (!_entering) CoverTo(p.IsPlaying ? 1f : 0.92f, Motion.Bouncy);
+        if (!_entering) CoverTo(Rest, Motion.Bouncy);
         if (song?.ArtworkUrl != _coverUrl)
         {
             _coverUrl = song?.ArtworkUrl;
@@ -951,7 +952,7 @@ public sealed partial class PlayerPage : UserControl
         if (duration > TimeSpan.Zero)
         {
             SeekBar.Fraction = Math.Clamp(pos / duration, 0, 1);
-            GlowLine.Value = SeekBar.Fraction;
+            Glow(SeekBar.Fraction);
             if (SeekBar.Fraction == Math.Clamp(pos / duration, 0, 1)) Times(pos, duration);
         }
         if (Effective == PlayerLayout.Lyrics) Lyrics.Tick();
@@ -970,15 +971,71 @@ public sealed partial class PlayerPage : UserControl
         if (App.Playback.IsPlaying && !MoreMenu.IsOpen) _idle.Start();
     }
 
+    /// <summary>The phone's idle page: the top bar goes up and the control card down as they fade (on the sheet's
+    /// spring); coming back is quicker. 仅专辑封面's cover grows into the room they leave and moves to the middle.</summary>
     private void ShowChrome(bool shown)
     {
         if (shown == _chromeShown) return;
         _chromeShown = shown;
+        var fade = TimeSpan.FromSeconds(shown ? 0.2 : 0.45);
+        if (TopBar.OpacityTransition is { } t1) t1.Duration = fade;
+        if (ControlCard.OpacityTransition is { } t2) t2.Duration = fade;
         TopBar.Opacity = shown ? 1 : 0;
         ControlCard.Opacity = shown ? 1 : 0;
         TopBar.IsHitTestVisible = shown;
         ControlCard.IsHitTestVisible = shown;
-        GlowLine.Opacity = shown ? 0 : 0.9;
+        var spring = shown ? Motion.Snappy : Motion.Sheet;
+        Motion.To(TopBar, "Translation", new Vector3(0, shown ? 0 : -(float)TopBar.ActualHeight, 0), spring);
+        Motion.To(ControlCard, "Translation", new Vector3(0, shown ? 0 : (float)(ControlCard.ActualHeight + ControlCard.Margin.Bottom), 0), spring);
+        GlowLine.Opacity = shown ? 0 : 1;
+        Grown(spring);
+    }
+
+    /// <summary>The cover's resting scale: smaller while paused; in 仅专辑封面 with the controls away, as large as the
+    /// page then allows.</summary>
+    private float Rest => (App.Playback.IsPlaying ? 1f : 0.92f) * (_chromeShown ? 1f : _grow);
+    private float _grow = 1;
+    private Vector3 _titleRest;
+
+    private void Grown(Spring spring)
+    {
+        var w = Body.ActualWidth;
+        var h = Body.ActualHeight;
+        var side = Cover.ActualWidth;
+        _grow = 1;
+        var shift = 0.0;
+        if (!_chromeShown && Effective == PlayerLayout.Cover && !_wall && w >= NarrowBelow && side > 0)
+        {
+            var room = Math.Min(w - 80, Math.Min(h * 0.64, 640 * _k));
+            _grow = (float)Math.Max(1, room / side);
+            // The column sat in the room above the card (its margin); without the card it centres in the whole page.
+            shift = CoverColumn.Margin.Bottom / 2;
+        }
+        var d = side * (_grow - 1) / 2;
+        Motion.To(Cover, "Translation", new Vector3(0, (float)shift, 0), spring);
+        _titleRest = new Vector3(0, (float)(shift + d), 0);
+        Motion.To(TitleBlock, "Translation", _titleRest, spring);
+        CoverTo(Rest, spring);
+    }
+
+    private Border? _glowFill, _glowHalo;
+
+    /// <summary>The idle line's played part (0–1).</summary>
+    private void Glow(double fraction)
+    {
+        if (_glowFill is null)
+        {
+            var ink = Ink.Primary;
+            GlowLine.Children.Add(new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = ink, Opacity = 0.18, VerticalAlignment = VerticalAlignment.Center });
+            _glowHalo = new Border { Height = 6, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            GlowLine.Children.Add(_glowHalo);
+            Shade.Under(_glowHalo, 3, 8, 0.75f, 0, ActualTheme == ElementTheme.Light ? Color.FromArgb(255, 0, 0, 0) : Color.FromArgb(255, 255, 255, 255));
+            _glowFill = new Border { Height = 3, CornerRadius = new CornerRadius(1.5), Background = ink, Opacity = 0.95, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            GlowLine.Children.Add(_glowFill);
+        }
+        var width = Math.Max(0, GlowLine.ActualWidth * fraction);
+        _glowFill.Width = width;
+        _glowHalo!.Width = width;
     }
 
     // Buttons

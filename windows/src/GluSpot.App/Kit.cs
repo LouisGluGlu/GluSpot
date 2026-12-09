@@ -296,7 +296,7 @@ public static class Glass
 /// <paramref name="host"/>, which sits behind the opaque thing that should seem to cast it.</summary>
 public static class Shade
 {
-    public static SpriteVisual Under(FrameworkElement host, float radius, float blur, float opacity, float dy)
+    public static SpriteVisual Under(FrameworkElement host, float radius, float blur, float opacity, float dy, Color? color = null)
     {
         var c = ElementCompositionPreview.GetElementVisual(host).Compositor;
         // The shadow takes its shape from a mask drawn anti-aliased, half a pixel inside the thing over it; the visual
@@ -309,7 +309,7 @@ public static class Shade
         shadow.BlurRadius = blur;
         shadow.Opacity = opacity;
         shadow.Offset = new Vector3(0, dy, 0);
-        shadow.Color = Colors.Black;
+        shadow.Color = color ?? Colors.Black;
         shadow.Mask = Corner(c, radius);
         sprite.Shadow = shadow;
         ElementCompositionPreview.SetElementChildVisual(host, sprite);
