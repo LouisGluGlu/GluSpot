@@ -51,6 +51,13 @@ public sealed partial class PlayerPage : UserControl
     {
         InitializeComponent();
         Page.SizeChanged += (_, e) => Zoom(e.NewSize);
+        // The artist's name opens their page (the player goes up first).
+        foreach (var name in new[] { SongArtist, HeaderArtist })
+        {
+            name.Tapped += (_, e) => { e.Handled = true; if (App.Playback.Current is { } song) ArtistPages.OpenArtist(song); };
+            name.PointerEntered += (_, _) => name.TextDecorations = global::Windows.UI.Text.TextDecorations.Underline;
+            name.PointerExited += (_, _) => name.TextDecorations = global::Windows.UI.Text.TextDecorations.None;
+        }
         Side.SizeChanged += (_, _) => FitQueue();
         foreach (var e in new FrameworkElement[] { Lyrics, TopBar, Header, ControlCard }) e.SizeChanged += (_, _) => LyricEdges();
         Lyrics.LayoutUpdated += (_, _) => { if (_edgesDue) { _edgesDue = false; LyricEdges(); } };

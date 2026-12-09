@@ -264,7 +264,9 @@ public sealed class PlaybackService : IDisposable
                 Trial = stream.Trial;
                 Stream = stream;
                 _ = LoadExtrasAsync(song);
-                _player.Source = Item(song, stream);
+                var item = await ItemAsync(song, stream, cts.Token);
+                if (cts.IsCancellationRequested) return;
+                _player.Source = item;
                 if (_tap is { } tap) _ = FeedAsync(tap, stream.Url, TimeSpan.Zero, true);
                 _player.Play();
                 StateChanged?.Invoke(this, EventArgs.Empty);
@@ -382,7 +384,8 @@ public sealed class PlaybackService : IDisposable
             if (Queue.Current?.Id != song.Id) return;
             Trial = stream.Trial;
             Stream = stream;
-            var item = Item(song, stream);
+            var item = await ItemAsync(song, stream, CancellationToken.None);
+            if (Queue.Current?.Id != song.Id) return;
             void Opened(MediaPlayer sender, object _)
             {
                 sender.MediaOpened -= Opened;
@@ -400,9 +403,39 @@ public sealed class PlaybackService : IDisposable
         }
     }
 
-    private static MediaPlaybackItem Item(Song song, AudioStream stream)
+    /// <summary>The song's file as the player reads it now (CachedAudio), let go a little after the next one starts.</summary>
+    private CachedAudio? _cached;
+
+    /// <summary>The song from a copy on this machine (jumps are then at once), or from its address when the server
+    /// will not give it in pieces or it is served on this machine already (StreamProxy).</summary>
+    private async Task<MediaPlaybackItem> ItemAsync(Song song, AudioStream stream, CancellationToken ct)
     {
-        var item = new MediaPlaybackItem(MediaSource.CreateFromUri(stream.Url));
+        CachedAudio? cached = null;
+        var mime = CachedAudio.MimeOf(stream.Type, stream.Url);
+        if (mime is not null && !stream.Url.IsLoopback)
+        {
+            // A server slow to answer gets the player instead of holding the song back.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(6));
+            try { cached = await CachedAudio.OpenAsync(stream.Url, stream.Headers, limit.Token); }
+            catch (HttpRequestException) { }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        }
+        var old = _cached;
+        _cached = cached;
+        if (old is not null) _ = Task.Delay(3000).ContinueWith(_ => old.Dispose(), TaskScheduler.Default);
+        if (ct.IsCancellationRequested) { cached?.Dispose(); _cached = null; ct.ThrowIfCancellationRequested(); }
+        var source = cached is not null
+            ? MediaSource.CreateFromStream(cached.AsRandomAccessStream(), mime!)
+            : MediaSource.CreateFromUri(stream.Url);
+        return Item(song, source);
+    }
+
+    private static MediaPlaybackItem Item(Song song, AudioStream stream) => Item(song, MediaSource.CreateFromUri(stream.Url));
+
+    private static MediaPlaybackItem Item(Song song, MediaSource source)
+    {
+        var item = new MediaPlaybackItem(source);
         var props = item.GetDisplayProperties();
         props.Type = MediaPlaybackType.Music;
         props.MusicProperties.Title = song.Title;

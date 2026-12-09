@@ -171,9 +171,15 @@ public sealed partial class LyricsView : UserControl
         }
     }
 
+    /// <summary>The lyric column's width in the default 1180-wide window.</summary>
+    private const double DefaultWidth = 644;
+
     private void Fit()
     {
-        var size = _zoom * Math.Min(40, Math.Max(24, ActualWidth / _zoom * 0.045));
+        // Grown, the lyrics take the keys' scale: their size in the default window (its lyric column, 644 wide) times
+        // the page's scale, not the wider column's own size.
+        var width = _zoom > 1 ? Math.Min(ActualWidth / _zoom, DefaultWidth) : ActualWidth;
+        var size = _zoom * Math.Min(40, Math.Max(24, width * 0.045));
         // A new size restyles the rows in place: rebuilding them all flashed while the window was dragged.
         if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
     }
