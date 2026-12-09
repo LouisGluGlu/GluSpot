@@ -340,6 +340,8 @@ public sealed class PlaybackService : IDisposable
         }
         else
         {
+            // A QQ song plays from QQ while signed in there, and only then as its NetEase copy (Streams.platform).
+            if (QqIds.IsQq(song.Id) && await Qq(song.Id) is { } mine) return (song, mine);
             Song? match = null;
             try { match = await _api.MatchAsync(song, ct); }
             catch (NcmException) { }
@@ -349,7 +351,6 @@ public sealed class PlaybackService : IDisposable
                 preview = n;
                 previewSong = match;
             }
-            if (QqIds.IsQq(song.Id) && await Qq(song.Id) is { } own) return (song, own);
             if (!QqIds.IsQq(song.Id) && await QqTwin(song) is { } q) return (song, q);
             if (match is not null) played = match;
         }

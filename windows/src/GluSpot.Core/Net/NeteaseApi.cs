@@ -268,15 +268,23 @@ public sealed class NeteaseApi(NcmClient client)
             .Obj("list").List("artists").Select((a, i) => new GluSpot.Core.Library.ChartArtist(a.Str("id"), a.Str("name"),
                 a.Str("picUrl").Length > 0 ? a.Str("picUrl") : a.Str("img1v1Url"), i + 1, a.Int("lastRank", -1) + 1)).ToList();
 
-    /// <summary>The NetEase copy of a song another platform named (a chart's QQ or 酷狗 entry), or null when none is
-    /// close enough: the same title and artist, or one of them and the length.</summary>
+    /// <summary>The NetEase copy of a song another platform named (a chart's or a search's QQ, Apple Music or 酷狗 entry),
+    /// or null when NetEase has none: one of the same singers, and the same title (or one holding the other) with the
+    /// length. A title and length alone found covers: 周杰伦's 搁浅, which NetEase does not carry, played as a cover by
+    /// someone else.</summary>
+    /// <remarks>LyricService.neteaseTwin on the Mac and iOS (Android's rule): the first ten hits for the title and the
+    /// singers, one of the same singers, and more than 2 of <see cref="GluSpot.Core.Library.Charts.Score"/>'s 4.</remarks>
     public async Task<Song?> MatchAsync(Song song, CancellationToken ct = default)
     {
-        var artist = song.Artist.Split(['/', ',', '、', '&']).FirstOrDefault()?.Trim() ?? "";
-        var found = await SearchAsync($"{GluSpot.Core.Library.Charts.CoreTitle(song.Title)} {artist}", ct);
-        var best = found.Select(s => (s, score: GluSpot.Core.Library.Charts.Score(s, song.Title, song.Artist, song.DurationMs)))
-            .OrderByDescending(p => p.score).FirstOrDefault();
-        return best.s is not null && best.score >= 3 ? best.s : null;
+        var found = await SearchAsync(string.Join(" ", new[] { song.Title, song.Artist }.Where(s => s.Length > 0)), ct);
+        Song? best = null;
+        var top = 2;
+        foreach (var h in found.Take(10).Where(h => GluSpot.Core.Library.BiliMatch.SameArtist(song.Artist, h.Artist)))
+        {
+            var s = GluSpot.Core.Library.Charts.Score(h, song.Title, song.Artist, song.DurationMs);
+            if (s > top) { best = h; top = s; }
+        }
+        return best;
     }
 
     /// <summary>私人漫游 (网易云漫游) in one of NetEase's styles; a style the service does not answer falls back to the default.</summary>
