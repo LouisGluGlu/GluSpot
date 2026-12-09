@@ -51,6 +51,8 @@ public sealed partial class MainWindow : Window
         // that strip drags the window.
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(DragRegion);
+        _caption = DragRegion;
+        DragRegion.SizeChanged += (_, _) => Passthrough();
         AppWindow.Resize(new global::Windows.Graphics.SizeInt32(1180, 760));
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
         AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
@@ -173,8 +175,9 @@ public sealed partial class MainWindow : Window
             BarSlot.Scale = new Vector3(0.9f, 0.9f, 1);
             Motion.To(BarSlot, "Scale", Vector3.One, Spring.Compose(0.7, 400));
             Motion.FadeIn(BarSlot, 240);
+            Passthrough();
         }
-        else if (!has) BarSlot.Visibility = Visibility.Collapsed;
+        else if (!has && BarSlot.Visibility == Visibility.Visible) { BarSlot.Visibility = Visibility.Collapsed; Passthrough(); }
         _bar.Refresh();
         if (p.Error is { } error) ShowError(error);
     }
@@ -725,6 +728,8 @@ public sealed partial class MainWindow : Window
     /// drags too.</summary>
     /// <summary>The last pass-through rects (physical pixels in the window), for the walk-through's check.</summary>
     private List<global::Windows.Graphics.RectInt32> _passed = [];
+    /// <summary>The element that drags the window now (the library's top or the player's).</summary>
+    private FrameworkElement? _caption;
 
     private void Passthrough()
     {
@@ -734,7 +739,9 @@ public sealed partial class MainWindow : Window
         var hits = Player.IsOpen ? Player.Hits : _tabs.Hits.Concat(_bar.Hits).Concat(_keys.Hits);
         foreach (var e in hits)
         {
-            if (e.Visibility != Visibility.Visible || e.ActualWidth <= 0 || e.XamlRoot is null) continue;
+            // Inside something collapsed (the play bar with nothing to play) it keeps its last size: it must not take
+            // the top of the window from the drag.
+            if (!Shown(e) || e.ActualWidth <= 0 || e.XamlRoot is null) continue;
             // The player page's keys are measured against the page, not the window: while it slides in it is moved
             // off by its own height, and rects taken then left its close key under the caption (no click reached it).
             var at = Player.IsOpen
@@ -744,7 +751,24 @@ public sealed partial class MainWindow : Window
                 (int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)));
         }
         _passed = rects;
-        Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+        var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
+        // The window is a popup without a title bar (MainWindow.Frame): SetTitleBar alone left the top undraggable
+        // at times, so the drag area is given as the caption itself, the keys on it passing through.
+        if (_caption is { ActualWidth: > 0, XamlRoot: not null } c)
+        {
+            var o = c.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            int x = Math.Max(0, (int)Math.Floor(o.X * scale)), y = Math.Max(0, (int)Math.Floor(o.Y * scale));
+            source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption,
+                [new global::Windows.Graphics.RectInt32(x, y, (int)Math.Ceiling(c.ActualWidth * scale), (int)Math.Ceiling(c.ActualHeight * scale))]);
+        }
+        source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
+    }
+
+    private static bool Shown(DependencyObject? e)
+    {
+        for (; e is not null; e = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(e))
+            if (e is UIElement { Visibility: not Visibility.Visible }) return false;
+        return true;
     }
 
     public void OpenPlayer()
@@ -757,6 +781,7 @@ public sealed partial class MainWindow : Window
         Player.Opened();
         _bar.Covered(true);
         SetTitleBar(Player.DragRegion);
+        _caption = (FrameworkElement)Player.DragRegion;
         Passthrough();
         _ui.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
@@ -773,6 +798,7 @@ public sealed partial class MainWindow : Window
         // It slides away whole (it used to vanish at once, the slide unseen) and is hidden once out of sight.
         Motion.To(Player, "Translation", new Vector3(0, (_phone ? 1 : -1) * (float)Root.ActualHeight, 0), Motion.Sheet);
         SetTitleBar(DragRegion);
+        _caption = DragRegion;
         Passthrough();
         var hide = _ui.CreateTimer();
         hide.Interval = TimeSpan.FromMilliseconds(560);
