@@ -123,6 +123,40 @@ public static class ChartsPage
         return page;
     }
 
+    private static Task<List<ChartSong>>? _topSongs;
+    private static Task<List<MergedArtist>>? _topArtists;
+
+    /// <summary>The default song chart (热歌, 综合), loaded once for the home page's card; a failed load is tried again next time.</summary>
+    public static Task<List<ChartSong>> TopSongsAsync()
+    {
+        if (_topSongs is { IsFaulted: false, IsCanceled: false } t && !(t.IsCompleted && t.Result.Count == 0)) return t;
+        return _topSongs = Load();
+        static async Task<List<ChartSong>> Load()
+        {
+            var d = Charts.Of("hot");
+            var lists = await Task.WhenAll(
+                Safe("netease", () => d.Netease is { } n ? App.Netease.PlaylistTracksAsync(n.ToString(System.Globalization.CultureInfo.InvariantCulture), CancellationToken.None) : None<Song>()),
+                Safe("qq", () => d.Qq is { } q ? ChartSources.QqTopAsync(q, CancellationToken.None) : None<Song>()),
+                Safe("kugou", () => d.Kugou is { } k ? ChartSources.KugouTopAsync(k, CancellationToken.None) : None<Song>()));
+            return Charts.Merge(lists);
+        }
+    }
+
+    /// <summary>The default singer chart (华语, 综合), for the home page's card.</summary>
+    public static Task<List<MergedArtist>> TopArtistsAsync()
+    {
+        if (_topArtists is { IsFaulted: false, IsCanceled: false } t && !(t.IsCompleted && t.Result.Count == 0)) return t;
+        return _topArtists = Load();
+        static async Task<List<MergedArtist>> Load()
+        {
+            var lists = await Task.WhenAll(
+                Safe("netease", () => App.Netease.ArtistChartAsync(1, CancellationToken.None)),
+                Safe("qq", () => ChartSources.QqSingersAsync(1, CancellationToken.None)),
+                Safe("kugou", () => ChartSources.KugouSingersAsync(1, CancellationToken.None)));
+            return Charts.Merge(lists);
+        }
+    }
+
     private static Task<IReadOnlyList<T>> None<T>() => Task.FromResult<IReadOnlyList<T>>([]);
 
     /// <summary>One platform's list; a platform that fails leaves its part out rather than failing the chart.</summary>

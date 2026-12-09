@@ -114,7 +114,7 @@ public sealed partial class HomePage : Grid
     private readonly Border _editKey;
     private readonly Border _doneKey;
     private readonly Dictionary<string, Block> _blocks = [];
-    private FeatureCard? _daily, _fm;
+    private FeatureCard? _daily, _fm, _songChart, _artistChart;
     private IReadOnlyList<Playlist> _recommended = [];
     private IReadOnlyList<Playlist> _playlists = [];
     private IReadOnlyList<string> _dailyArts = [];
@@ -247,6 +247,23 @@ public sealed partial class HomePage : Grid
         catch (NcmException) { }
     }
 
+    /// <summary>The chart cards show the chart's first covers and its top three (HomePage.swift .songChart).</summary>
+    private static async Task FillSongChart(FeatureCard card)
+    {
+        var top = await ChartsPage.TopSongsAsync();
+        if (top.Count == 0) return;
+        card.SetSubtitle(string.Join(" · ", top.Take(3).Select(x => x.Song.Title)));
+        card.SetArts(top.Take(6).Select(x => x.Song.ArtworkUrl).Where(x => x.Length > 0).Take(5).ToList());
+    }
+
+    private static async Task FillArtistChart(FeatureCard card)
+    {
+        var top = await ChartsPage.TopArtistsAsync();
+        if (top.Count == 0) return;
+        card.SetSubtitle(string.Join(" · ", top.Take(3).Select(x => x.Name)));
+        card.SetArts(top.Take(6).Select(x => x.Avatar).Where(x => x.Length > 0).Take(5).ToList());
+    }
+
     private void Build()
     {
         if (_width <= 0) return;
@@ -331,8 +348,8 @@ public sealed partial class HomePage : Grid
                 () => Tap(() => App.Window?.Open(ListPages.Daily()))),
             HomeKind.Fm => _fm = new FeatureCard("网易云漫游", $"风格：{Roaming.Mode.Label}{(Roaming.DjOn && Roaming.Mode.Id == "DEFAULT" ? " · 私人 DJ" : "")}", (new Rgb(0.227, 0.482, 0.835), new Rgb(0.106, 0.165, 0.42)), "网", () => Tap(PlayRoam)),
             HomeKind.QqRoam => new FeatureCard("QQ 音乐漫游", "风格：猜你喜欢", (new Rgb(0.192, 0.761, 0.486), new Rgb(0.075, 0.42, 0.271)), "Q", () => { }),
-            HomeKind.SongChart => new FeatureCard("歌曲排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0xFF7A45), Rgb.FromHex(0xC2185B)), "G", () => App.Window?.Open(ChartsPage.Songs())),
-            HomeKind.ArtistChart => new FeatureCard("歌手排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0x7B4BFF), Rgb.FromHex(0x2B1F7A)), "G", () => App.Window?.Open(ChartsPage.Artists())),
+            HomeKind.SongChart => _songChart = new FeatureCard("歌曲排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0xFF7A45), Rgb.FromHex(0xC2185B)), "G", () => App.Window?.Open(ChartsPage.Songs())),
+            HomeKind.ArtistChart => _artistChart = new FeatureCard("歌手排行榜", "网易云 · QQ 音乐 · 酷狗 综合排名", (Rgb.FromHex(0x7B4BFF), Rgb.FromHex(0x2B1F7A)), "G", () => App.Window?.Open(ChartsPage.Artists())),
             HomeKind.Playlist => new PinnedCard(s, () => Tap(() => App.Window?.Open(ListPages.Playlist(_playlists.FirstOrDefault(p => p.Id == s.Ref) ?? new Playlist(s.Ref, s.Title, s.Art, 0, false))))),
             HomeKind.Recommended => Shelf(s, "推荐歌单", _recommended.Select(p => new StackItem(p.ArtworkUrl, p.Title, $"{p.TrackCount} 首", () => Tap(() => App.Window?.Open(ListPages.Playlist(p))))).ToList(),
                 _recommended.Count == 0 && App.Account is not null),
@@ -340,6 +357,8 @@ public sealed partial class HomePage : Grid
         };
         if (s.Kind == HomeKind.Daily && _dailyArts.Count > 0) _daily!.SetArts(_dailyArts);
         if (s.Kind == HomeKind.Fm && _roam.Count > 0) _fm!.SetArts(_roam.Select(x => x.ArtworkUrl).Where(x => x.Length > 0).Take(5).ToList());
+        if (s.Kind == HomeKind.SongChart) _ = FillSongChart(_songChart!);
+        if (s.Kind == HomeKind.ArtistChart) _ = FillArtistChart(_artistChart!);
         b.Content = c;
         b.Face.Children.Add(c);
         c.IsHitTestVisible = !_editing;

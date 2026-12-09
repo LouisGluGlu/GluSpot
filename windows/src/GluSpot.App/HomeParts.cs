@@ -21,7 +21,8 @@ public sealed partial class FeatureCard : Grid
     private readonly RadialGradientBrush _light = new();
     private readonly GradientStop _top = new() { Offset = 0 }, _bottom = new() { Offset = 1 };
     private readonly Grid _inside = new();
-    private readonly string _title, _subtitle, _mark;
+    private readonly string _title, _mark;
+    private string _subtitle;
     private readonly (Rgb Top, Rgb Bottom) _plain;
     private IReadOnlyList<string> _arts = [];
     private readonly DateTime _start = DateTime.Now;
@@ -123,12 +124,119 @@ public sealed partial class FeatureCard : Grid
         return g;
     }
 
+    /// <summary>Clear down to <paramref name="from"/>, then darkening to <paramref name="most"/> at the bottom.</summary>
+    private static LinearGradientBrush Shade(double from, double most)
+    {
+        var shade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        shade.GradientStops.Add(new GradientStop { Offset = from, Color = Colors.Transparent });
+        shade.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb((byte)(255 * most), 0, 0, 0) });
+        return shade;
+    }
+
+    /// <summary>The line under the title, once known (the charts' top three).</summary>
+    public void SetSubtitle(string subtitle)
+    {
+        if (subtitle == _subtitle) return;
+        _subtitle = subtitle;
+        Lay();
+    }
+
     private void Lay()
     {
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
         _inside.Children.Clear();
         var white = Ink.White;
+        bool low = h < 118, slim = w < 118;
+        if (low && slim)
+        {
+            // A small square: its cover fills it, the name over a shade at the bottom.
+            if (_arts.Count > 0) _inside.Children.Add(new CoverView(_arts[0], 0, 300));
+            _inside.Children.Add(new Border { Background = Shade(0.25, 0.72) });
+            var badge = Badge(16);
+            badge.HorizontalAlignment = HorizontalAlignment.Left;
+            badge.VerticalAlignment = VerticalAlignment.Top;
+            badge.Margin = new Thickness(8);
+            _inside.Children.Add(badge);
+            var t = Ui.Text(_title, Math.Min(14, Math.Max(11, w / 6.6)), FontWeights.Bold, white, 2);
+            t.Margin = new Thickness(8);
+            t.VerticalAlignment = VerticalAlignment.Bottom;
+            _inside.Children.Add(t);
+            return;
+        }
+        if (low)
+        {
+            // A strip (the narrow column beside a page, or a short block): covers on the left, then the words.
+            var side = h - 20;
+            var row = new Grid { Padding = new Thickness(10), ColumnSpacing = 12 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            if (_arts.Count > 0)
+            {
+                var pile = Pile(side, w > 520 ? 5 : w > 300 ? 3 : 1, side * 0.3);
+                pile.HorizontalAlignment = HorizontalAlignment.Left;
+                row.Children.Add(pile);
+            }
+            var words = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var line = new Grid { ColumnSpacing = 6 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.Children.Add(Badge(16));
+            var t = Ui.Text(_title, w > 240 ? 17 : 14, FontWeights.Bold, white);
+            Grid.SetColumn(t, 1);
+            line.Children.Add(t);
+            words.Children.Add(line);
+            if (h > 56)
+            {
+                var sub = Ui.Text(_subtitle, 11, null, white, h > 90 ? 2 : 1);
+                sub.Opacity = 0.8;
+                words.Children.Add(sub);
+            }
+            Grid.SetColumn(words, 1);
+            row.Children.Add(words);
+            _inside.Children.Add(row);
+            return;
+        }
+        if (slim || h > w * 1.3)
+        {
+            // Narrow and tall: the cover (or the pile) on top, the words under it; the taller, the more subtitle.
+            var col = new Grid { Padding = new Thickness(slim ? 9 : 14), RowSpacing = 4 };
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            col.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            col.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var inner = w - 2 * (slim ? 9 : 14);
+            if (_arts.Count > 0)
+            {
+                if (slim) col.Children.Add(new CoverView(_arts[0], 14, 300) { Width = inner, Height = inner });
+                else
+                {
+                    var side = inner * 0.78;
+                    var pile = Pile(side, 3, side * 0.12);
+                    pile.HorizontalAlignment = HorizontalAlignment.Center;
+                    col.Children.Add(pile);
+                }
+            }
+            var line = new Grid { ColumnSpacing = 6 };
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            if (!slim) line.Children.Add(Badge(18));
+            var t = Ui.Text(_title, slim ? 13 : 18, FontWeights.Bold, white, 2);
+            Grid.SetColumn(t, slim ? 0 : 1);
+            if (slim) Grid.SetColumnSpan(t, 2);
+            line.Children.Add(t);
+            Grid.SetRow(line, 2);
+            col.Children.Add(line);
+            if (!slim || h > 190)
+            {
+                var sub = Ui.Text(_subtitle, slim ? 10 : 12, null, white, slim ? 2 : Math.Min(6, Math.Max(3, (int)((h - w) / 26))));
+                sub.Opacity = 0.8;
+                Grid.SetRow(sub, 3);
+                col.Children.Add(sub);
+            }
+            _inside.Children.Add(col);
+            return;
+        }
         if (w > h * 1.45)
         {
             // The long block: words on the left, a fan of covers on the right.
@@ -173,10 +281,7 @@ public sealed partial class FeatureCard : Grid
                 pile.Margin = new Thickness(0, 14, 0, 0);
                 _inside.Children.Add(pile);
             }
-            var shade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            shade.GradientStops.Add(new GradientStop { Offset = 0.5, Color = Colors.Transparent });
-            shade.GradientStops.Add(new GradientStop { Offset = 1, Color = Color.FromArgb(158, 0, 0, 0) });
-            _inside.Children.Add(new Border { Background = shade });
+            _inside.Children.Add(new Border { Background = Shade(0.5, 0.62) });
             var words = new StackPanel { Spacing = 3, Padding = new Thickness(14), VerticalAlignment = VerticalAlignment.Bottom };
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
             line.Children.Add(Badge(20));
