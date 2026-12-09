@@ -1,5 +1,7 @@
 using System.Numerics;
 using GluSpot.Core.Lyrics;
+using GluSpot.Core.Net;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
@@ -158,6 +160,12 @@ public sealed partial class MusicBar : Grid
     private readonly CoverView _cover = new(17, 120) { Width = 34, Height = 34 };
     private readonly TextBlock _title = Ui.Text("", 13, FontWeights.SemiBold);
     private readonly TextBlock _line = Ui.Text("", 11, null, Ink.Secondary);
+    // The sung line as on the phone's bar (BarLyric): what has been sung at full ink, the rest at half.
+    private readonly Run _sung = new(), _rest = new();
+    private readonly SolidColorBrush _half = new();
+    private int _cut = -1;
+    private bool _swapping;
+    private bool _phone;
     private readonly Grid _prev;
     private readonly Path _playGlyph;
     private bool? _glyphPlaying;
@@ -178,6 +186,14 @@ public sealed partial class MusicBar : Grid
     /// <summary>The phone's mini player (RootView.MiniPlayer) for a narrow window: across the width, over the tab bar.</summary>
     public void Phone(bool on)
     {
+        _phone = on;
+        // The phone's sizes: a larger record and title; its progress is the sung line, so no hairline.
+        _cover.Width = _cover.Height = on ? 42 : 34;
+        _cover.Radius = on ? 21 : 17;
+        if (_spin is not null) _spin.CenterPoint = new Vector3(on ? 21 : 17, on ? 21 : 17, 0);
+        _title.FontSize = on ? 16 : 13;
+        _line.FontSize = on ? 12 : 11;
+        _hairTrack.Opacity = on ? 0 : 1;
         Height = on ? 56 : 50;
         MaxWidth = on ? double.PositiveInfinity : 560;
         Glass.SetRadius(_glass, on ? 28 : 25);
@@ -198,6 +214,9 @@ public sealed partial class MusicBar : Grid
         song.Children.Add(_cover);
         var words = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(_title);
+        _line.Inlines.Add(_sung);
+        _line.Inlines.Add(_rest);
+        _line.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(150) };
         words.Children.Add(_line);
         Grid.SetColumn(words, 1);
         song.Children.Add(words);
@@ -244,7 +263,8 @@ public sealed partial class MusicBar : Grid
         Loaded += (_, _) =>
         {
             _spin = ElementCompositionPreview.GetElementVisual(_cover);
-            _spin.CenterPoint = new Vector3(17, 17, 0);
+            var c = (float)_cover.Width / 2;
+            _spin.CenterPoint = new Vector3(c, c, 0);
             Refresh();
         };
     }
@@ -275,6 +295,8 @@ public sealed partial class MusicBar : Grid
             if (!first) Motion.Replaced(_playGlyph);
         }
         Glass.SetTint(_glass, p.Tint is { } t ? Ink.Ui(t, 0.25) : null);
+        var ink = Ink.Primary.Color;
+        _half.Color = Color.FromArgb((byte)(ink.A / 2), ink.R, ink.G, ink.B);
         _lineIndex = -2;
         Tick();
         Turn(p.IsPlaying);
@@ -310,10 +332,75 @@ public sealed partial class MusicBar : Grid
         _hairline.Width = Math.Max(0, _hairTrack.ActualWidth * f);
         if (p.Current is not { } s) return;
         var lines = p.Lyrics.Lines;
-        var i = lines.Count == 0 ? -1 : p.Lyrics.IndexAt((int)p.Position.TotalMilliseconds + Reading.LeadMs);
-        if (i == _lineIndex) return;
-        _lineIndex = i;
-        _line.Text = i >= 0 ? lines[i].Text : p.Trial ? $"{s.Artist} · 试听片段" : s.Artist;
+        var ms = (int)p.Position.TotalMilliseconds;
+        var i = lines.Count == 0 ? -1 : p.Lyrics.IndexAt(ms + Reading.LeadMs);
+        if (i != _lineIndex)
+        {
+            var first = _lineIndex == -2;
+            _lineIndex = i;
+            _cut = -1;
+            if (first || i < 0) Show(s, lines, i, ms);
+            else
+            {
+                // A new line: the old one fades out, the new one in (MacBarLine's opacity change).
+                _swapping = true;
+                _line.Opacity = 0;
+                var later = DispatcherQueue.GetForCurrentThread().CreateTimer();
+                later.Interval = TimeSpan.FromMilliseconds(150);
+                later.IsRepeating = false;
+                later.Tick += (_, _) =>
+                {
+                    _swapping = false;
+                    if (App.Playback.Current is { } now) Show(now, App.Playback.Lyrics.Lines, _lineIndex, (int)App.Playback.Position.TotalMilliseconds);
+                    _line.Opacity = 1;
+                };
+                later.Start();
+            }
+            return;
+        }
+        if (i >= 0 && !_swapping) Sing(lines[i], ms);
+    }
+
+    private void Show(Song s, IReadOnlyList<LyricLine> lines, int i, int ms)
+    {
+        _cut = -1;
+        if (i >= 0 && i < lines.Count)
+        {
+            _sung.Foreground = Ink.Primary;
+            _rest.Foreground = _half;
+            Sing(lines[i], ms);
+            return;
+        }
+        // No line: the artist, in grey.
+        _sung.Text = "";
+        _rest.Foreground = Ink.Secondary;
+        _rest.Text = App.Playback.Trial ? $"{s.Artist} · 试听片段" : s.Artist;
+    }
+
+    /// <summary>Moves the line's split to where the song is: by word when the lyrics time words, else by share of the line.</summary>
+    private void Sing(LyricLine line, int ms)
+    {
+        int cut;
+        if (line.Words.Count > 0)
+        {
+            cut = 0;
+            foreach (var w in line.Words)
+            {
+                if (ms < w.StartMs) break;
+                cut += w.Text.Length;
+            }
+        }
+        else
+        {
+            var f = Math.Clamp((ms - line.StartMs) / (double)Math.Max(1, line.EndMs - line.StartMs), 0, 1);
+            cut = (int)(line.Text.Length * f);
+        }
+        var text = line.Words.Count > 0 ? string.Concat(line.Words.Select(w => w.Text)) : line.Text;
+        cut = Math.Clamp(cut, 0, text.Length);
+        if (cut == _cut) return;
+        _cut = cut;
+        _sung.Text = text[..cut];
+        _rest.Text = text[cut..];
     }
 
     /// <summary>Under the player page nothing here is seen: the hairline hides.</summary>
