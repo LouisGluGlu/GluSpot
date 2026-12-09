@@ -72,6 +72,8 @@ struct RootView: View {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)
                 .navigationTransition(.zoom(sourceID: "player", in: island))
+                // The page has its own drags (close, skip, lyrics): the zoom's own dismiss gesture would take touches from them.
+                .interactiveDismissDisabled()
         }
         .onChange(of: playerOpen) {
             // The library's own motion (the bar's water, the turning record, the cards' light) stops the moment the

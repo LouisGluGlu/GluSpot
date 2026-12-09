@@ -701,4 +701,70 @@ final class CoreTests: XCTestCase {
         t.resumeTimer(); XCTAssertFalse(t.paused)
         t.cancel(); XCTAssertEqual(t.mode, "off"); XCTAssertEqual(t.label(), "")
     }
+
+    // 6.54 播放顺序
+    private struct Seeded: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    func testShuffleRounds() {
+        for seed in 0..<50 as Range<UInt64> {
+            var r = Seeded(state: seed)
+            var o = ShuffleOrder(count: 7, current: 3, using: &r)
+            var heard = [o.current]
+            for _ in 0..<20 { o.forward(using: &r); heard.append(o.current) }
+            // Every round plays each song once, starting from the one playing.
+            XCTAssertEqual(heard[0], 3)
+            XCTAssertEqual(Set(heard[0..<7]), Set(0..<7))
+            XCTAssertEqual(Set(heard[7..<14]), Set(0..<7))
+            XCTAssertEqual(Set(heard[14..<21]), Set(0..<7))
+            // Never the same song twice in a row, across rounds too.
+            for k in 1..<heard.count { XCTAssertNotEqual(heard[k], heard[k - 1]) }
+            // Back goes the way they were heard, and forward again replays the same.
+            o.back(); XCTAssertEqual(o.current, heard[19]); o.back(); XCTAssertEqual(o.current, heard[18])
+            o.forward(using: &r); XCTAssertEqual(o.current, heard[19])
+        }
+    }
+
+    func testShuffleInsertAndJump() {
+        var r = Seeded(state: 9)
+        var o = ShuffleOrder(count: 5, current: 0, using: &r)
+        o.forward(using: &r)
+        let playing = o.current
+        // A song put after the one playing (queue index playing + 1) comes next; later indices shift.
+        o.inserted(at: playing + 1)
+        XCTAssertEqual(o.upNext, playing + 1)
+        XCTAssertEqual(o.current, playing)
+        // The next rounds deal the inserted song too: six songs now, each once per round.
+        for _ in 0..<12 { o.forward(using: &r) }
+        let last = Array(o.order.suffix(6))
+        XCTAssertEqual(Set(last), Set(0..<6))
+        // Jumping to a song plays it now and it is not dealt again in this round.
+        var j = ShuffleOrder(count: 6, current: 0, using: &r)
+        let later = j.order[4]
+        j.jumped(to: later)
+        XCTAssertEqual(j.current, later)
+        XCTAssertEqual(j.before, 0)
+        XCTAssertEqual(j.order.prefix(6).filter { $0 == later }.count, 1)
+    }
+
+    func testRepeatModeCycle() {
+        XCTAssertEqual(RepeatMode.all.next(roaming: false), .shuffle)
+        XCTAssertEqual(RepeatMode.shuffle.next(roaming: false), .one)
+        XCTAssertEqual(RepeatMode.one.next(roaming: false), .all)
+        // 私人漫游: only its own order and 单曲循环.
+        XCTAssertEqual(RepeatMode.all.next(roaming: true), .one)
+        XCTAssertEqual(RepeatMode.one.next(roaming: true), .all)
+        XCTAssertEqual(RepeatMode.shuffle.next(roaming: true), .one)
+        // Values saved before 6.54 still read.
+        XCTAssertEqual(RepeatMode(rawValue: "all"), .all)
+        XCTAssertEqual(RepeatMode(rawValue: "one"), .one)
+    }
 }

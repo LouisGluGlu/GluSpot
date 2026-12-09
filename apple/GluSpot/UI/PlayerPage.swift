@@ -220,6 +220,7 @@ struct PlayerPage: View {
                     lyricMode = true
                 } label: { Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40) }
                     .accessibilityLabel(panel == "list" ? "歌词" : "播放列表")
+                order
                 more
             }
             .glassEffect(.regular.interactive(), in: .capsule)
@@ -228,6 +229,22 @@ struct PlayerPage: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+    }
+
+    /// 播放顺序: 列表循环, 随机播放, 单曲循环 in turn (漫游 and 单曲循环 while roaming).
+    private var order: some View {
+        let mode = player.roaming && player.repeatMode == .shuffle ? .all : player.repeatMode
+        let roamOrder = player.roaming && mode == .all
+        return Button {
+            Haptics.toggle()
+            let to = mode.next(roaming: player.roaming)
+            player.repeatMode = to
+            player.message = player.roaming && to == .all ? "漫游" : to.label
+        } label: {
+            Image(systemName: roamOrder ? "infinity" : mode.symbol).contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 40).contentShape(.rect)
+        }
+        .accessibilityLabel("播放顺序：\(roamOrder ? "漫游" : mode.label)")
     }
 
     /// 更多.
@@ -424,6 +441,7 @@ struct PlayerPage: View {
                     Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40)
                 }
                 .accessibilityLabel(panel == "list" ? "歌词" : "播放列表")
+                order
                 more
                 Button { close() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 40) }.accessibilityLabel("收起")
             }
