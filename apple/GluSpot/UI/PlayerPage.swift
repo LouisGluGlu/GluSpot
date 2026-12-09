@@ -146,6 +146,8 @@ struct PlayerPage: View {
         let out = abs(x) > size.width * 0.25 || y > size.height * 0.2 || (abs(v.width) > 350 && abs(x) > 20 && v.width * x > 0)
             || (v.height > 450 && y > 20)
         guard out else { withAnimation(.appleBouncy) { pull = .zero }; return }
+        // Let go downwards: the page goes back into the play bar from where the finger left it.
+        if x == 0 { close(); return }
         withAnimation(.easeOut(duration: 0.2)) {
             pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: size.height * 1.1)
         } completion: {

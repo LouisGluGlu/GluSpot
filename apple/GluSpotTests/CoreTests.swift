@@ -146,21 +146,31 @@ final class CoreTests: XCTestCase {
         }
     }
 
-    /// Round653Test: the bars never fold from a wavering finger, and follow a steady one.
+    /// The bars never fold from a wavering finger, and fold or open whole once a steady one has gone far enough:
+    /// they never rest half way.
     @MainActor func testBarsFold() {
-        let t = Bars(range: 100)
+        let t = Bars(reach: 36)
         for _ in 0..<50 { t.scrolled(10, atEnd: false); t.scrolled(-10, atEnd: false) }
         XCTAssertEqual(t.fold, 0)
-        for _ in 0..<4 { t.scrolled(10, atEnd: false) }
-        XCTAssertTrue(t.fold > 0.1 && t.fold < 0.5)
+        for _ in 0..<3 { t.scrolled(10, atEnd: false) }
+        XCTAssertEqual(t.fold, 0, "short of the reach: unchanged")
+        t.scrolled(10, atEnd: false)
+        XCTAssertEqual(t.fold, 1, "past the reach: folded whole")
         for _ in 0..<20 { t.scrolled(10, atEnd: false) }
         XCTAssertEqual(t.fold, 1)
         t.scrolled(-10, atEnd: false)
         XCTAssertEqual(t.fold, 1)
-        for _ in 0..<20 { t.scrolled(-10, atEnd: false) }
-        XCTAssertEqual(t.fold, 0)
+        // A finger that stops half way leaves the bars where they were.
+        t.scrolled(-20, atEnd: false)
+        t.rest(atTop: false, atEnd: false)
+        XCTAssertEqual(t.fold, 1)
+        for _ in 0..<4 { t.scrolled(-10, atEnd: false) }
+        XCTAssertEqual(t.fold, 0, "back up past the reach: open whole")
         for _ in 0..<20 { t.scrolled(10, atEnd: true) }
-        XCTAssertEqual(t.fold, 0)
+        XCTAssertEqual(t.fold, 0, "the end of the page does not fold")
+        for _ in 0..<4 { t.scrolled(10, atEnd: false) }
+        t.rest(atTop: true, atEnd: false)
+        XCTAssertEqual(t.fold, 0, "at the top: open")
     }
 
     /// A gap between timed words, wherever it sits and whatever space it is, parts the words

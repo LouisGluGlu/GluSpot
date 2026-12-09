@@ -595,9 +595,11 @@ private struct LivingGradient: View {
     let top: Color
     let bottom: Color
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 15, paused: still)) { time in
+        // Still under the player page.
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: still || model.playerUp)) { time in
             let a = time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 28) / 14 * 2 * Double.pi
             let x = 0.5 + 0.5 * cos(a), y = 0.5 + 0.5 * sin(a)
             LinearGradient(colors: [top, bottom], startPoint: UnitPoint(x: x, y: y), endPoint: UnitPoint(x: 1 - x, y: 1 - y))

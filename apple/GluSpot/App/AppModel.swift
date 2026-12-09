@@ -169,6 +169,7 @@ final class AppModel {
 
     /// A page another page (or the player) asks for, opened over the tab.
     var route: Route?
+    /// The player page covers the library: from the moment it starts to open until it has fully closed.
     var playerUp = false
     func open(_ r: Route) { route = r }
 

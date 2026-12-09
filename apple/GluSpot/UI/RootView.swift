@@ -20,6 +20,8 @@ struct RootView: View {
     /// Landscape (and anything as wide): two panes, the bars side by side (Android LibraryHome).
     @State private var wide = false
     @State private var playerOpen = false
+    /// The player page grows out of the play bar and goes back into it.
+    @Namespace private var island
     @State private var turned = false
 
     private var dark: Bool { scheme == .dark }
@@ -43,7 +45,7 @@ struct RootView: View {
         let accent = Color(Tint.accent((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor), base: base, dark: dark))
         ZStack(alignment: .bottom) {
             Group {
-                if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !playerOpen) }
+                if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !model.playerUp) }
                 else { Color(base).animation(.easeInOut(duration: 1.3), value: base).ignoresSafeArea() }
             }
             ForEach(AppTab.allCases, id: \.self) { t in
@@ -69,8 +71,18 @@ struct RootView: View {
         .fullScreenCover(isPresented: $playerOpen) {
             PlayerPage(dark: dark) { playerOpen = false }
                 .environment(model).environment(player)
+                .navigationTransition(.zoom(sourceID: "player", in: island))
         }
-        .onChange(of: playerOpen) { model.playerUp = playerOpen }
+        .onChange(of: playerOpen) {
+            // The library's own motion (the bar's water, the turning record, the cards' light) stops the moment the
+            // page starts up, and starts again only once it is fully down: drawn under the moving page, it cost
+            // the page its frames.
+            if playerOpen { model.playerUp = true; return }
+            Task {
+                try? await Task.sleep(for: .milliseconds(600))
+                if !playerOpen { model.playerUp = false }
+            }
+        }
         .onOpenURL { if $0.host == "player", player.current != nil { playerOpen = true } }
         .onChange(of: model.wantsPlayer) { _, on in if on { model.wantsPlayer = false; playerOpen = true } }
         .onChange(of: model.route) { _, r in
@@ -178,6 +190,7 @@ struct RootView: View {
                 if player.current != nil {
                     let start = wide ? mix(tabsW + 10, 66) : mix(0, 66)
                     MiniPlayer { playerOpen = true }
+                        .matchedTransitionSource(id: "player", in: island) { $0.clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous)) }
                         .frame(width: max(56, full - start), height: mix(64, 56))
                         .padding(.leading, start)
                         .padding(.bottom, wide ? 0 : mix(76, 0))
@@ -373,7 +386,7 @@ struct MiniPlayer: View {
         .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
         .background {
             if solid { Capsule().fill(solidField.map { Color($0.color) } ?? .black).shadow(color: .black.opacity(0.18), radius: 10, y: 3) }
-            else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing).clipShape(.capsule) }
+            else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing && !model.playerUp).clipShape(.capsule) }
         }
         .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(player.tint ?? base, 0.32)).opacity(0.5)), in: .capsule)
         .animation(.easeInOut(duration: 0.9), value: player.tint)
@@ -402,7 +415,7 @@ struct MiniPlayer: View {
     private func track(_ song: Song, live: Bool) -> some View {
         HStack(spacing: 12) {
             // The record turns while playing (once in twelve seconds) and stops where it is.
-            TimelineView(.animation(minimumInterval: nil, paused: !live || since == nil)) { t in
+            TimelineView(.animation(minimumInterval: nil, paused: !live || since == nil || model.playerUp)) { t in
                 Cover(url: song.artworkUrl, px: 150, radius: 21).frame(width: 42, height: 42)
                     .rotationEffect(.degrees(live ? turned + (since.map { t.date.timeIntervalSince($0) * 30 } ?? 0) : 0))
             }
