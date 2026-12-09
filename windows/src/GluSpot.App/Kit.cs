@@ -641,7 +641,9 @@ public static class Ui
         var look = new Dictionary<string, (string, Color)>
         {
             ["netease"] = ("网", Netease), ["qq"] = ("Q", Qq), ["apple"] = ("A", Color.FromArgb(255, 250, 46, 71)),
-            ["kugou"] = ("酷", Color.FromArgb(255, 43, 163, 250)),
+            ["kugou"] = ("酷", Color.FromArgb(255, 43, 163, 250)), ["soda"] = ("汽", Color.FromArgb(255, 0x2A, 0x2A, 0x2E)),
+            ["kuwo"] = ("我", Color.FromArgb(255, 0xFF, 0x8A, 0x00)), ["spotify"] = ("S", Color.FromArgb(255, 0x1D, 0xB9, 0x54)),
+            ["file"] = ("文", Color.FromArgb(255, 0x8E, 0x8E, 0x93)),
         };
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = -6, VerticalAlignment = VerticalAlignment.Center };
         foreach (var p in platforms.Take(4))
