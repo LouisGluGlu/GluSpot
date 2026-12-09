@@ -380,7 +380,7 @@ public sealed partial class SearchPage : Grid
         field.TranslationTransition = new Vector3Transition { Duration = TimeSpan.FromMilliseconds(380) };
         field.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(300) };
         _column.Children.Add(field);
-        _column.Children.Add(Ui.Text("搜索网易云音乐的歌曲", 12, null, Ink.Secondary));
+        _column.Children.Add(Ui.Text("搜索网易云、QQ 音乐、Apple Music 与酷狗的歌曲", 12, null, Ink.Secondary));
         _column.Children.Add(_body);
         _scroll.Content = _column;
         Children.Add(_scroll);
@@ -669,18 +669,38 @@ public sealed partial class SearchPage : Grid
         _body.Children.Add(new SkeletonRows(8) { Margin = new Thickness(0, 8, 0, 0) });
         try
         {
+            // Every platform at once (MacSearchPage.search); one that fails gives nothing and the others still show.
             var people = SingerAsync(q, cts.Token);
-            var songs = await App.Netease.SearchAsync(q, cts.Token);
+            NcmException? failed = null;
+            async Task<IReadOnlyList<Song>> Quietly(Func<Task<IReadOnlyList<Song>>> find)
+            {
+                try { return await find(); }
+                catch (NcmException e) { failed ??= e; return []; }
+                catch (HttpRequestException) { return []; }
+            }
+            var netease = Quietly(() => App.Netease.SearchAsync(q, cts.Token));
+            var qq = Quietly(() => App.Qq.SearchAsync(q, cts.Token));
+            var apple = Quietly(() => MoreSearch.AppleAsync(q, cts.Token));
+            var kugou = Quietly(() => MoreSearch.KugouAsync(q, cts.Token));
+            var lists = new (string, IReadOnlyList<Song>)[]
+            {
+                ("netease", await netease), ("qq", await qq), ("apple", await apple), ("kugou", await kugou),
+            };
             var who = await people;
             if (cts.IsCancellationRequested) return;
-            ShowResults(q, songs, who);
+            var signedIn = new HashSet<string>();
+            if (App.Netease.Client.LoggedIn) signedIn.Add("netease");
+            if (App.Qq.LoggedIn) signedIn.Add("qq");
+            var rows = MoreSearch.Merge(lists, signedIn);
+            if (rows.Count == 0 && failed is not null)
+            {
+                _body.Children.Clear();
+                _body.Children.Add(new EmptyNote(failed.Message));
+                return;
+            }
+            ShowResults(q, rows, who);
         }
         catch (OperationCanceledException) { }
-        catch (NcmException e)
-        {
-            _body.Children.Clear();
-            _body.Children.Add(new EmptyNote(e.Message));
-        }
         finally
         {
             if (!cts.IsCancellationRequested)
@@ -721,14 +741,19 @@ public sealed partial class SearchPage : Grid
         catch (Exception e) when (e is NcmException or HttpRequestException) { return null; }
     }
 
-    private void ShowResults(string q, IReadOnlyList<Song> songs, ArtistInfo? who)
+    private void ShowResults(string q, IReadOnlyList<MoreSearch.Row> rows, ArtistInfo? who)
     {
         _body.Children.Clear();
-        if (songs.Count == 0) { _body.Children.Add(new EmptyNote($"没有找到「{q}」")); return; }
+        if (rows.Count == 0) { _body.Children.Add(new EmptyNote($"没有找到「{q}」")); return; }
         if (who is not null) _body.Children.Add(Who(who));
-        _body.Children.Add(Best(songs[0], q));
-        var rest = songs.Skip(1).ToList();
-        if (rest.Count > 0) _body.Children.Add(new SongTable(rest, playOne: Play));
+        _body.Children.Add(Best(rows[0], q));
+        var rest = rows.Skip(1).ToList();
+        if (rest.Count > 0)
+        {
+            var marks = new Dictionary<string, string[]>();
+            foreach (var r in rest) marks.TryAdd(r.Song.Id, r.Platforms);
+            _body.Children.Add(new SongTable(rest.Select(r => r.Song).ToList(), playOne: Play) { Marks = marks });
+        }
     }
 
     /// <summary>The singer this search is, above the songs; it opens their page.</summary>
@@ -758,8 +783,9 @@ public sealed partial class SearchPage : Grid
     }
 
     /// <summary>最佳匹配: the first result, large, with a round play button.</summary>
-    private Grid Best(Song s, string q)
+    private Grid Best(MoreSearch.Row row, string q)
     {
+        var s = row.Song;
         var g = new Grid { Padding = new Thickness(12), ColumnSpacing = 14, CornerRadius = new CornerRadius(22), Background = Ink.Fill(6) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -769,7 +795,7 @@ public sealed partial class SearchPage : Grid
         var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         label.Children.Add(Ui.Text("最佳匹配", 12, null, Ink.Secondary));
-        label.Children.Add(Ui.Marks(["netease"]));
+        label.Children.Add(Ui.Marks(row.Platforms));
         words.Children.Add(label);
         words.Children.Add(Marked(s.Title, q, 19, FontWeights.Bold, Ink.Primary, 2));
         words.Children.Add(Marked(s.Artist, q, 14, FontWeights.Normal, Ink.Secondary, 1));

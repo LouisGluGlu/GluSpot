@@ -30,6 +30,9 @@ public sealed partial class SongTable : UserControl
     internal int Chosen { get; private set; } = -1;
     internal SongRow? Hovered { get; set; }
 
+    /// <summary>The platforms each song was found on (search), shown after its title.</summary>
+    public IReadOnlyDictionary<string, string[]>? Marks { get; init; }
+
     /// <param name="playOne">Instead of playing the list from a song (search plays only that song, right after the current one).</param>
     public SongTable(IReadOnlyList<Song> songs, bool compact = false, Action<Song>? playOne = null)
     {
@@ -152,6 +155,7 @@ public sealed partial class SongRow : Grid
     private readonly Grid _playHit = new() { Background = new SolidColorBrush(Colors.Transparent), Visibility = Visibility.Collapsed };
     private readonly CoverView _cover = new(5, 100) { Width = 36, Height = 36 };
     private readonly TextBlock _title = Ui.Text("", 13);
+    private readonly ContentControl _marks = new() { VerticalAlignment = VerticalAlignment.Center, IsTabStop = false };
     private readonly TextBlock _artist = Ui.Text("", 11, null, Ink.Secondary);
     private readonly TextBlock _album = Ui.Text("", 12, null, Ink.Secondary);
     private readonly IconView _heart = new("heart", 11, new SolidColorBrush(global::Windows.UI.Color.FromArgb(255, 255, 45, 85)));
@@ -195,9 +199,13 @@ public sealed partial class SongRow : Grid
         _album.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_album, 3);
         if (!table.Compact) Children.Add(_album);
+        // The platforms the song was found on, then the heart (MacSongTable).
         _heart.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(_heart, 4);
-        Children.Add(_heart);
+        var tail = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        tail.Children.Add(_marks);
+        tail.Children.Add(_heart);
+        Grid.SetColumn(tail, 4);
+        Children.Add(tail);
         _length.HorizontalAlignment = HorizontalAlignment.Right;
         _length.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(_length, 5);
@@ -224,6 +232,7 @@ public sealed partial class SongRow : Grid
         _number.Text = (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         _cover.Url = song.ArtworkUrl;
         _title.Text = song.Title;
+        _marks.Content = _table.Marks?.TryGetValue(song.Id, out var marks) == true ? Ui.Marks(marks) : null;
         _artist.Text = song.Artist;
         _album.Text = song.Album;
         _length.Text = Format.Duration(song.DurationMs);
