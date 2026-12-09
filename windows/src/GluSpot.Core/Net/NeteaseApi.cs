@@ -66,6 +66,44 @@ public sealed class NeteaseApi(NcmClient client)
         return body.Obj("result").List("songs").Select(ParseSong).ToList();
     }
 
+    /// <summary>Singers by name (apple Artists.swift searchArtists): the search page shows the one the query names.</summary>
+    public async Task<IReadOnlyList<ArtistInfo>> SearchArtistsAsync(string query, int limit = 3, CancellationToken ct = default)
+    {
+        var body = Ok(await Client.RequestAsync("/api/cloudsearch/pc", new()
+        {
+            ["s"] = query, ["type"] = 100, ["limit"] = limit, ["offset"] = 0,
+        }, ct: ct));
+        return body.Obj("result").List("artists").Select(ParseArtist).ToList();
+    }
+
+    private static ArtistInfo ParseArtist(JsonObject a) =>
+        new(a.Str("id"), a.Str("name"), Art.Https(a.Str("picUrl").Length > 0 ? a.Str("picUrl") : a.Str("img1v1Url")),
+            a["alias"] is JsonArray al ? al.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).ToList() : [],
+            a.Int("musicSize"), a.Int("albumSize"));
+
+    /// <summary>What the field's text may be heading for, as the NetEase client's drop-down offers it: whole search
+    /// words, then singers, songs and albums.</summary>
+    public async Task<SearchSuggestions> SuggestAsync(string query, CancellationToken ct = default)
+    {
+        var words = new List<string>();
+        try
+        {
+            var k = Ok(await Client.RequestAsync("/api/search/suggest/keyword", new() { ["s"] = query }, NcmClient.Crypto.Weapi, ct));
+            words.AddRange(k.Obj("result").List("allMatch").Select(o => o.Str("keyword")).Where(x => x.Length > 0));
+        }
+        catch (NcmException) { }
+        var w = Ok(await Client.RequestAsync("/api/search/suggest/web", new() { ["s"] = query }, NcmClient.Crypto.Weapi, ct)).Obj("result");
+        var artists = w.List("artists").Select(a => new ArtistInfo(a.Str("id"), a.Str("name"),
+            Art.Https(a.Str("picUrl").Length > 0 ? a.Str("picUrl") : a.Str("img1v1Url")), [], 0, 0)).ToList();
+        var songs = w.List("songs").Select(o => (Id: o.Str("id"), Title: o.Str("name"),
+            Artist: string.Join(" / ", o.List("artists").Select(a => a.Str("name"))))).ToList();
+        var albums = w.List("albums").Select(o => new Album(o.Str("id"), o.Str("name"), "", 0, 0)).ToList();
+
+        var albumArtists = w.List("albums").Select(o => o.Obj("artist").Str("name")).ToList();
+        return new SearchSuggestions(words.Distinct().Take(6).ToList(), artists, songs.Select(x => new SuggestedSong(x.Id, x.Title, x.Artist)).ToList(),
+            albums.Select((a, i) => new SuggestedAlbum(a.Id, a.Name, i < albumArtists.Count ? albumArtists[i] : "")).ToList());
+    }
+
     public async Task<IReadOnlyList<Song>> DailySongsAsync(CancellationToken ct = default) =>
         Ok(await Client.RequestAsync("/api/v3/discovery/recommend/songs", [], NcmClient.Crypto.Weapi, ct))
             .Obj("data").List("dailySongs").Select(ParseSong).ToList();
@@ -79,6 +117,10 @@ public sealed class NeteaseApi(NcmClient client)
         return body.List("playlist").Select(o => new Playlist(o.Str("id"), o.Str("name"), Art.Https(o.Str("coverImgUrl")),
             o.Int("trackCount"), o.Obj("creator").Str("userId") == userId)).ToList();
     }
+
+    /// <summary>One song by id, whole (a suggestion only names it).</summary>
+    public async Task<Song?> SongAsync(string id, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/v3/song/detail", new() { ["c"] = $"[{{\"id\":{id}}}]" }, ct: ct)).List("songs").Select(ParseSong).FirstOrDefault();
 
     public async Task<IReadOnlyList<Song>> PlaylistTracksAsync(string id, CancellationToken ct = default)
     {

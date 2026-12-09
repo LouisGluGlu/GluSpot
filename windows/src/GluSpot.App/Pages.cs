@@ -346,6 +346,14 @@ public sealed partial class SearchPage : Grid
     private readonly Button _clear;
     private CancellationTokenSource? _typing;
     private bool _editing;
+    private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+    private Border _box = null!;
+    private bool _docked;
+
+    /// <summary>Scrolled past its own field: the field goes up into the tab bar (MacTabsBar), and typing carries on there.</summary>
+    public event Action<bool>? DockChanged;
+    public bool Docked => _docked;
+    public string Text => _field.Text;
 
     public SearchPage()
     {
@@ -365,7 +373,7 @@ public sealed partial class SearchPage : Grid
         right.Children.Add(_clear);
         Grid.SetColumn(right, 2);
         row.Children.Add(right);
-        var field = Glass.Make(row, 26);
+        var field = _box = Glass.Make(row, 26);
         // Comes down from under the tab bar.
         field.Translation = new System.Numerics.Vector3(0, -30, 0);
         field.Opacity = 0;
@@ -374,9 +382,37 @@ public sealed partial class SearchPage : Grid
         _column.Children.Add(field);
         _column.Children.Add(Ui.Text("搜索网易云音乐的歌曲", 12, null, Ink.Secondary));
         _column.Children.Add(_body);
-        Children.Add(new ScrollViewer { Content = _column, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden });
-        _field.TextChanged += (_, _) => Typed();
-        _field.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Enter) Remember(); };
+        _scroll.Content = _column;
+        Children.Add(_scroll);
+        // Past its own field (the title and the field, 74 down), the field goes up into the tab bar.
+        _scroll.ViewChanged += (_, _) =>
+        {
+            Hide();
+            var past = _scroll.VerticalOffset > 74;
+            if (past == _docked) return;
+            // The keyboard follows the field up into the bar and back down to the page.
+            var typing = _field.FocusState != FocusState.Unfocused || _dock?.FocusState is FocusState.Keyboard or FocusState.Pointer or FocusState.Programmatic;
+            _docked = past;
+            field.OpacityTransition!.Duration = TimeSpan.FromMilliseconds(180);
+            field.Opacity = past ? 0 : 1;
+            field.IsHitTestVisible = !past;
+            DockChanged?.Invoke(past);
+            if (typing) DispatcherQueue.TryEnqueue(() =>
+            {
+                var to = past ? _dock : _field;
+                to?.Focus(FocusState.Programmatic);
+                if (to is not null) to.SelectionStart = to.Text.Length;
+            });
+        };
+        _field.TextChanged += (_, _) =>
+        {
+            Typed();
+            if (_field.FocusState != FocusState.Unfocused && !Quiet(_field.Text)) Suggest(_field);
+            if (_dock is not null && _dock.Text != _field.Text) _dock.Text = _field.Text;
+        };
+        _field.PreviewKeyDown += (_, e) => Keys(_field, e);
+        _field.LostFocus += (_, _) => HideSoon();
+        Unloaded += (_, _) => Hide();
         Loaded += (_, _) =>
         {
             field.Translation = System.Numerics.Vector3.Zero;
@@ -386,7 +422,217 @@ public sealed partial class SearchPage : Grid
         ShowIdle();
     }
 
-    public void FocusField() => _field.Focus(FocusState.Keyboard);
+    public void FocusField()
+    {
+        if (_docked) _dock?.Focus(FocusState.Keyboard);
+        else _field.Focus(FocusState.Keyboard);
+    }
+
+    /// <summary>The tab bar's field, while docked: its text is the page's, and its keys work as the page's do.</summary>
+    private TextBox? _dock;
+
+    public void Attach(TextBox dock)
+    {
+        _dock = dock;
+        dock.TextChanged += (_, _) =>
+        {
+            if (!_docked || dock.Text == _field.Text) return;
+            _field.Text = dock.Text;
+            if (dock.FocusState != FocusState.Unfocused && !Quiet(dock.Text)) Suggest(dock);
+        };
+        dock.PreviewKeyDown += (_, e) => Keys(dock, e);
+        dock.LostFocus += (_, _) => HideSoon();
+    }
+
+    // The drop-down under the field (the NetEase client's): whole search words, singers, songs and albums for what is
+    // typed so far, with recent searches that loosely match on top. Up and down choose, Enter takes, Esc closes.
+
+    private readonly Popup _suggest = new() { ShouldConstrainToRootBounds = true };
+    private readonly StackPanel _rows = new() { Padding = new Thickness(6) };
+    private readonly List<(Grid Row, Action Take)> _choices = [];
+    private int _chosen = -1;
+    private CancellationTokenSource? _suggesting;
+    private TextBox? _anchor;
+
+    private async void Suggest(TextBox anchor)
+    {
+        _suggesting?.Cancel();
+        var cts = _suggesting = new CancellationTokenSource();
+        var q = anchor.Text.Trim();
+        if (q.Length == 0) { Hide(); return; }
+        try { await Task.Delay(140, cts.Token); } catch (OperationCanceledException) { return; }
+        var recent = History.Where(h => h != q && Loosely(h, q)).Take(3).ToList();
+        SearchSuggestions? found = null;
+        try { found = await App.Netease.SuggestAsync(q, cts.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is NcmException or HttpRequestException) { }
+        if (cts.IsCancellationRequested || anchor.FocusState == FocusState.Unfocused) return;
+        _rows.Children.Clear();
+        _choices.Clear();
+        _chosen = -1;
+        foreach (var h in recent) Row(Icons.Make("time-outline", 15, Ink.Secondary), Marked(h, q, 14, FontWeights.Normal, Ink.Primary, 1), null, () => Take(h));
+        if (found is { } f)
+        {
+            foreach (var w in f.Words.Where(w => !recent.Contains(w)).Take(5)) Row(Icons.Make("search", 15, Ink.Secondary), Marked(w, q, 14, FontWeights.Normal, Ink.Primary, 1), null, () => Take(w));
+            foreach (var a in f.Artists.Take(2))
+            {
+                var face = new CoverView(a.Avatar, 13, 100) { Width = 26, Height = 26 };
+                var who = a;
+                Row(face, Marked(a.Name, q, 14, FontWeights.SemiBold, Ink.Primary, 1), "歌手", () =>
+                {
+                    Remember(who.Name);
+                    Hide();
+                    App.Window?.Open(ArtistPages.Artist(who.Id, who.Name));
+                });
+            }
+            foreach (var x in f.Songs.Take(4))
+            {
+                var song = x;
+                Row(Icons.Make("musical-note", 15, Ink.Secondary), Marked(x.Artist.Length > 0 ? $"{x.Title} - {x.Artist}" : x.Title, q, 14, FontWeights.Normal, Ink.Primary, 1), "单曲", async () =>
+                {
+                    Remember(song.Title);
+                    Hide();
+                    try { if (await App.Netease.SongAsync(song.Id) is { } whole) Play(whole); }
+                    catch (Exception e) when (e is NcmException or HttpRequestException) { }
+                });
+            }
+            foreach (var x in f.Albums.Take(2))
+            {
+                var album = x;
+                Row(Icons.Make("list-outline", 15, Ink.Secondary), Marked(x.Artist.Length > 0 ? $"{x.Name} - {x.Artist}" : x.Name, q, 14, FontWeights.Normal, Ink.Primary, 1), "专辑", () =>
+                {
+                    Remember(album.Name);
+                    Hide();
+                    App.Window?.Open(ArtistPages.Album(album.Id, album.Name, ""));
+                });
+            }
+        }
+        if (_choices.Count == 0) { Hide(); return; }
+        Open(anchor);
+    }
+
+    /// <summary>Every character of <paramref name="q"/> in <paramref name="text"/>, in order (spaces and case aside).</summary>
+    private static bool Loosely(string text, string q)
+    {
+        var t = Charts.Norm(text);
+        var k = Charts.Norm(q);
+        if (k.Length == 0) return false;
+        if (t.Contains(k, StringComparison.Ordinal)) return true;
+        var i = 0;
+        foreach (var c in t) if (i < k.Length && c == k[i]) i++;
+        return i == k.Length;
+    }
+
+    private void Row(FrameworkElement mark, TextBlock words, string? kind, Action take)
+    {
+        var row = new Grid { Padding = new Thickness(10, 7, 10, 7), ColumnSpacing = 10, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Colors.Transparent) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
+        mark.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(mark);
+        words.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(words, 1);
+        row.Children.Add(words);
+        if (kind is not null)
+        {
+            var tag = Ui.Text(kind, 11, null, Ink.Tertiary);
+            tag.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(tag, 2);
+            row.Children.Add(tag);
+        }
+        var at = _choices.Count;
+        row.PointerEntered += (_, _) => Choose(at);
+        row.PointerExited += (_, _) => { if (_chosen == at) Choose(-1); };
+        row.Tapped += (_, e) => { e.Handled = true; take(); };
+        _rows.Children.Add(row);
+        _choices.Add((row, take));
+    }
+
+    private void Choose(int i)
+    {
+        _chosen = i;
+        for (var k = 0; k < _choices.Count; k++) _choices[k].Row.Background = k == i ? Ink.Fill(12) : new SolidColorBrush(Colors.Transparent);
+    }
+
+    private void Open(TextBox anchor)
+    {
+        _anchor = anchor;
+        // Under the field: the page's glass box, or the tab bar's field.
+        FrameworkElement under = _docked ? anchor : _box;
+        if (XamlRoot is null || under.XamlRoot is null) return;
+        var at = under.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, under.ActualHeight + 8));
+        var width = Math.Max(320, under.ActualWidth + (_docked ? 60 : 0));
+        if (_suggest.Child is null)
+        {
+            var card = Glass.Make(_rows, 18);
+            _suggest.Child = card;
+        }
+        ((FrameworkElement)_suggest.Child).Width = width;
+        _suggest.XamlRoot = XamlRoot;
+        _suggest.HorizontalOffset = _docked ? at.X - 30 : at.X;
+        _suggest.VerticalOffset = at.Y;
+        _suggest.IsOpen = true;
+    }
+
+    private void Hide()
+    {
+        _suggesting?.Cancel();
+        _suggest.IsOpen = false;
+        _chosen = -1;
+    }
+
+    private void HideSoon() => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, async () =>
+    {
+        await Task.Delay(180);
+        if (_anchor?.FocusState is null or FocusState.Unfocused) Hide();
+    });
+
+    private void Keys(TextBox field, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        var open = _suggest.IsOpen && _choices.Count > 0;
+        switch (e.Key)
+        {
+            case global::Windows.System.VirtualKey.Down when open:
+                Choose((_chosen + 1) % _choices.Count);
+                e.Handled = true;
+                break;
+            case global::Windows.System.VirtualKey.Up when open:
+                Choose(_chosen <= 0 ? _choices.Count - 1 : _chosen - 1);
+                e.Handled = true;
+                break;
+            case global::Windows.System.VirtualKey.Escape when open:
+                Hide();
+                e.Handled = true;
+                break;
+            case global::Windows.System.VirtualKey.Enter:
+                if (open && _chosen >= 0) _choices[_chosen].Take();
+                else { Hide(); Remember(); }
+                e.Handled = true;
+                break;
+        }
+    }
+
+    /// <summary>A whole word from the drop-down: it becomes the search.</summary>
+    // What was picked is searched, not suggested on again (TextChanged comes after the text is set, so by its text).
+    private string? _taken;
+
+    private bool Quiet(string text)
+    {
+        if (_taken is null) return false;
+        var same = text == _taken;
+        if (same || _field.Text != _taken) _taken = null;
+        return same;
+    }
+
+    private void Take(string word)
+    {
+        Hide();
+        _taken = word;
+        _field.Text = word;
+        Remember();
+    }
 
     public void Query(string text)
     {
@@ -397,9 +643,11 @@ public sealed partial class SearchPage : Grid
     private static List<string> History =>
         (App.Settings.GetString(SettingKeys.SearchHistory) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToList();
 
-    private void Remember()
+    private void Remember() => Remember(_field.Text);
+
+    private static void Remember(string text)
     {
-        var q = _field.Text.Trim();
+        var q = text.Trim();
         if (q.Length == 0) return;
         var list = new[] { q }.Concat(History.Where(h => h != q)).Take(12);
         App.Settings.SetString(SettingKeys.SearchHistory, string.Join('\n', list));
@@ -420,9 +668,11 @@ public sealed partial class SearchPage : Grid
         _body.Children.Add(new SkeletonRows(8) { Margin = new Thickness(0, 8, 0, 0) });
         try
         {
+            var people = SingerAsync(q, cts.Token);
             var songs = await App.Netease.SearchAsync(q, cts.Token);
+            var who = await people;
             if (cts.IsCancellationRequested) return;
-            ShowResults(q, songs);
+            ShowResults(q, songs, who);
         }
         catch (OperationCanceledException) { }
         catch (NcmException e)
@@ -453,13 +703,57 @@ public sealed partial class SearchPage : Grid
         await App.Playback.NextAsync();
     }
 
-    private void ShowResults(string q, IReadOnlyList<Song> songs)
+    /// <summary>The singer the query names (MacSearchPage.search): the name or an alias exactly, or a name of two or more
+    /// characters inside the query ("周杰伦 晴天").</summary>
+    private static async Task<ArtistInfo?> SingerAsync(string q, CancellationToken ct)
+    {
+        try
+        {
+            var people = await App.Netease.SearchArtistsAsync(q, 3, ct);
+            var k = Charts.Norm(q);
+            return people.FirstOrDefault(a =>
+            {
+                var n = Charts.Norm(a.Name);
+                return n == k || a.Alias.Any(x => Charts.Norm(x) == k) || (n.Length >= 2 && k.Contains(n, StringComparison.Ordinal));
+            });
+        }
+        catch (Exception e) when (e is NcmException or HttpRequestException) { return null; }
+    }
+
+    private void ShowResults(string q, IReadOnlyList<Song> songs, ArtistInfo? who)
     {
         _body.Children.Clear();
         if (songs.Count == 0) { _body.Children.Add(new EmptyNote($"没有找到「{q}」")); return; }
+        if (who is not null) _body.Children.Add(Who(who));
         _body.Children.Add(Best(songs[0], q));
         var rest = songs.Skip(1).ToList();
         if (rest.Count > 0) _body.Children.Add(new SongTable(rest, playOne: Play));
+    }
+
+    /// <summary>The singer this search is, above the songs; it opens their page.</summary>
+    private Grid Who(ArtistInfo a)
+    {
+        var g = new Grid { Padding = new Thickness(12), ColumnSpacing = 14, CornerRadius = new CornerRadius(22), Background = Ink.Fill(6) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.Children.Add(new CoverView(a.Avatar, 28, 200) { Width = 56, Height = 56 });
+        var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(Ui.Text("歌手", 12, null, Ink.Secondary));
+        words.Children.Add(Ui.Text(a.Name, 18, FontWeights.Bold));
+        words.Children.Add(Ui.Text($"{a.SongCount} 首歌曲 · {a.AlbumCount} 张专辑", 12, null, Ink.Secondary));
+        Grid.SetColumn(words, 1);
+        g.Children.Add(words);
+        var go = Icons.Make("chevron-forward", 14, Ink.Secondary);
+        go.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(go, 2);
+        g.Children.Add(go);
+        Ui.Pressable(g, () =>
+        {
+            Remember();
+            App.Window?.Open(ArtistPages.Artist(a.Id, a.Name));
+        });
+        return g;
     }
 
     /// <summary>最佳匹配: the first result, large, with a round play button.</summary>

@@ -130,3 +130,10 @@ public static class Quality
 
     public static string Label(string key) => key == "bili" ? "哔哩哔哩" : Array.Find(Levels, l => l.Key == key).Label ?? key;
 }
+
+/// <summary>The search field's drop-down: whole search words, then singers, songs and albums.</summary>
+public sealed record SearchSuggestions(IReadOnlyList<string> Words, IReadOnlyList<ArtistInfo> Artists, IReadOnlyList<SuggestedSong> Songs, IReadOnlyList<SuggestedAlbum> Albums);
+
+public sealed record SuggestedSong(string Id, string Title, string Artist);
+
+public sealed record SuggestedAlbum(string Id, string Name, string Artist);

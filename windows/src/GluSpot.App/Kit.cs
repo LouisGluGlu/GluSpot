@@ -572,7 +572,19 @@ public static class Ui
         t.Background = clear;
         t.CornerRadius = new CornerRadius(0);
         t.MinHeight = 0;
+        // Its own clear button too: the fields that want one draw it (and it stood beside theirs).
+        t.Loaded += (_, _) => NoDelete(t);
         return t;
+    }
+
+    private static void NoDelete(DependencyObject e)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(e); i++)
+        {
+            var c = VisualTreeHelper.GetChild(e, i);
+            if (c is FrameworkElement { Name: "DeleteButton" } f) { f.MaxWidth = 0; f.IsHitTestVisible = false; return; }
+            NoDelete(c);
+        }
     }
 
     /// <summary>Switches and sliders in the app's accent (.tint), not the system's.</summary>

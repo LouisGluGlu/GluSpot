@@ -32,6 +32,19 @@ public sealed partial class TabsBar : Grid
 
     public event Action<int>? Picked;
 
+    // 搜索, once its page has scrolled past its own field: the tab opens into that field (iOS 26's search tab).
+    private readonly TextBox _dockField = new()
+    {
+        PlaceholderText = "歌曲、歌手、专辑", FontSize = 13, BorderThickness = new Thickness(0), Background = new SolidColorBrush(Colors.Transparent),
+        Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center, MinHeight = 0,
+    };
+    private readonly Grid _dockBox = new() { ColumnSpacing = 6, Padding = new Thickness(12, 0, 8, 0), Visibility = Visibility.Collapsed, Opacity = 0 };
+    private bool _docked;
+
+    /// <summary>The field the 搜索 tab opens into.</summary>
+    public TextBox DockField => _dockField;
+    public bool Docked => _docked;
+
     /// <summary>What takes a click; the rest of the capsule drags the window like a title bar.</summary>
     public IEnumerable<FrameworkElement> Hits => _tabs.Select(t => (FrameworkElement)t.Hit);
 
@@ -61,11 +74,34 @@ public sealed partial class TabsBar : Grid
             ToolTipService.SetToolTip(hit, $"{Labels[i]}（Ctrl+{i + 1}）");
             hit.PointerEntered += (_, _) => { if (at != _index) hit.Background = Ink.Fill(5); };
             hit.PointerExited += (_, _) => hit.Background = new SolidColorBrush(Colors.Transparent);
-            hit.Tapped += (_, _) => Picked?.Invoke(at);
+            hit.Tapped += (_, _) =>
+            {
+                if (_docked && at == 2) { _dockField.Focus(FocusState.Pointer); return; }
+                Picked?.Invoke(at);
+            };
             Ui.Springy(hit, 0.94f);
             _row.Children.Add(hit);
             _tabs.Add((hit, icon, label));
         }
+        Ui.Bare(_dockField);
+        _dockBox.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _dockBox.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _dockBox.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _dockIcon = Icons.Make("search", 14, Ink.Accent);
+        _dockIcon.VerticalAlignment = VerticalAlignment.Center;
+        _dockBox.Children.Add(_dockIcon);
+        Grid.SetColumn(_dockField, 1);
+        _dockBox.Children.Add(_dockField);
+        var clear = new Grid { Width = 22, Height = 22, Background = new SolidColorBrush(Colors.Transparent), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+        clear.Children.Add(Icons.Make("close-circle", 14, Ink.Tertiary));
+        ((FrameworkElement)clear.Children[0]).HorizontalAlignment = HorizontalAlignment.Center;
+        ((FrameworkElement)clear.Children[0]).VerticalAlignment = VerticalAlignment.Center;
+        Ui.Pressable(clear, () => { _dockField.Text = ""; _dockField.Focus(FocusState.Pointer); });
+        _dockField.TextChanged += (_, _) => clear.Visibility = _dockField.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetColumn(clear, 2);
+        _dockBox.Children.Add(clear);
+        _dockBox.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(200) };
+        _tabs[2].Hit.Children.Add(_dockBox);
         _glass = Glass.Make(_row, 25);
         Children.Add(_glass);
         _row.SizeChanged += (_, _) => { Shape(); Place(); };
@@ -76,6 +112,37 @@ public sealed partial class TabsBar : Grid
     }
 
     private readonly List<StackPanel> _contents = [];
+    private IconView _dockIcon = null!;
+    private Microsoft.UI.Xaml.Media.Animation.Storyboard? _widen;
+
+    /// <summary>Opens the 搜索 tab into a field (wider bar, 210 for the field) or closes it back into the tab; not on the
+    /// phone's bottom bar.</summary>
+    public void Dock(bool on, string text)
+    {
+        on &= !_phone && _index == 2;
+        if (on == _docked) return;
+        _docked = on;
+        if (on && _dockField.Text != text) _dockField.Text = text;
+        _row.ColumnDefinitions[2].Width = on ? new GridLength(210) : new GridLength(1, GridUnitType.Star);
+        _contents[2].Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        _dockBox.Visibility = Visibility.Visible;
+        _dockBox.Opacity = on ? 1 : 0;
+        if (!on) DispatcherQueue.TryEnqueue(() => { if (!_docked) _dockBox.Visibility = Visibility.Collapsed; });
+        // The bar widens on the same lively spring as the Mac (.compose(0.82, 380)), here an ease that settles.
+        _widen?.Stop();
+        var grow = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation
+        {
+            From = ActualWidth > 0 ? ActualWidth : (on ? 330 : 480), To = on ? 480 : 330, Duration = TimeSpan.FromMilliseconds(380),
+            EnableDependentAnimation = true,
+            EasingFunction = new Microsoft.UI.Xaml.Media.Animation.BackEase { Amplitude = 0.15, EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut },
+        };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(grow, this);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(grow, "Width");
+        _widen = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        _widen.Children.Add(grow);
+        _widen.Completed += (_, _) => { Width = on ? 480 : 330; Place(); };
+        _widen.Begin();
+    }
     private bool _phone;
 
     /// <summary>The phone's tab bar (RootView.TabsBar) for a narrow window: across the bottom, 64 tall, the icon over its
@@ -83,6 +150,11 @@ public sealed partial class TabsBar : Grid
     public void Phone(bool on)
     {
         if (on == _phone) return;
+        if (on && _docked)
+        {
+            _widen?.Stop();
+            Dock(false, "");
+        }
         _phone = on;
         Width = on ? double.NaN : 330;
         Height = on ? 64 : 50;
@@ -127,11 +199,15 @@ public sealed partial class TabsBar : Grid
 
     private void Place()
     {
-        var w = (_row.ActualWidth - 8) / 4;
-        if (w <= 0) return;
+        if (_row.ActualWidth <= 8) return;
+        var cols = _row.ColumnDefinitions;
+        var w = cols[_index].ActualWidth;
+        if (w <= 0) w = (_row.ActualWidth - 8) / 4;
+        var x = 0.0;
+        for (var k = 0; k < _index; k++) x += cols[k].ActualWidth;
         _lens.Width = w;
         _lens.HorizontalAlignment = HorizontalAlignment.Left;
-        var to = new Vector3((float)(w * _index), 0, 0);
+        var to = new Vector3((float)x, 0, 0);
         if (!_placed) { _lens.Translation = to; _placed = true; }
         else
         {

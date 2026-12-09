@@ -416,9 +416,17 @@ public sealed partial class MainWindow : Window
     {
         0 => new HomePage(),
         1 => new ListsPage(),
-        2 => new SearchPage(),
+        2 => Searching(),
         _ => new MePage(),
     };
+
+    private SearchPage Searching()
+    {
+        var page = new SearchPage();
+        page.Attach(_tabs.DockField);
+        page.DockChanged += on => _tabs.Dock(on && _tab == 2 && !Player.IsOpen, page.Text);
+        return page;
+    }
 
     public void SelectTab(int i)
     {
@@ -430,7 +438,10 @@ public sealed partial class MainWindow : Window
         Show();
         // The new tab's page rises into place.
         if (moved && LeftHost.Children.Count > 0) Motion.Arrive(LeftHost.Children[0], 0, 18, Motion.Snappy, 220);
-        if (i == 2) (_tabPages[2] as SearchPage)?.FocusField();
+        // The search field stays up in the bar while the search page is scrolled past it, and only on that tab.
+        var search = _tabPages[2] as SearchPage;
+        _tabs.Dock(i == 2 && search?.Docked == true, search?.Text ?? "");
+        if (i == 2) search?.FocusField();
     }
 
     /// <summary>Below this width the window is laid out as the phone in portrait (desktop spec § 2: "a landscape Android
