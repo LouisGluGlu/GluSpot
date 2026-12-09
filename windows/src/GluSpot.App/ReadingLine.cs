@@ -40,6 +40,8 @@ public sealed partial class ReadingLine : Panel
         public Vector2 Drawn;
         public double DrawnScale;
         public Vector3 At;
+        /// <summary>The word's middle in the line, so an aside's words can spread as the whole line grows.</summary>
+        public Vector2 Mid;
         /// <summary>A long note's letters (and asides) glow as they are sung: a blurred copy behind, in the ink.</summary>
         public Image? Glow { get; init; }
         public double Room { get; set; }
@@ -52,6 +54,12 @@ public sealed partial class ReadingLine : Panel
     /// <summary>How far a read word rises, and a long note's letters, as a share of the text size. The Mac's 0.08 and
     /// 0.12 are 3 to 5 px here: a word crept up a pixel at a time and the rise read as small and stepping.</summary>
     public const double RiseLine = 0.14, RiseGlyph = 0.2;
+
+    /// <summary>An aside rises only as far as it then rests (LyricsView.Lifted, the Mac's 0.08), and its words grow as
+    /// one line about its middle, so handing over to the dissolve and the rest moves nothing.</summary>
+    public const double RiseAside = 0.08;
+
+    private Vector2 _centre;
 
     private readonly List<Piece> _pieces = [];
     private IReadOnlyList<ReadUnit> _units = [];
@@ -91,7 +99,7 @@ public sealed partial class ReadingLine : Panel
         {
             var u = units[i];
             var spoken = Reading.IsCjk(u.Text) ? u.Text.Length : 1;
-            // A long note floats letter by letter; asides glow whole.
+            // A long note floats letter by letter; an aside keeps each word whole (one glow), filled left to right.
             var apart = !bloom && (double)u.DurationMs / Math.Max(1, spoken) >= Reading.SparseMsPerUnit && u.Text.Length > 1;
             var texts = apart ? u.Text.Select(c => c.ToString()).ToList() : [u.Text];
             for (var k = 0; k < texts.Count; k++)
@@ -146,9 +154,19 @@ public sealed partial class ReadingLine : Panel
 
     protected override Size ArrangeOverride(Size final)
     {
+        _centre = new Vector2((float)final.Width / 2, (float)final.Height / 2);
         Lay(final.Width, arrange: true);
         _texts.Arrange(new Rect(0, 0, final.Width, final.Height));
         return final;
+    }
+
+    /// <summary>Where a word sits for its rise: an aside's words also spread from the line's middle as they grow, as
+    /// the whole line does when it rests.</summary>
+    private Vector3 Move(Piece p, float lift, float grow)
+    {
+        if (!_bloom || float.IsNaN(grow)) return new Vector3(0, lift, 0);
+        var spread = (p.Mid - _centre) * (grow - 1);
+        return new Vector3(spread.X, lift + spread.Y, 0);
     }
 
     /// <summary>Words wrap whole; the letters of one word stay together.</summary>
@@ -177,7 +195,8 @@ public sealed partial class ReadingLine : Panel
                     p.Sprite.Size = size;
                     p.Sprite.CenterPoint = new Vector3(size.X / 2, size.Y / 2, 0);
                     p.At = new Vector3((float)x - pad, (float)y - pad, 0);
-                    p.Sprite.Offset = p.At + new Vector3(0, float.IsNaN(p.Lift) ? 0 : p.Lift, 0);
+                    p.Mid = new Vector2((float)(x + d.Width / 2), (float)(y + d.Height / 2));
+                    p.Sprite.Offset = p.At + (float.IsNaN(p.Lift) ? Vector3.Zero : Move(p, p.Lift, p.Grow));
                     if (_pieces[k].Glow is { } g)
                     {
                         var room = Math.Ceiling(_size * 0.2 * 3);
@@ -279,10 +298,9 @@ public sealed partial class ReadingLine : Panel
             else
             {
                 var level = _bloom && read > 0 ? 0.5 + 0.5 * Reading.Smooth(read) : 0;
-                lift = RiseLine * Reading.Lift(sentence, p.Unit, n);
+                lift = (_bloom ? RiseAside : RiseLine) * Reading.Lift(sentence, p.Unit, n);
                 grow = 1 + Reading.SparseGrowth * level;
                 glow = Reading.SparseGlow * level;
-                if (_bloom) read = read > 0 ? 1 : 0;
             }
             // Sub-pixel steps of the rise are kept (whole-pixel steps showed as a stutter); unchanged values are skipped.
             var y = (float)(-lift * _size);
@@ -291,7 +309,7 @@ public sealed partial class ReadingLine : Panel
             {
                 p.Lift = y;
                 p.Grow = gr;
-                var move = new Vector3(0, y, 0);
+                var move = Move(p, y, gr);
                 var size = new Vector3(gr, gr, 1);
                 p.Sprite.Offset = p.At + move;
                 p.Sprite.Scale = size;

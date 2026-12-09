@@ -53,6 +53,21 @@ internal sealed partial class AsideDissolve : Grid
         };
     }
 
+    /// <summary>How faded the row now is (its look): the blur settles at the ink the plain aside then rests in, so
+    /// handing over to it at the end shows no change of colour.</summary>
+    public double Rest
+    {
+        get => _rest;
+        set
+        {
+            var r = Math.Clamp(value, 0, 1);
+            if (Math.Abs(r - _rest) < 0.004) return;
+            _rest = r;
+            _canvas.Invalidate();
+        }
+    }
+    private double _rest = 1;
+
     public double Phase
     {
         get => _phase;
@@ -138,7 +153,7 @@ internal sealed partial class AsideDissolve : Grid
             var x1 = full * (i + 1) / Strips;
             var fx = Math.Clamp(((x0 + x1) / 2 - BlurPad) / _w, 0, 1);
             var local = Math.Clamp((phase - fx * Sweep) / Flight, 0, 1);
-            var o = Reading.Smooth((local - 0.25) / 0.6) * Reading.Unread;
+            var o = Reading.Smooth((local - 0.25) / 0.6) * Reading.Unread * _rest;
             if (o <= 0.004) continue;
             ds.DrawImage(_blur, new Rect(Pad - BlurPad + x0, Pad - BlurPad, x1 - x0, _h + 2 * BlurPad), new Rect(x0, 0, x1 - x0, _h + 2 * BlurPad), (float)o);
         }

@@ -337,8 +337,8 @@ public sealed partial class LyricsView : UserControl
         }
         else Hold();
         if (i >= 0 && i < _rows.Count) _rows[i].Reading?.Tick(pos);
-        // An aside reads on its own clock and may outlast its line: it glows whole as each part is read, then breaks
-        // into grains (MacAsideDissolve) and rests blurred where it was read.
+        // An aside reads on its own clock and may outlast its line: it fills left to right as each part is read, then
+        // breaks into grains (MacAsideDissolve) and rests blurred where it was read.
         for (var k = 0; k < _rows.Count; k++)
         {
             var r = _rows[k];
@@ -348,7 +348,11 @@ public sealed partial class LyricsView : UserControl
             var stage = !near || !Reading.AsideLive(r.Line, r.Next, pos) ? 0 : pos < w.End ? 1 : pos < w.End + Reading.DissolveMs ? 2 : 0;
             Aside(r, stage);
             if (stage == 1) r.AsideReading?.Tick(pos);
-            else if (stage == 2 && r.AsideDust is { } dust) dust.Phase = (pos - w.End) / (double)Reading.DissolveMs;
+            else if (stage == 2 && r.AsideDust is { } dust)
+            {
+                dust.Rest = r.Look;
+                dust.Phase = (pos - w.End) / (double)Reading.DissolveMs;
+            }
             var done = pos >= w.End;
             if (done != r.AsideDone)
             {
@@ -374,7 +378,7 @@ public sealed partial class LyricsView : UserControl
         }
         else if (stage == 2)
         {
-            r.AsideDust = new AsideDissolve(r.Line.Aside, r.Aside.Text.FontSize, _ink, r.Aside.Text.FontWeight) { Margin = r.Aside.Margin };
+            r.AsideDust = new AsideDissolve(r.Line.Aside, r.Aside.Text.FontSize, _ink, r.Aside.Text.FontWeight) { Margin = r.Aside.Margin, Rest = r.Look };
             r.AsideDust.SizeChanged += (o, _) => Centre((FrameworkElement)o);
             Lifted(r.AsideDust, true);
             r.Panel.Children.Insert(at, r.AsideDust);
