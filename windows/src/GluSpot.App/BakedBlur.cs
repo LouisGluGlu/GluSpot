@@ -74,14 +74,14 @@ public sealed partial class BlurText : Grid
                 var slack = Math.Ceiling(w * 0.06) + 6;
                 var device = CanvasDevice.GetSharedDevice();
                 var image = new CanvasImageSource(device, (float)(w + slack + 2 * room), (float)(h + 2 * room), (float)(96 * scale));
-                var family = Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
+                var family = Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" && !f.Contains('#') ? f : "Segoe UI";
                 using var format = new CanvasTextFormat
                 {
                     FontSize = (float)Text.FontSize,
                     FontWeight = Text.FontWeight,
-                    FontFamily = family,
                     WordWrapping = Text.TextWrapping == TextWrapping.NoWrap ? CanvasWordWrapping.NoWrap : CanvasWordWrapping.WholeWord,
                 };
+                Fonts.Apply(format, family);
                 using var layout = new CanvasTextLayout(device, Text.Text, format, (float)(w + slack), (float)h);
                 using var text = new CanvasCommandList(device);
                 using (var d = text.CreateDrawingSession()) d.DrawTextLayout(layout, (float)room, (float)room, color);

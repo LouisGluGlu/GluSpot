@@ -116,14 +116,14 @@ public static class ArtistPages
         body.Children.Add(table);
         if (hot.Count > 10)
         {
-            var more = new HyperlinkButton { Content = $"查看全部 {hot.Count} 首", Foreground = Ink.Accent, FontSize = 14 };
-            more.Click += (_, _) =>
+            TextLink? more = null;
+            more = new TextLink($"查看全部 {hot.Count} 首", Ink.Accent, () =>
             {
                 all = !all;
-                more.Content = all ? "收起" : $"查看全部 {hot.Count} 首";
+                more!.Text = all ? "收起" : $"查看全部 {hot.Count} 首";
                 Show();
                 Motion.FadeIn(table, 200);
-            };
+            }) { HorizontalAlignment = HorizontalAlignment.Left };
             body.Children.Add(more);
         }
     }

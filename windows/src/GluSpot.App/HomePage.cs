@@ -371,8 +371,7 @@ public sealed partial class HomePage : Grid
         title.Children.Add(head);
         if (s.Kind == HomeKind.Recommended && !_editing)
         {
-            var more = new HyperlinkButton { Content = "换一批", HorizontalAlignment = HorizontalAlignment.Right, Foreground = Ink.Accent, FontSize = 14 };
-            more.Click += async (_, _) => await Shuffle();
+            var more = new TextLink("换一批", Ink.Accent, () => _ = Shuffle()) { HorizontalAlignment = HorizontalAlignment.Right };
             title.Children.Add(more);
         }
         panel.Children.Add(title);

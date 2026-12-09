@@ -68,7 +68,8 @@ internal sealed partial class AsideDissolve : Grid
     private void Prepare(CanvasControl sender)
     {
         var device = sender.Device;
-        using var format = new CanvasTextFormat { FontSize = _size, FontWeight = _weight, FontFamily = "Segoe UI", WordWrapping = CanvasWordWrapping.NoWrap };
+        using var format = new CanvasTextFormat { FontSize = _size, FontWeight = _weight, WordWrapping = CanvasWordWrapping.NoWrap };
+        Fonts.Apply(format);
         using var layout = new CanvasTextLayout(device, _text, format, 10_000, 10_000);
         _w = (float)Math.Ceiling(layout.LayoutBounds.Width);
         _h = (float)Math.Ceiling(layout.LayoutBounds.Height);

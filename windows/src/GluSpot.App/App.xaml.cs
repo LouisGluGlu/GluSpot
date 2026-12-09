@@ -106,6 +106,7 @@ public partial class App : Application
 
     private void Launch()
     {
+        Fonts.Start(Resources);
         Settings = AppFolders.OpenSettings();
         var client = new NcmClient(new DpapiCookieVault(AppFolders.NeteaseSessionFile),
             Settings.GetString("ncm.wnmcid"), Settings.GetString("ncm.deviceId"));

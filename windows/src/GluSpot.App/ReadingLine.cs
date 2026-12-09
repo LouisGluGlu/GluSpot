@@ -210,8 +210,9 @@ public sealed partial class ReadingLine : Panel
             var px = new global::Windows.Foundation.Size(Math.Ceiling(size.X * scale), Math.Ceiling(size.Y * scale));
             var surface = _graphics.CreateDrawingSurface(px, Microsoft.Graphics.DirectX.DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 Microsoft.Graphics.DirectX.DirectXAlphaMode.Premultiplied);
-            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
-            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, FontFamily = family, WordWrapping = CanvasWordWrapping.NoWrap };
+            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" && !f.Contains('#') ? f : "Segoe UI";
+            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, WordWrapping = CanvasWordWrapping.NoWrap };
+            Fonts.Apply(format, family);
             using var layout = new CanvasTextLayout(device, p.Text.Text, format, size.X, size.Y);
             using (var ds = Microsoft.Graphics.Canvas.UI.Composition.CanvasComposition.CreateDrawingSession(surface,
                        new Rect(0, 0, px.Width, px.Height), (float)(96 * scale)))
@@ -236,8 +237,9 @@ public sealed partial class ReadingLine : Panel
             var device = CanvasDevice.GetSharedDevice();
             var scale = XamlRoot.RasterizationScale;
             var image = new CanvasImageSource(device, (float)(d.Width + 2 * room), (float)(d.Height + 2 * room), (float)(96 * scale));
-            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" ? f : "Segoe UI";
-            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, FontFamily = family, WordWrapping = CanvasWordWrapping.NoWrap };
+            var family = p.Text.FontFamily?.Source is { Length: > 0 } f && f != "XamlAutoFontFamily" && !f.Contains('#') ? f : "Segoe UI";
+            using var format = new CanvasTextFormat { FontSize = (float)_size, FontWeight = p.Text.FontWeight, WordWrapping = CanvasWordWrapping.NoWrap };
+            Fonts.Apply(format, family);
             using var layout = new CanvasTextLayout(device, p.Text.Text, format, (float)d.Width + 4, (float)d.Height);
             using var text = new CanvasCommandList(device);
             using (var ds = text.CreateDrawingSession()) ds.DrawTextLayout(layout, (float)room, (float)room, _ink);

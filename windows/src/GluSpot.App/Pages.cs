@@ -524,8 +524,7 @@ public sealed partial class SearchPage : Grid
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         if (_editing)
         {
-            var all = new HyperlinkButton { Content = "全部清除", Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 59, 48)) };
-            all.Click += async (_, _) =>
+            var all = new TextLink("全部清除", new SolidColorBrush(Color.FromArgb(255, 255, 59, 48)), async () =>
             {
                 var ask = new ContentDialog
                 {
@@ -537,11 +536,10 @@ public sealed partial class SearchPage : Grid
                 App.Settings.Save();
                 _editing = false;
                 ShowIdle();
-            };
+            });
             buttons.Children.Add(all);
         }
-        var edit = new HyperlinkButton { Content = _editing ? "完成" : "编辑", Foreground = Ink.Accent, FontWeight = FontWeights.SemiBold };
-        edit.Click += (_, _) => { _editing = !_editing; ShowIdle(); };
+        var edit = new TextLink(_editing ? "完成" : "编辑", Ink.Accent, () => { _editing = !_editing; ShowIdle(); }, 14, FontWeights.SemiBold);
         buttons.Children.Add(edit);
         head.Children.Add(buttons);
         _body.Children.Add(head);
@@ -668,6 +666,8 @@ public sealed partial class MePage : Grid
         var file = Ui.Text(GluSpot.Windows.AppFolders.SettingsFile, 12, null, Ink.Secondary, 3);
         file.IsTextSelectionEnabled = true;
         _form.Children.Add(Form.Section("设置文件", [Form.Block(file)]));
+        if (Fonts.Have)
+            _form.Children.Add(Form.Section("致谢", [Form.Row("界面字体", Ui.Text("MiSans · 小米", 13, null, Ink.Secondary))]));
     }
 
     /// <summary>歌单同步 (PlatformSyncPage): how far changes here go back to each platform's own playlists.</summary>

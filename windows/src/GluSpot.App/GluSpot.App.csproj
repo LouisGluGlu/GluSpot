@@ -29,6 +29,8 @@
     <!-- The cat (the artist's drawing, from the Apple app's assets), beside the exe. -->
     <Content Remove="Assets\*.png" />
     <Content Include="Assets\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- MiSans, the app's typeface (packaging/windows/fetch-fonts.ps1 fetches it from Xiaomi; kept out of git). -->
+    <Content Include="Assets\Fonts\*.ttf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup Condition="Exists('..\..\..\build\native-airplay\GluSpotAirPlay.exe')">
     <!-- 多设备合唱's native helper (native/airplay_sender, built by packaging/windows/build-airplay.ps1), beside the exe. -->
@@ -38,4 +40,11 @@
     <ProjectReference Include="..\GluSpot.Core\GluSpot.Core.csproj" />
     <ProjectReference Include="..\GluSpot.Windows\GluSpot.Windows.csproj" />
   </ItemGroup>
+  <!-- A checkout without MiSans fetches it once (it is not in git); a failed fetch leaves the system's fonts. -->
+  <Target Name="FetchFonts" BeforeTargets="BeforeBuild" Condition="!Exists('$(MSBuildThisFileDirectory)Assets\Fonts\MiSansVF.ttf')">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\..\packaging\windows\fetch-fonts.ps1&quot;" ContinueOnError="true" />
+    <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)Assets\Fonts\MiSansVF.ttf')">
+      <Content Include="Assets\Fonts\MiSansVF.ttf" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

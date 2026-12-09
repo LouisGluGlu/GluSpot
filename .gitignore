@@ -39,3 +39,6 @@ tests/.private-reference/
 *.sqlite
 *.sqlite3
 *.db
+
+# MiSans: its license lets an app carry it but not the file on its own; packaging/windows/fetch-fonts.ps1 fetches it.
+windows/src/GluSpot.App/Assets/Fonts/*.ttf

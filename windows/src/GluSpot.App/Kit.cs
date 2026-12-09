@@ -487,6 +487,7 @@ public static class Ui
             FontSize = size,
             FontWeight = weight ?? FontWeights.Normal,
             Foreground = ink ?? Ink.Primary,
+            FontFamily = Fonts.Ui ?? FontFamily.XamlAutoFontFamily,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = lines == 1 ? TextWrapping.NoWrap : TextWrapping.WrapWholeWords,
             MaxLines = lines,
@@ -674,6 +675,28 @@ public static class Ui
         b.Click += (_, _) => tap();
         return b;
     }
+}
+
+/// <summary>A text button as the Mac draws one (.buttonStyle(.plain) in accent): only the words, dimmed while hovered
+/// or held. In place of WinUI's HyperlinkButton, whose template put a pill behind soft-looking text.</summary>
+public sealed partial class TextLink : Grid
+{
+    private readonly TextBlock _text;
+
+    public TextLink(string text, Brush ink, Action tap, double size = 14, FontWeight? weight = null)
+    {
+        _text = Ui.Text(text, size, weight ?? FontWeights.Medium, ink);
+        Background = new SolidColorBrush(Colors.Transparent);
+        Padding = new Thickness(6, 4, 6, 4);
+        VerticalAlignment = VerticalAlignment.Center;
+        Children.Add(_text);
+        _text.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(120) };
+        PointerEntered += (_, _) => _text.Opacity = 0.7;
+        PointerExited += (_, _) => _text.Opacity = 1;
+        Ui.Pressable(this, tap);
+    }
+
+    public string Text { get => _text.Text; set => _text.Text = value; }
 }
 
 /// <summary>A resting shape where something is still loading, breathing softly (Skeleton / SkeletonRows).</summary>
