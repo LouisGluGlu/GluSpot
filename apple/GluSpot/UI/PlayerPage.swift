@@ -9,7 +9,12 @@ struct PlayerPage: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// The app's theme; the page's own scheme follows its ink.
     let dark: Bool
-    let close: () -> Void
+    /// The play bar, in the window: the page grows out of it and goes back into it.
+    let from: CGRect
+    /// Takes the page away, with no animation of its own: the page has already gone back into the bar.
+    let onClose: () -> Void
+    /// 0: the page is the play bar; 1: it fills the screen.
+    @State private var grown: CGFloat = 0
     @AppStorage("lyricMode") private var lyricMode = false
     @AppStorage("playerPanel") private var panel = "lyrics"
     @State private var hidden = false
@@ -66,6 +71,9 @@ struct PlayerPage: View {
             .scaleEffect(1 - 0.08 * leaving)
             .offset(x: pull.width, y: pull.height)
         }
+        .opacity(min(1, 0.35 + grown))
+        .mask { grownShape }
+        .onAppear { withAnimation(.compose(0.86, 300)) { grown = 1 } }
         .background { RouteHost(opener: routes) }
         .overlay(alignment: .top) { Notice() }
         .presentationBackground(.clear)
@@ -150,11 +158,30 @@ struct PlayerPage: View {
         if x == 0 { close(); return }
         withAnimation(.easeOut(duration: 0.2)) {
             pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: size.height * 1.1)
-        } completion: {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { close() }
+        } completion: { onClose() }
+    }
+
+    /// Back into the play bar, from wherever a drag has left the page.
+    private func close() {
+        withAnimation(.compose(0.9, 320)) { grown = 0; pull = .zero } completion: { onClose() }
+    }
+
+    /// The part of the screen the page covers: the play bar's capsule, growing to the whole screen.
+    private var grownShape: some View {
+        GeometryReader { m in
+            let f = m.frame(in: .global)
+            let screen = CGRect(origin: .zero, size: m.size)
+            // Without a bar on screen (folded away, or opened from a link) it grows from the bottom edge.
+            let bar = from.isEmpty ? CGRect(x: m.size.width * 0.1, y: m.size.height - 80, width: m.size.width * 0.8, height: 60)
+                : from.offsetBy(dx: -f.minX, dy: -f.minY)
+            let k = grown
+            let r = CGRect(x: bar.minX + (screen.minX - bar.minX) * k, y: bar.minY + (screen.minY - bar.minY) * k,
+                           width: bar.width + (screen.width - bar.width) * k, height: bar.height + (screen.height - bar.height) * k)
+            RoundedRectangle(cornerRadius: bar.height / 2 * (1 - k), style: .continuous)
+                .frame(width: r.width, height: r.height)
+                .position(x: r.midX, y: r.midY)
         }
+        .ignoresSafeArea()
     }
 
     /// On the cover (or the song row it becomes): sideways skips, up and down carry the cover between the

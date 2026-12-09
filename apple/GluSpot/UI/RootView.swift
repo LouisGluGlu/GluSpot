@@ -20,11 +20,17 @@ struct RootView: View {
     /// Landscape (and anything as wide): two panes, the bars side by side (Android LibraryHome).
     @State private var wide = false
     @State private var playerOpen = false
-    /// The player page grows out of the play bar and goes back into it.
-    @Namespace private var island
+    /// Where the play bar is, in the window: the player page grows out of it and goes back into it.
+    @State private var barFrame = CGRect.zero
     @State private var turned = false
 
     private var dark: Bool { scheme == .dark }
+
+    private func showPlayer(_ on: Bool) {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { playerOpen = on }
+    }
 
     /// The library takes the cover's colour; with 随副歌变色, the sea's, which turns at the chorus.
     private var base: Rgb {
@@ -68,12 +74,12 @@ struct RootView: View {
         .tint(accent)
         .environment(bars)
         .statusBarHidden(model.hideStatusBar || model.wallUp)
+        // The page does its own growing out of the bar and back (the system zoom transition left a layer over
+        // the page once the bar's song changed, and every tap after that was lost): the cover itself comes and
+        // goes without animation.
         .fullScreenCover(isPresented: $playerOpen) {
-            PlayerPage(dark: dark) { playerOpen = false }
+            PlayerPage(dark: dark, from: barFrame) { showPlayer(false) }
                 .environment(model).environment(player)
-                .navigationTransition(.zoom(sourceID: "player", in: island))
-                // The page has its own drags (close, skip, lyrics): the zoom's own dismiss gesture would take touches from them.
-                .interactiveDismissDisabled()
         }
         .onChange(of: playerOpen) {
             // The library's own motion (the bar's water, the turning record, the cards' light) stops the moment the
@@ -85,12 +91,12 @@ struct RootView: View {
                 if !playerOpen { model.playerUp = false }
             }
         }
-        .onOpenURL { if $0.host == "player", player.current != nil { playerOpen = true } }
-        .onChange(of: model.wantsPlayer) { _, on in if on { model.wantsPlayer = false; playerOpen = true } }
+        .onOpenURL { if $0.host == "player", player.current != nil { showPlayer(true) } }
+        .onChange(of: model.wantsPlayer) { _, on in if on { model.wantsPlayer = false; showPlayer(true) } }
         .onChange(of: model.route) { _, r in
             guard let r else { return }
             model.route = nil
-            playerOpen = false
+            showPlayer(false)
             paths[tab, default: []].append(r)
         }
         .sideSheet(item: Binding(get: { model.adding.map(SongBatch.init) }, set: { model.adding = $0?.songs })) { AddToListSheet(songs: $0.songs) }
@@ -191,8 +197,8 @@ struct RootView: View {
                 .glassEffect(.regular.interactive(), in: .capsule)
                 if player.current != nil {
                     let start = wide ? mix(tabsW + 10, 66) : mix(0, 66)
-                    MiniPlayer { playerOpen = true }
-                        .matchedTransitionSource(id: "player", in: island) { $0.clipShape(RoundedRectangle(cornerRadius: 32, style: .continuous)) }
+                    MiniPlayer { showPlayer(true) }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
                         .frame(width: max(56, full - start), height: mix(64, 56))
                         .padding(.leading, start)
                         .padding(.bottom, wide ? 0 : mix(76, 0))
