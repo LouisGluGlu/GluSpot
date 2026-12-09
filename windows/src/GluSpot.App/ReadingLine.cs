@@ -56,7 +56,7 @@ public sealed partial class ReadingLine : Panel
     public const double RiseLine = 0.14, RiseGlyph = 0.2;
 
     /// <summary>An aside rises only as far as it then rests (LyricsView.Lifted, the Mac's 0.08), and its words grow as
-    /// one line about its middle, so handing over to the dissolve and the rest moves nothing.</summary>
+    /// one line from its left edge, as it rests, so its first word stays put and handing over moves nothing.</summary>
     public const double RiseAside = 0.08;
 
     private Vector2 _centre;
@@ -104,9 +104,11 @@ public sealed partial class ReadingLine : Panel
             var texts = apart ? u.Text.Select(c => c.ToString()).ToList() : [u.Text];
             for (var k = 0; k < texts.Count; k++)
             {
+                // Bold as the plain, dissolving and resting aside are: a lighter weight showed as the aside shrinking
+                // the moment it began to be read.
                 var t = new TextBlock
                 {
-                    Text = texts[k], FontSize = size, FontWeight = bloom ? FontWeights.SemiBold : FontWeights.Bold, Foreground = white,
+                    Text = texts[k], FontSize = size, FontWeight = FontWeights.Bold, Foreground = white,
                 };
                 Image? glow = null;
                 if (apart || bloom)
@@ -154,13 +156,13 @@ public sealed partial class ReadingLine : Panel
 
     protected override Size ArrangeOverride(Size final)
     {
-        _centre = new Vector2((float)final.Width / 2, (float)final.Height / 2);
+        _centre = new Vector2(0, (float)final.Height / 2);
         Lay(final.Width, arrange: true);
         _texts.Arrange(new Rect(0, 0, final.Width, final.Height));
         return final;
     }
 
-    /// <summary>Where a word sits for its rise: an aside's words also spread from the line's middle as they grow, as
+    /// <summary>Where a word sits for its rise: an aside's words also spread from the line's left edge as they grow, as
     /// the whole line does when it rests.</summary>
     private Vector3 Move(Piece p, float lift, float grow)
     {

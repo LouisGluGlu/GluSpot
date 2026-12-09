@@ -29,6 +29,8 @@ internal sealed partial class AsideDissolve : Grid
     private CanvasRenderTarget? _crisp, _blur;
     private Grain[] _grains = [];
     private float _side, _w, _h;
+    private readonly TextBlock _shape;
+    private double _laidAt = -1;
 
     private readonly record struct Grain(float X, float Y, float Cover, float Fx, float A, float B);
 
@@ -40,8 +42,18 @@ internal sealed partial class AsideDissolve : Grid
         _weight = weight;
         IsHitTestVisible = false;
         HorizontalAlignment = HorizontalAlignment.Left;
-        // Laid out as the plain aside is, so the row keeps its height; never seen.
-        Children.Add(new TextBlock { Text = text, FontSize = size, FontWeight = weight, Opacity = 0, TextWrapping = TextWrapping.NoWrap });
+        // Laid out as the plain aside is, wrapping where it wraps, so the row keeps its height (unwrapped, a long aside
+        // lost its second line while it broke up and the rows below jumped up, then down again); never seen.
+        _shape = new TextBlock { Text = text, FontSize = size, FontWeight = weight, Opacity = 0, TextWrapping = TextWrapping.WrapWholeWords };
+        Children.Add(_shape);
+        SizeChanged += (_, _) =>
+        {
+            if (Math.Abs(_shape.ActualWidth - _laidAt) < 0.5) return;
+            _crisp?.Dispose();
+            _blur?.Dispose();
+            _crisp = _blur = null;
+            _canvas.Invalidate();
+        };
         _canvas.Draw += OnDraw;
         Children.Add(_canvas);
         Unloaded += (_, _) =>
@@ -68,6 +80,10 @@ internal sealed partial class AsideDissolve : Grid
     }
     private double _rest = 1;
 
+    /// <summary>Raised once, after the first frame that shows the text (the canvas draws a frame after it is put up).</summary>
+    public event Action? Drawn;
+    private bool _drawn;
+
     public double Phase
     {
         get => _phase;
@@ -83,9 +99,13 @@ internal sealed partial class AsideDissolve : Grid
     private void Prepare(CanvasControl sender)
     {
         var device = sender.Device;
-        using var format = new CanvasTextFormat { FontSize = _size, FontWeight = _weight, WordWrapping = CanvasWordWrapping.NoWrap };
+        var width = _shape.ActualWidth;
+        if (width <= 0) return;
+        _laidAt = width;
+        using var format = new CanvasTextFormat { FontSize = _size, FontWeight = _weight, WordWrapping = CanvasWordWrapping.WholeWord };
         Fonts.Apply(format);
-        using var layout = new CanvasTextLayout(device, _text, format, 10_000, 10_000);
+        // Win2D measures a little wider than XAML: the slack keeps its lines breaking where the laid-out text's do (BlurText).
+        using var layout = new CanvasTextLayout(device, _text, format, (float)(width + Math.Ceiling(width * 0.06) + 6), 10_000);
         _w = (float)Math.Ceiling(layout.LayoutBounds.Width);
         _h = (float)Math.Ceiling(layout.LayoutBounds.Height);
         if (_w < 1 || _h < 1) return;
@@ -142,6 +162,11 @@ internal sealed partial class AsideDissolve : Grid
     {
         if (_crisp is null) Prepare(sender);
         if (_crisp is null || _blur is null) return;
+        if (!_drawn)
+        {
+            _drawn = true;
+            DispatcherQueue.TryEnqueue(() => Drawn?.Invoke());
+        }
         var ds = args.DrawingSession;
         var phase = _phase;
 

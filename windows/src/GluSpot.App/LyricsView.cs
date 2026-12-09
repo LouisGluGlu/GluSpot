@@ -61,6 +61,9 @@ public sealed partial class LyricsView : UserControl
         public (int Start, int End) AsideAt { get; init; }
         public bool AsideDone { get; set; }
         public AsideDissolve? AsideDust { get; set; }
+        /// <summary>Where the read and dissolving aside sit, in the plain aside's place: one cell, so the read words
+        /// can stay up over the grains until those have first been drawn (a frame later), instead of a blank frame.</summary>
+        public Grid? AsideHost { get; set; }
         public required BlurText Translation { get; init; }
         public bool Current { get; set; }
         /// <summary>The row's fade by distance from the sung line.</summary>
@@ -259,7 +262,7 @@ public sealed partial class LyricsView : UserControl
         })
         {
             Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Left, KeepSize = true,
             OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
         };
         var translation = new BlurText(new TextBlock
@@ -367,23 +370,45 @@ public sealed partial class LyricsView : UserControl
     {
         var now = r.AsideReading is not null ? 1 : r.AsideDust is not null ? 2 : 0;
         if (now == stage) return;
-        if (r.AsideReading is not null) { r.Panel.Children.Remove(r.AsideReading); r.AsideReading = null; }
-        if (r.AsideDust is not null) { r.Panel.Children.Remove(r.AsideDust); r.AsideDust = null; }
-        var at = r.Panel.Children.IndexOf(r.Aside) + 1;
-        if (stage == 1)
+        if (now == 1 && stage == 2 && r.AsideHost is { } cell && r.AsideReading is { } read)
         {
-            r.AsideReading = new ReadingLine { Margin = r.Aside.Margin };
-            r.AsideReading.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
-            r.Panel.Children.Insert(at, r.AsideReading);
+            // The grains go in under the read words, which leave once the grains are on screen.
+            r.AsideReading = null;
+            r.AsideDust = Dust(r);
+            r.AsideDust.Drawn += () => cell.Children.Remove(read);
+            cell.Children.Insert(0, r.AsideDust);
+            return;
         }
-        else if (stage == 2)
+        if (r.AsideHost is not null) r.Panel.Children.Remove(r.AsideHost);
+        r.AsideHost = null;
+        r.AsideReading = null;
+        r.AsideDust = null;
+        if (stage != 0)
         {
-            r.AsideDust = new AsideDissolve(r.Line.Aside, r.Aside.Text.FontSize, _ink, r.Aside.Text.FontWeight) { Margin = r.Aside.Margin, Rest = r.Look };
-            r.AsideDust.SizeChanged += (o, _) => Centre((FrameworkElement)o);
-            Lifted(r.AsideDust, true);
-            r.Panel.Children.Insert(at, r.AsideDust);
+            // As wide as its words, as the plain aside is: its words grow from the text's middle, not the row's.
+            r.AsideHost = new Grid { Margin = r.Aside.Margin, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+            if (stage == 1)
+            {
+                r.AsideReading = new ReadingLine { HorizontalAlignment = HorizontalAlignment.Left };
+                r.AsideReading.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
+                r.AsideHost.Children.Add(r.AsideReading);
+            }
+            else
+            {
+                r.AsideDust = Dust(r);
+                r.AsideHost.Children.Add(r.AsideDust);
+            }
+            r.Panel.Children.Insert(r.Panel.Children.IndexOf(r.Aside) + 1, r.AsideHost);
         }
         r.Aside.Visibility = stage == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private AsideDissolve Dust(Row r)
+    {
+        var dust = new AsideDissolve(r.Line.Aside, r.Aside.Text.FontSize, _ink, r.Aside.Text.FontWeight) { Rest = r.Look };
+        dust.SizeChanged += (o, _) => Centre((FrameworkElement)o);
+        Lifted(dust, true);
+        return dust;
     }
 
     /// <summary>A read aside rests a little up and a little larger (Reading.sparseGrowth), blurred.</summary>
@@ -402,7 +427,8 @@ public sealed partial class LyricsView : UserControl
         Centre(e);
     }
 
-    private static void Centre(FrameworkElement e) => e.CenterPoint = new Vector3((float)e.ActualWidth / 2, (float)e.ActualHeight / 2, 0);
+    /// <summary>An aside grows from its left edge, where the lines start, so growing never moves its first word.</summary>
+    private static void Centre(FrameworkElement e) => e.CenterPoint = new Vector3(0, (float)e.ActualHeight / 2, 0);
 
     private void Restyle()
     {
@@ -470,12 +496,9 @@ public sealed partial class LyricsView : UserControl
             r.Translation.Margin = new Thickness(0, _size * 0.25, 0, 0);
             r.Panel.Padding = new Thickness(12, pad, 12, pad);
             r.Reading?.Set(Reading.Units(r.Line), _size, _ink, bloom: false);
-            if (r.AsideReading is { } a)
-            {
-                a.Margin = r.Aside.Margin;
-                a.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
-            }
-            if (r.AsideDust is not null) { r.Panel.Children.Remove(r.AsideDust); r.AsideDust = null; r.Aside.Visibility = Visibility.Visible; }
+            if (r.AsideHost is { } host) host.Margin = r.Aside.Margin;
+            if (r.AsideReading is { } a) a.Set(Reading.AsideUnits(r.Line, r.AsideAt), r.Aside.Text.FontSize, _ink, bloom: true);
+            if (r.AsideDust is not null) Aside(r, 0);
         }
     }
 

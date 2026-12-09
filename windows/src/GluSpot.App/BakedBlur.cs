@@ -29,6 +29,10 @@ public sealed partial class BlurText : Grid
 
     public TextBlock Text { get; }
 
+    /// <summary>The blur's spread hangs outside the text instead of adding to its size, so blurring moves nothing
+    /// around it (an aside rests blurred: as it was, its row grew and the read aside dropped as it was handed over).</summary>
+    public bool KeepSize { get; init; }
+
     public BlurText(TextBlock text)
     {
         Text = text;
@@ -88,7 +92,7 @@ public sealed partial class BlurText : Grid
                 using var blur = new GaussianBlurEffect { Source = text, BlurAmount = (float)_radius, BorderMode = EffectBorderMode.Soft };
                 using (var ds = image.CreateDrawingSession(Colors.Transparent)) ds.DrawImage(blur);
                 _baked.Source = image;
-                _baked.Margin = new Thickness(-room, -room, 0, 0);
+                _baked.Margin = KeepSize ? new Thickness(-room, -room, -(room + slack), -room) : new Thickness(-room, -room, 0, 0);
                 _key = key;
             }
             catch (Exception e)
