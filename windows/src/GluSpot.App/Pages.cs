@@ -150,7 +150,6 @@ public sealed partial class ListsPage : Grid
 {
     private readonly StackPanel _column = new() { Spacing = 16, Padding = new Thickness(24, ListScaffold.TopInset + 12, 24, 12) };
     private readonly Grid _grid = new() { ColumnSpacing = 18, RowSpacing = 20 };
-    private IReadOnlyList<Playlist> _lists = [];
     private double _width;
 
     public ListsPage()
@@ -174,8 +173,39 @@ public sealed partial class ListsPage : Grid
             item.Click += (_, _) => { App.Settings.SetString(SettingKeys.ListCover, style); App.Settings.Save(); Lay(); };
             menu.Items.Add(item);
         }
-        var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
-        header.Children.Add(more);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var trash = new MenuFlyoutSubItem { Text = "已删除的歌单" };
+        menu.Items.Add(trash);
+        menu.Opening += (_, _) =>
+        {
+            trash.Items.Clear();
+            foreach (var l in Gs.Store.Trash().Take(30))
+            {
+                var item = new MenuFlyoutItem { Text = $"{l.Name}（{l.LiveSongs.Count} 首）" };
+                var id = l.Id;
+                item.Click += (_, _) => Gs.Noted("restore", id, $"恢复「{l.Name}」", () => { Gs.Store.Restore(id); return 0; });
+                trash.Items.Add(item);
+            }
+            trash.IsEnabled = trash.Items.Count > 0;
+        };
+        var more = new Button { Content = Icons.Make("ellipsis-horizontal", 16), Flyout = menu, CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
+        _undo = new Button { Content = Icons.Make("arrow-undo", 16), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6), IsEnabled = false };
+        _undo.Click += (_, _) => { if (Gs.TakeBack() is { } step) App.Window?.ShowError("已撤回：" + step.Label); };
+        var make = new Button { Content = Icons.Make("add", 16), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6) };
+        ToolTipService.SetToolTip(make, "新建歌单");
+        make.Click += async (_, _) =>
+        {
+            if (await GsMenu.AskNameAsync("新建歌单", "", "新建") is { } name) App.Window?.Open(GsListPage.Open(Gs.Create(name)));
+        };
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        tools.Children.Add(_undo);
+        tools.Children.Add(make);
+        tools.Children.Add(more);
+        header.Children.Add(tools);
+        Gs.Changed += () => DispatcherQueue.TryEnqueue(Lay);
+        // Made when first shown, after the accounts were read: read their playlists now.
+        Loaded += (_, _) => { if (_read) return; _read = true; Reload(); };
+        App.AccountsChanged += (_, _) => DispatcherQueue.TryEnqueue(Reload);
         _more = more;
         _column.Children.Add(header);
         _column.Children.Add(_grid);
@@ -184,6 +214,8 @@ public sealed partial class ListsPage : Grid
     }
 
     private readonly Button _more;
+    private readonly Button _undo;
+    private bool _read;
 
     /// <summary>Smoke: the … menu shown.</summary>
     public void SmokeMenu(bool open)
@@ -195,39 +227,34 @@ public sealed partial class ListsPage : Grid
     private static int Cols => (int)(App.Settings.GetDouble(SettingKeys.ListCols) ?? 3);
     private static string CoverStyle => App.Settings.GetString(SettingKeys.ListCover) ?? "cover";
 
-    /// <summary>The first different covers of each list's songs, for the stacked styles; fetched once a run.</summary>
-    private static readonly Dictionary<string, IReadOnlyList<string>> SongArts = [];
-
+    /// <summary>Reads the accounts' playlists again (sign-in, sign-out, start).</summary>
     public async void Reload()
     {
-        _lists = [];
         Lay();
-        if (App.Account is not { } a) return;
-        try
-        {
-            _lists = await App.Netease.PlaylistsAsync(a.UserId);
-            Lay();
-        }
-        catch (NcmException e) { App.Window?.ShowError(e.Message); }
+        await Gs.RefreshAsync();
+        Lay();
     }
 
     private void Lay()
     {
         if (_width <= 0) return;
+        _undo.IsEnabled = Gs.Undo.Steps.Count > 0;
+        ToolTipService.SetToolTip(_undo, Gs.Undo.Steps.FirstOrDefault() is { } step ? "撤回：" + step.Label : "没有可撤回的操作");
         _grid.Children.Clear();
         _grid.RowDefinitions.Clear();
         _grid.ColumnDefinitions.Clear();
         if (_column.Children.Count > 2) _column.Children.RemoveAt(2);
-        if (App.Account is null)
-            _column.Children.Add(new EmptyNote("登录后，你的歌单会在这里", ("登录网易云音乐", () => App.Window?.Login())));
+        var lists = Gs.Ordered();
+        if (App.Account is null && App.QqAccount is null && lists.Count == 0)
+            _column.Children.Add(new EmptyNote("登录后，你在各平台的歌单会在这里", ("登录网易云音乐", () => App.Window?.Login())));
         // An adaptive grid: as many columns of at least this width as fit.
         var min = Cols switch { 2 => 230.0, 4 => 140.0, _ => 175.0 };
         var n = Math.Max(1, (int)((_width + 18) / (min + 18)));
         var side = Math.Min(300, (_width - 18 * (n - 1)) / n);
         for (var c = 0; c < n; c++) _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(side) });
-        var tiles = _lists.Select(p => Tile(p.Title, $"{p.TrackCount} 首", p.ArtworkUrl, side, () => App.Window?.Open(ListPages.Playlist(p)), p)).ToList();
+        var tiles = lists.Select(l => Tile(l, side)).ToList();
         var heard = App.History.Entries;
-        tiles.Add(Tile("播放历史", $"{heard.Count} 首", heard.FirstOrDefault()?.Song.ArtworkUrl ?? "", side, () => App.Window?.Open(ListPages.History()), null));
+        tiles.Add(Plain("播放历史", $"{heard.Count} 首", heard.FirstOrDefault()?.Song.ArtworkUrl ?? "", side, () => App.Window?.Open(ListPages.History())));
         for (var i = 0; i < tiles.Count; i++)
         {
             if (i % n == 0) _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -237,75 +264,69 @@ public sealed partial class ListsPage : Grid
         }
     }
 
-    private static async Task LoadArts(string id, Action<IReadOnlyList<string>> done)
-    {
-        try
-        {
-            var songs = await App.Netease.PlaylistTracksAsync(id);
-            var arts = songs.Select(x => x.ArtworkUrl).Where(a => !string.IsNullOrEmpty(a)).Distinct().Take(4).ToList();
-            SongArts[id] = arts;
-            done(arts);
-        }
-        catch (NcmException) { }
-        catch (HttpRequestException) { }
-    }
-
-    /// <summary>A cover, the name on two lines and the count.</summary>
-    private static StackPanel Tile(string title, string sub, string art, double side, Action open, Playlist? p)
+    private static StackPanel Plain(string title, string sub, string art, double side, Action open)
     {
         var s = new StackPanel { Spacing = 4, Background = new SolidColorBrush(Colors.Transparent) };
-        var c = new Grid { Width = side, Height = side };
-        var single = new CoverView(art, 14, 400);
-        c.Children.Add(single);
-        if (p is not null && CoverStyle != "cover")
-        {
-            void Show(IReadOnlyList<string> arts)
-            {
-                var stack = CoverStyle == "albums" ? (arts.Count == 0 ? [art] : arts.ToList()) : new[] { art }.Concat(arts).Where(a => a.Length > 0).Take(3).ToList();
-                if (stack.Count < 2) return;
-                c.Children.Remove(single);
-                c.Children.Insert(0, new StackedCovers(stack, side));
-            }
-            if (SongArts.TryGetValue(p.Id, out var known)) Show(known);
-            else _ = LoadArts(p.Id, Show);
-        }
-        if (p is not null)
-        {
-            var mark = Ui.Marks(["netease"]);
-            mark.HorizontalAlignment = HorizontalAlignment.Right;
-            mark.VerticalAlignment = VerticalAlignment.Bottom;
-            mark.Margin = new Thickness(6);
-            c.Children.Add(mark);
-        }
-        s.Children.Add(c);
+        s.Children.Add(new Grid { Width = side, Height = side, Children = { new CoverView(art, 14, 400) } });
         var t = Ui.Text(title, 14, null, null, 2);
         t.Height = 38;
         s.Children.Add(t);
         s.Children.Add(Ui.Text(sub, 12, null, Ink.Secondary));
         Ui.Pressable(s, open);
-        if (p is not null)
+        return s;
+    }
+
+    /// <summary>A list: its cover (or its songs' covers stacked), where it comes from, the name on two lines and the count.</summary>
+    private static StackPanel Tile(GsPlaylist l, double side)
+    {
+        var id = l.Id;
+        var art = GsMenu.Art(l);
+        var s = Plain(l.Name, $"{l.Count} 首", art, side, () => App.Window?.Open(GsListPage.Open(id)));
+        var c = (Grid)s.Children[0];
+        if (CoverStyle != "cover")
         {
-            var menu = new MenuFlyout();
-            var o = new MenuFlyoutItem { Text = "打开" };
-            o.Click += (_, _) => open();
-            var play = new MenuFlyoutItem { Text = "播放" };
-            play.Click += async (_, _) =>
+            var arts = l.LiveSongs.Select(x => x.Art).Where(a => a.Length > 0).Distinct().Take(4).ToList();
+            var stack = CoverStyle == "albums" ? (arts.Count == 0 ? [art] : arts) : new[] { art }.Concat(arts).Where(a => a.Length > 0).Distinct().Take(3).ToList();
+            if (stack.Count >= 2)
             {
-                try
-                {
-                    var songs = await App.Netease.PlaylistTracksAsync(p.Id);
-                    if (songs.Count > 0) await App.Playback.PlayAsync(songs, 0);
-                }
-                catch (NcmException e) { App.Window?.ShowError(e.Message); }
-            };
-            menu.Items.Add(o);
-            menu.Items.Add(play);
-            var pin = new MenuFlyoutItem();
-            pin.Click += (_, _) => HomeStore.TogglePin(p);
-            menu.Items.Add(pin);
-            menu.Opening += (_, _) => pin.Text = HomeStore.Pinned(p.Id) ? "取消置顶" : "置顶到首页";
-            s.ContextFlyout = menu;
+                c.Children.Clear();
+                c.Children.Add(new StackedCovers(stack, side));
+            }
         }
+        var mark = Ui.Marks(GsMenu.Marks(l));
+        mark.HorizontalAlignment = HorizontalAlignment.Right;
+        mark.VerticalAlignment = VerticalAlignment.Bottom;
+        mark.Margin = new Thickness(6);
+        c.Children.Add(mark);
+
+        var menu = new MenuFlyout();
+        void Add(string text, Action act)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => act();
+            menu.Items.Add(item);
+        }
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            Add("打开", () => App.Window?.Open(GsListPage.Open(id)));
+            Add("播放", () => _ = GsMenu.PlayAsync(id));
+            Add("随机播放", () => _ = GsMenu.PlayAsync(id, shuffle: true));
+            Add("下一首播放", () => _ = GsMenu.PlayAsync(id, next: true));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add("重命名…", () => _ = GsMenu.RenameAsync(id));
+            menu.Items.Add(GsMenu.MergeInto(id));
+            Add("移到最前", () => Gs.ToFront(id));
+            // A NetEase playlist can sit on 首页 as before.
+            if (Gs.Store.List(id) is { Sources: [{ Platform: "netease" } src] })
+            {
+                var p = new Playlist(src.Id, src.Name, src.Art, src.Count, false);
+                Add(HomeStore.Pinned(src.Id) ? "取消置顶" : "置顶到首页", () => HomeStore.TogglePin(p));
+            }
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add("删除…", () => _ = GsMenu.DeleteAsync(id));
+        };
+        s.ContextFlyout = menu;
         return s;
     }
 }
@@ -624,6 +645,7 @@ public sealed partial class MePage : Grid
         account.Children.Add(act);
         _form.Children.Add(Form.Section(null, [account, Listened()]));
         _form.Children.Add(Accounts());
+        _form.Children.Add(PlaylistSync());
 
         var history = Form.Row("播放历史", Ui.Text($"{App.History.Entries.Count} 首", 13, null, Ink.Secondary));
         history.Background = new SolidColorBrush(Colors.Transparent);
@@ -646,6 +668,27 @@ public sealed partial class MePage : Grid
         var file = Ui.Text(GluSpot.Windows.AppFolders.SettingsFile, 12, null, Ink.Secondary, 3);
         file.IsTextSelectionEnabled = true;
         _form.Children.Add(Form.Section("设置文件", [Form.Block(file)]));
+    }
+
+    /// <summary>歌单同步 (PlatformSyncPage): how far changes here go back to each platform's own playlists.</summary>
+    private static StackPanel PlaylistSync()
+    {
+        UIElement Level(string platform)
+        {
+            var pick = new Segmented(["只读", "同步歌曲", "完全同步"], Gs.Sync.Level(platform), i => Gs.Sync.SetLevel(platform, i));
+            var note = platform == "qq"
+                ? "同步歌曲：加歌、删歌、合并跟到 QQ 音乐的自建歌单；完全同步：还允许删除平台歌单、平台删掉的歌这里也删（QQ 暂不支持改名）"
+                : "同步歌曲：加歌、删歌、合并跟到网易云的自建歌单；完全同步：还跟随改名、允许删除平台歌单、平台删掉的歌这里也删";
+            return Form.Row(PlatformSync.Name(platform), pick, note);
+        }
+        var undo = new Segmented(["1", "2", "3", "4", "5"], Gs.Undo.Limit - 1, i =>
+        {
+            Gs.Undo.Limit = i + 1;
+            App.Settings.SetDouble("gs.undo", i + 1);
+            App.Settings.Save();
+        });
+        return Form.Section("歌单同步", [Level("netease"), Level("qq"), Form.Row("可撤回步数", undo)],
+            "所有平台的歌单都会出现在「歌单」里，可以合并、改名、删除。默认只读：这里的修改不会动平台上的歌单。删除平台歌单每次都会单独确认，「我喜欢」不会被改名或删除。");
     }
 
     /// <summary>账号 (AccountsPage): QQ 音乐 and 哔哩哔哩 beside NetEase, and whether Bilibili may fill in for songs none of

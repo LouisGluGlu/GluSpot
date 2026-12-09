@@ -429,6 +429,104 @@ public sealed class QqMusic
         }
         return best;
     }
+
+    // Playlists (catalog in QqMusic.swift)
+
+    /// <summary>The account's 我喜欢 as a playlist id.</summary>
+    public const string Liked = "qq:dir:201";
+
+    /// <summary>Playlist id → the account's directory number, which the write calls want.</summary>
+    private readonly Dictionary<string, int> _dirs = [];
+
+    private static string Cover(JsonNode? p) =>
+        Art.Https(new[] { "bigpicUrl", "picUrl", "picurl", "coverUrl", "logo", "albumPicUrl" }.Select(k => p.Str(k)).FirstOrDefault(v => v.Length > 0) ?? "");
+
+    /// <summary>The account's own playlists (我喜欢 first, as QQ lists it) and those it collected.</summary>
+    public async Task<IReadOnlyList<Playlist>> PlaylistsAsync(CancellationToken ct = default)
+    {
+        if (_credential is not { } cred) return [];
+        var output = new List<Playlist>();
+        var mine = await CallAsync("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", new JsonObject { ["uin"] = cred.GetValueOrDefault("musicid", "") }, ct: ct);
+        foreach (var p in mine.List("v_playlist"))
+        {
+            var dir = p.Int("dirId", p.Int("dirid"));
+            var id = dir == 201 ? Liked : "qq:tid:" + p.Str("tid");
+            _dirs[id] = dir;
+            var name = p.Str("dirName").Length == 0 ? p.Str("title") : p.Str("dirName");
+            output.Add(new Playlist(id, dir == 201 ? "我喜欢" : name, Cover(p), p.Int("songNum", p.Int("song_cnt")), true));
+        }
+        if (cred.GetValueOrDefault("encryptUin", "") is { Length: > 0 } enc)
+        {
+            try
+            {
+                var fav = await CallAsync("music.musicasset.PlaylistFavRead", "CgiGetPlaylistFavInfo", new JsonObject { ["uin"] = enc, ["offset"] = 0, ["size"] = 100 }, ct: ct);
+                foreach (var p in fav.List("v_list"))
+                    output.Add(new Playlist("qq:tid:" + p.Str("tid"), p.Str("name").Length == 0 ? p.Str("dirName") : p.Str("name"), Cover(p), p.Int("songnum", p.Int("songNum")), false));
+            }
+            catch (NcmException) { }
+        }
+        var seen = new HashSet<string>();
+        return output.Where(p => seen.Add(p.Id)).ToList();
+    }
+
+    public async Task<IReadOnlyList<Song>> PlaylistTracksAsync(string id, CancellationToken ct = default)
+    {
+        if (_credential is not { } cred) throw Error("登录 QQ 音乐后才能查看");
+        var songs = new List<Song>();
+        if (id.StartsWith("qq:dir:", StringComparison.Ordinal))
+        {
+            for (var begin = 0; begin < 2000; begin += 100)
+            {
+                var d = await CallAsync("music.srfDissInfo.DissInfo", "CgiGetDiss", new JsonObject
+                {
+                    ["disstid"] = 0, ["dirid"] = int.TryParse(id[7..], out var dn) ? dn : 201, ["tag"] = true, ["song_begin"] = begin, ["song_num"] = 100,
+                    ["userinfo"] = true, ["orderlist"] = true, ["enc_host_uin"] = cred.GetValueOrDefault("encryptUin", ""),
+                }, ct: ct);
+                var page = d.List("songlist").Select(ChartSources.QqSong).OfType<Song>().ToList();
+                songs.AddRange(page);
+                var total = d.Int("total_song_num", int.MaxValue);
+                if (page.Count == 0 || songs.Count >= total) break;
+            }
+        }
+        else if (long.TryParse(id.Replace("qq:tid:", ""), out var tid))
+        {
+            var d = await CallAsync("music.srfDissInfo.aiDissInfo", "uniform_get_Dissinfo", new JsonObject
+            {
+                ["disstid"] = tid, ["userinfo"] = 1, ["tag"] = 1, ["orderlist"] = 1, ["song_begin"] = 0, ["song_num"] = 1000, ["onlysonglist"] = 0, ["enc_host_uin"] = "",
+            }, ct: ct);
+            songs.AddRange(d.List("songlist").Select(ChartSources.QqSong).OfType<Song>());
+        }
+        return songs;
+    }
+
+    private async Task<int> DirAsync(string playlistId, CancellationToken ct)
+    {
+        if (playlistId == Liked) return 201;
+        if (!_dirs.ContainsKey(playlistId)) { try { await PlaylistsAsync(ct); } catch (NcmException) { } }
+        return _dirs.TryGetValue(playlistId, out var d) ? d : throw Error("找不到这个 QQ 歌单");
+    }
+
+    /// <summary>Songs (numeric ids) into one of the user's playlists or out of it; 80092: already so.</summary>
+    public async Task SetInPlaylistAsync(string playlistId, IReadOnlyList<string> numbers, bool add, CancellationToken ct = default)
+    {
+        if (numbers.Count == 0) return;
+        var d = await DirAsync(playlistId, ct);
+        var songs = new JsonArray(numbers.Select(n => long.TryParse(n, out var v) ? v : 0).Where(v => v > 0)
+            .Select(v => (JsonNode)new JsonObject { ["songId"] = v, ["songType"] = 0 }).ToArray());
+        try
+        {
+            await CallAsync("music.musicasset.PlaylistDetailWrite", add ? "AddSonglist" : "DelSonglist",
+                new JsonObject { ["dirId"] = d, ["tid"] = 0, ["bFmtUtf8"] = true, ["v_songInfo"] = songs }, ct: ct);
+        }
+        catch (NcmException e) when (e.Code == "qq80092") { }
+    }
+
+    /// <summary>Deletes one of the user's own playlists (我喜欢 never).</summary>
+    public async Task DeletePlaylistAsync(string playlistId, CancellationToken ct = default)
+    {
+        if (playlistId == Liked) throw Error("「我喜欢」不能删除");
+        await CallAsync("music.musicasset.PlaylistBaseWrite", "DelPlaylist", new JsonObject { ["dirId"] = await DirAsync(playlistId, ct) }, ct: ct);
+    }
 }
 
 /// <summary>Just enough MQTT 5 over a WebSocket for QQ's QR events (QqPush in QqMusic.swift).</summary>

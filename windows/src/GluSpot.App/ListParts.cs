@@ -218,6 +218,7 @@ public sealed partial class ListHead : Grid
 {
     private readonly Grid _coverSlot = new() { VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _sub;
+    private readonly TextBlock _title;
     private readonly StackPanel _buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     private readonly double _side;
     private readonly string _own;
@@ -234,7 +235,8 @@ public sealed partial class ListHead : Grid
         Children.Add(_coverSlot);
         SetArts([]);
         var words = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Bottom };
-        words.Children.Add(Ui.Text(title, pane == Pane.Left ? 20 : 28, FontWeights.Bold, null, 2));
+        _title = Ui.Text(title, pane == Pane.Left ? 20 : 28, FontWeights.Bold, null, 2);
+        words.Children.Add(_title);
         _sub = Ui.Text(sub, 14, null, Ink.Secondary);
         words.Children.Add(_sub);
         words.Children.Add(_buttons);
@@ -244,6 +246,7 @@ public sealed partial class ListHead : Grid
 
     public StackPanel Buttons => _buttons;
     public string Sub { set => _sub.Text = value; }
+    public string Title { set => _title.Text = value; }
 
     public void SetArts(IReadOnlyList<string> arts)
     {

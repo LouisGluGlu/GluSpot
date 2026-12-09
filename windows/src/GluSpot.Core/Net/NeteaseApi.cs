@@ -93,6 +93,29 @@ public sealed class NeteaseApi(NcmClient client)
         return output;
     }
 
+    /// <summary>The ids of every song in a playlist (PlatformSync.swift).</summary>
+    public async Task<HashSet<string>> PlaylistTrackIdsAsync(string id, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/v6/playlist/detail", new() { ["id"] = id, ["n"] = 100_000, ["s"] = 8 }, ct: ct))
+            .Obj("playlist").List("trackIds").Select(t => t.Long("id").ToString(System.Globalization.CultureInfo.InvariantCulture)).ToHashSet();
+
+    /// <summary>Songs into one of the user's playlists or out of it. 512 asks for the ids twice over, as the clients send them.</summary>
+    public async Task SetInPlaylistAsync(string id, IReadOnlyList<string> songs, bool add, CancellationToken ct = default)
+    {
+        if (songs.Count == 0) return;
+        Task<JsonObject> Send(IEnumerable<string> ids) => Client.RequestAsync("/api/playlist/manipulate/tracks", new()
+        {
+            ["op"] = add ? "add" : "del", ["pid"] = id, ["trackIds"] = "[" + string.Join(",", ids) + "]", ["imme"] = "true",
+        }, ct: ct);
+        var first = await Send(songs);
+        Ok(first.Int("code") == 512 ? await Send(songs.Concat(songs)) : first);
+    }
+
+    public async Task RenamePlaylistAsync(string id, string name, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/playlist/update/name", new() { ["id"] = id, ["name"] = name }, ct: ct));
+
+    public async Task DeletePlaylistAsync(string id, CancellationToken ct = default) =>
+        Ok(await Client.RequestAsync("/api/playlist/remove", new() { ["ids"] = $"[{id}]" }, NcmClient.Crypto.Weapi, ct));
+
     /// <summary>The signed-in user's daily playlists, topped up with the general picks when there are few.</summary>
     public async Task<IReadOnlyList<Playlist>> RecommendedPlaylistsAsync(CancellationToken ct = default)
     {

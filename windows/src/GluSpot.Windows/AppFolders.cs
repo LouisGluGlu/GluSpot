@@ -17,6 +17,9 @@ public static class AppFolders
     public static string QqDeviceFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "qq-device.bin");
     public static string BilibiliSessionFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "bilibili.bin");
 
+    /// <summary>GluSpot's own playlists (歌单), the same document as the Mac's and Android's.</summary>
+    public static string PlaylistsFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "playlists.json");
+
     /// <summary>Opens the 6.53 settings, reading 6.52's in the first time. A failed import is not an
     /// error: the app starts with defaults and leaves the old file alone.</summary>
     public static SettingsStore OpenSettings(string? legacyProgramDirectory = null)

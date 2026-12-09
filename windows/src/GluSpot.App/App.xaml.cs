@@ -128,6 +128,7 @@ public partial class App : Application
             Bili = Bili,
             BiliFallback = Settings.GetBool(SettingKeys.BiliFallback, false),
         };
+        Gs.Start();
         _ = LoadAccountsAsync();
         if (Settings.OutputDevice.Length > 0) _ = Playback.SetOutputAsync(Settings.OutputDevice);
         // 多设备合唱's AirPlay sender identity stays the same between runs, as a device's would.
