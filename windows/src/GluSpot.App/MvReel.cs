@@ -80,7 +80,7 @@ public sealed partial class MvReel : Grid
     public Func<bool> Held { get; set; } = () => false;
 
     /// <summary>Opacity down the header, as (place 0–1, opacity): the mask the still under it has.</summary>
-    public IReadOnlyList<(float At, double Keep)> Mask { get; set; } = [(0f, 1.0), (1f, 1.0)];
+    public IReadOnlyList<(float At, double Keep)> Mask { get; set; } = new[] { (0f, 1.0), (1f, 1.0) };
 
     public MvReel(IReadOnlyList<Mv> mvs, Func<IReadOnlyList<Song>> songs)
     {

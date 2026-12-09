@@ -232,7 +232,7 @@ public static class ImportCenter
     {
         // A song its list already names on a platform is that song.
         if (!t.Id.StartsWith("import:", StringComparison.Ordinal) && t.Id.Length > 0)
-            return [new MatchOption(QqIds.IsQq(t.Id) ? "qq" : "netease", t, 100)];
+            return new[] { new MatchOption(QqIds.IsQq(t.Id) ? "qq" : "netease", t, 100) };
         var output = new Dictionary<string, MatchOption>();
         void Add(string p, IReadOnlyList<Song> songs)
         {

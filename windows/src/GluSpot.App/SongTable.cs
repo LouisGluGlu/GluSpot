@@ -108,9 +108,9 @@ public sealed partial class SongTable : UserControl
         if (who.Length > 0) Add($"歌手：{who}", () => ArtistPages.OpenArtist(s));
         if (s.AlbumId.Length > 0 && s.AlbumId != "0" && s.Album.Length > 0) Add($"专辑：{s.Album}", () => App.Window?.Open(ArtistPages.Album(s.AlbumId, s.Album, s.ArtworkUrl)));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(GsMenu.AddTo(() => [s]));
+        menu.Items.Add(GsMenu.AddTo(() => new[] { s }));
         if (ListId is { } list)
-            Add("从歌单中删除", () => { Gs.Remove([s], list); Removed?.Invoke(); });
+            Add("从歌单中删除", () => { Gs.Remove(new[] { s }, list); Removed?.Invoke(); });
         var liked = App.Liked.Contains(s.Id);
         Add(liked ? "取消喜欢" : "喜欢", () => _ = App.ToggleLikeAsync(s), App.Account is not null);
         Add("复制歌名", () =>

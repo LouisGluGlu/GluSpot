@@ -313,7 +313,7 @@ public sealed partial class MusicBar : Grid
         var next = Key(Ui.Twin(true, 17, Ink.Primary), () => _ = App.Playback.NextAsync(), "下一首（Ctrl+→）");
         Grid.SetColumn(next, 3);
         content.Children.Add(next);
-        _hits.AddRange([song, _prev, play, next]);
+        _hits.AddRange(new FrameworkElement[] { song, _prev, play, next });
 
         _hairTrack.Children.Add(_hairline);
         var inside = new Grid();
@@ -496,7 +496,7 @@ public sealed partial class WindowKeys : Grid
     private readonly Grid _minusKey;
 
     /// <summary>The two keys; the capsule around them drags the window.</summary>
-    public IEnumerable<FrameworkElement> Hits => [_minusKey, _frameKey];
+    public IEnumerable<FrameworkElement> Hits => new FrameworkElement[] { _minusKey, _frameKey };
 
     public WindowKeys(bool glass)
     {

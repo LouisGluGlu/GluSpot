@@ -305,6 +305,6 @@ public static class Gs
     {
         var before = Ordered().Select(l => l.Id).ToList();
         Undo.Push(new UndoStep(GsClock.Now(), "order", "调整了歌单顺序", "") { Order = [.. before] });
-        Order = [id, .. before.Where(x => x != id)];
+        Order = before.Where(x => x != id).Prepend(id).ToList();
     }
 }
