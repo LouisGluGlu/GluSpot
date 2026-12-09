@@ -2,14 +2,16 @@
 
 > 卡片首页伸展到更自由的尺度，撤回歌单时封面从垃圾桶里逐张飞回；顶部岛与播放条添上「纯色」质感，Mac 也能自己认出刘海，并补齐了全套应用图标。
 
+> **2026-12-09 iOS 与 macOS 安装包更新（`b74e7ed`，build 3）：** 搜索排序与 Windows、Android 采用同一套规则：在多个平台都靠前的原唱排在最前，不再被翻唱、「××版」或同名歌手挤到后面（如「一路向北」不再显示歌手「星小北」）；点播其他平台的歌时只认同一歌手、同一版本。另修复部分英文逐字歌词单词连成一串（例如 Michael Jackson《Liberian Girl》），与 Windows、Android 一致。iOS 为 `GluSpot-6.53-ios-unsigned-b74e7ed.ipa`，macOS 为 `GluSpot-6.53-macos-arm64-b74e7ed.dmg`，可直接覆盖安装。
+
 > **2026-12-03 macOS 安装包更新（`f27b8a9`）：** 此前发出的 macOS DMG 遗漏了应用图标，现已从同源高分辨率素材补齐全套 16–1024px macOS 连续圆角图标并重新签名打包（`GluSpot-6.53-macos-arm64-f27b8a9.dmg`），与 iOS、Android 及官网保持统一。
 
 6.53 版本号对应关系：
 
 | 平台 | 版本号 |
 |---|---|
-| macOS（SwiftUI 原生） | 6.53，build 2 |
-| iOS（SwiftUI 原生） | 6.53，build 2 |
+| macOS（SwiftUI 原生） | 6.53，build 3 |
+| iOS（SwiftUI 原生） | 6.53，build 3 |
 | Android（Kotlin + Compose） | versionName 6.53，versionCode 656 |
 
 Windows 本次不发版，继续使用 [6.52](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52)（对齐建议见 [win-sync-6.53.md](win-sync-6.53.md)）。
