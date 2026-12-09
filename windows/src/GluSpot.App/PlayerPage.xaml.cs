@@ -118,6 +118,18 @@ public sealed partial class PlayerPage : UserControl
         {
             _idle.Stop();
             levels.Items.Clear();
+            // From Bilibili (补全音源): the upload's own tracks, not the platform's levels.
+            if (App.Playback.Stream is { Level: "bili" } && App.Playback.Queue.Current is { } now && App.Bili?.Choice(now.Id) is { } bili)
+            {
+                levels.Items.Add(new MenuFlyoutItem { Text = "哔哩哔哩音轨", IsEnabled = false });
+                foreach (var t in bili.Streams)
+                {
+                    var item = new ToggleMenuFlyoutItem { Text = t.Label, IsChecked = t.Id == bili.Stream.Id };
+                    item.Click += async (_, _) => await App.Playback.PickBiliAsync(t.Id);
+                    levels.Items.Add(item);
+                }
+                return;
+            }
             levels.Items.Add(new MenuFlyoutItem { Text = "选择音质（实际音质取决于会员和版权）", IsEnabled = false });
             foreach (var (key, label) in Quality.Levels)
             {
@@ -707,7 +719,7 @@ public sealed partial class PlayerPage : UserControl
         }
         if (p.Stream is { Level: not "dj" } st)
         {
-            QualityText.Text = Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + st.Type.ToUpperInvariant()) + (st.Trial ? " · 试听" : "");
+            QualityText.Text = (st.Via.Length > 0 && st.Level != "bili" ? st.Via + " · " : "") + Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + (st.Level == "bili" ? st.Type : st.Type.ToUpperInvariant())) + (st.Trial ? " · 试听" : "");
             QualityBadge.Visibility = Visibility.Visible;
         }
         else QualityBadge.Visibility = Visibility.Collapsed;

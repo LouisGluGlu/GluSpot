@@ -66,6 +66,8 @@ public sealed partial class MainWindow : Window
         BarSlot.Children.Add(_bar);
         BarHost.SizeChanged += (_, e) => { if (!_phone) BarSlot.Width = Math.Min(560, e.NewSize.Width); };
         Root.SizeChanged += (_, e) => Arrange(e.NewSize.Width);
+        // QQ 音乐's and Bilibili's accounts show on 我的 when they come or go.
+        App.AccountsChanged += (_, _) => _ui.TryEnqueue(() => (_tabPages[3] as MePage)?.Build());
         _keys = new WindowKeys(glass: true);
         IslandSlot.Children.Add(_keys);
         _tabs.Picked += i => { if (Player.IsOpen) ClosePlayer(); SelectTab(i); };
@@ -925,6 +927,107 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException) { }
         catch (NcmException ex) { text.Text = ex.Message; }
+    }
+
+    /// <summary>QQ 音乐 or 哔哩哔哩 sign-in, in the same sheet as NetEase's: scan with that platform's phone app.</summary>
+    public async void LoginOther(string platform)
+    {
+        var qq = platform == "qq";
+        var name = qq ? "QQ 音乐" : "哔哩哔哩";
+        var qr = new Image { Width = 204, Height = 204 };
+        var box = new Grid { Width = 232, Height = 232, CornerRadius = new CornerRadius(18), Background = new SolidColorBrush(Colors.White), HorizontalAlignment = HorizontalAlignment.Center };
+        var loader = new CatLoader { Width = 90, Height = 90 };
+        box.Children.Add(loader);
+        box.Children.Add(qr);
+        var text = Ui.Text("正在获取二维码…", 14, null, Ink.Secondary, 2);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        text.TextAlignment = TextAlignment.Center;
+        var col = new StackPanel { Spacing = 18, Width = 284 };
+        col.Children.Add(box);
+        col.Children.Add(text);
+        var dialog = new ContentDialog { XamlRoot = Root.XamlRoot, Title = "登录" + name, Content = col, CloseButtonText = "关闭", RequestedTheme = Root.ActualTheme };
+        var cts = new CancellationTokenSource();
+        dialog.Closed += (_, _) => cts.Cancel();
+        _ = dialog.ShowAsync();
+        void Expired(string why)
+        {
+            text.Text = why;
+            qr.Opacity = 0.3;
+            loader.Visibility = Visibility.Collapsed;
+        }
+        async Task Done()
+        {
+            text.Text = "登录成功";
+            await App.LoadAccountsAsync();
+            dialog.Hide();
+        }
+        try
+        {
+            if (qq)
+            {
+                await App.Qq.LoginAsync(e =>
+                {
+                    var t = new TaskCompletionSource();
+                    _ui.TryEnqueue(async () =>
+                    {
+                        switch (e)
+                        {
+                            case QqLoginEvent.Code c:
+                                qr.Source = await PngBitmapAsync(c.Png);
+                                loader.Visibility = Visibility.Collapsed;
+                                text.Text = "用 QQ 音乐 App 扫码登录";
+                                break;
+                            case QqLoginEvent.Scanned: text.Text = "已扫码，请在手机上确认"; break;
+                            case QqLoginEvent.Done: await Done(); break;
+                            case QqLoginEvent.Failed f: Expired(f.Why + "，关闭后再点登录"); break;
+                        }
+                        t.TrySetResult();
+                    });
+                    return t.Task;
+                }, cts.Token);
+                return;
+            }
+            var (url, key) = await App.Bili.QrStartAsync(cts.Token);
+            qr.Source = await QrBitmapAsync(url);
+            loader.Visibility = Visibility.Collapsed;
+            text.Text = "用哔哩哔哩 App 扫码登录";
+            while (!cts.IsCancellationRequested)
+            {
+                await Task.Delay(2000, cts.Token);
+                QrState state;
+                try { state = await App.Bili.QrPollAsync(key, cts.Token); }
+                catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException) { continue; }
+                switch (state)
+                {
+                    case QrState.Scanned: text.Text = "已扫码，请在手机上确认"; break;
+                    case QrState.Expired: Expired("二维码已过期，关闭后再点登录"); return;
+                    case QrState.Confirmed: await Done(); return;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (NcmException ex) { Expired(ex.Message); }
+    }
+
+    public void LogoutOther(string platform)
+    {
+        if (platform == "qq") { App.Qq.Logout(); App.QqAccount = null; }
+        else { App.Bili.Logout(); App.BiliAccount = null; }
+        App.RaiseAccountsChanged();
+    }
+
+    private static async Task<BitmapImage> PngBitmapAsync(byte[] png)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+        {
+            writer.WriteBytes(png);
+            await writer.StoreAsync();
+            await writer.FlushAsync();
+        }
+        var bitmap = new BitmapImage();
+        await bitmap.SetSourceAsync(stream);
+        return bitmap;
     }
 
     public void Logout()

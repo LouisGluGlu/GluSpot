@@ -43,6 +43,15 @@ public sealed class PlaybackService : IDisposable
     /// <summary>The quality asked of NetEase (音质); it gives what the account and the song allow.</summary>
     public string Level { get; set; } = "exhigh";
 
+    /// <summary>QQ 音乐 with the user's account: plays what NetEase will not, when signed in.</summary>
+    public QqMusic? Qq { get; set; }
+
+    /// <summary>Bilibili, for 补全音源.</summary>
+    public Bilibili? Bili { get; set; }
+
+    /// <summary>补全音源: a matching Bilibili upload when no platform plays a song (or only a preview).</summary>
+    public bool BiliFallback { get; set; }
+
     /// <summary>The stream now loaded: its level and type for the quality badge.</summary>
     public AudioStream? Stream { get; private set; }
     public bool IsPlaying => _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
@@ -234,16 +243,13 @@ public sealed class PlaybackService : IDisposable
                     _ = FeedRoamAsync();
                     return;
                 }
-                if (!GluSpot.Core.Library.Charts.IsNetease(song.Id))
-                {
-                    var match = await _api.MatchAsync(song, cts.Token);
-                    if (cts.IsCancellationRequested) return;
-                    if (match is null) throw new NcmException("not_playable", "网易云没有这首歌");
-                    Queue.ReplaceCurrent(match);
-                    song = match;
-                }
-                var stream = await _api.StreamAsync(song.Id, Level, cts.Token);
+                var (played, stream) = await ResolveAsync(song, Level, cts.Token);
                 if (cts.IsCancellationRequested) return;
+                if (played != song)
+                {
+                    Queue.ReplaceCurrent(played);
+                    song = played;
+                }
                 Trial = stream.Trial;
                 Stream = stream;
                 _ = LoadExtrasAsync(song);
@@ -268,17 +274,100 @@ public sealed class PlaybackService : IDisposable
         Report("队列里没有可以播放的歌曲");
     }
 
+    /// <summary>Where a song's sound comes from (Streams in LyricService.swift): its own platform, else the same song
+    /// on the other one the user can play from, else (补全音源) the best-matching Bilibili upload; a preview only when
+    /// nothing better is found. A chart's or import's entry from elsewhere plays as its NetEase copy where there is
+    /// one, which then takes its place in the queue (lyrics come with it).</summary>
+    private async Task<(Song Song, AudioStream Stream)> ResolveAsync(Song song, string level, CancellationToken ct)
+    {
+        AudioStream? preview = null;
+        var previewSong = song;
+        NcmException? refused = null;
+        async Task<AudioStream?> Netease(Song s)
+        {
+            try { return await _api.StreamAsync(s.Id, level, ct); }
+            catch (NcmException e) { refused ??= e; return null; }
+        }
+        async Task<AudioStream?> Qq(string id)
+        {
+            if (this.Qq is not { LoggedIn: true } qq) return null;
+            try { return await qq.StreamAsync(id, level, ct); }
+            catch (NcmException e) { refused ??= e; return null; }
+        }
+        async Task<AudioStream?> QqTwin(Song s)
+        {
+            if (this.Qq is not { LoggedIn: true } qq) return null;
+            try { return await qq.TwinAsync(s, ct) is { } id ? await Qq(id) is { } q ? q with { Via = "QQ 音乐" } : null : null; }
+            catch (NcmException) { return null; }
+        }
+
+        var played = song;
+        if (Charts.IsNetease(song.Id))
+        {
+            if (await Netease(song) is { } own)
+            {
+                if (!own.Trial) return (song, own);
+                preview = own;
+            }
+            if (await QqTwin(song) is { } q) return (song, q);
+        }
+        else
+        {
+            Song? match = null;
+            try { match = await _api.MatchAsync(song, ct); }
+            catch (NcmException) { }
+            if (match is not null && await Netease(match) is { } n)
+            {
+                if (!n.Trial) return (match, n);
+                preview = n;
+                previewSong = match;
+            }
+            if (QqIds.IsQq(song.Id) && await Qq(song.Id) is { } own) return (song, own);
+            if (!QqIds.IsQq(song.Id) && await QqTwin(song) is { } q) return (song, q);
+            if (match is not null) played = match;
+        }
+        ct.ThrowIfCancellationRequested();
+        if (BiliFallback && Bili is { } bili && song.Title.Length > 0)
+        {
+            try
+            {
+                var a = await bili.MatchAsync(song, ct);
+                var url = StreamProxy.Wrap(a.Stream.Urls.ToList(), Bilibili.StreamHeaders);
+                return (played, new AudioStream(url, "bili", a.Stream.Bandwidth, a.Stream.Label, false, Bilibili.StreamHeaders, "哔哩哔哩"));
+            }
+            catch (NcmException) { }
+        }
+        if (preview is not null) return (previewSong, preview);
+        // Nothing plays it: skipped as an unplayable song; a failure of another kind (the network) is said as it was.
+        throw refused is { Code: not ("not_playable" or "qq") } && !refused.Code.StartsWith("qq", StringComparison.Ordinal)
+            ? refused : new NcmException("not_playable", refused?.Message ?? "没有找到可播放的音源");
+    }
+
     /// <summary>音质 from the player: the song now playing switches to <paramref name="level"/> where it is, playing or paused
     /// as it was; the songs after it follow the new level.</summary>
-    public async Task ChangeLevelAsync(string level)
+    public Task ChangeLevelAsync(string level)
     {
         Level = level;
-        if (Queue.Current is not { } song || Dj.IsVoice(song.Id) || !GluSpot.Core.Library.Charts.IsNetease(song.Id)) return;
+        return Stream?.Level == "bili" ? Task.CompletedTask : ReloadAsync();
+    }
+
+    /// <summary>Another track of the Bilibili upload now playing (Hi-Res, Dolby or AAC), where the song is.</summary>
+    public Task PickBiliAsync(int track)
+    {
+        if (Queue.Current is not { } song || Bili is null) return Task.CompletedTask;
+        Bili.Pick(song.Id, track);
+        return ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        var level = Level;
+        if (Queue.Current is not { } song || Dj.IsVoice(song.Id)) return;
         var at = Position;
         var playing = IsPlaying;
         try
         {
-            var stream = await _api.StreamAsync(song.Id, level);
+            var (_, stream) = await ResolveAsync(song, level, CancellationToken.None);
             if (Queue.Current?.Id != song.Id) return;
             Trial = stream.Trial;
             Stream = stream;

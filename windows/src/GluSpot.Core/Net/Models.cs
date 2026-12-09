@@ -24,8 +24,10 @@ public sealed record Playlist(string Id, string Title, string ArtworkUrl, int Tr
 
 public sealed record Account(string UserId, string Nickname, string AvatarUrl);
 
-/// <summary>A playable address. <c>Trial</c> is set when the service only gives a preview.</summary>
-public sealed record AudioStream(Uri Url, string Level, int Bitrate, string Type, bool Trial);
+/// <summary>A playable address. <c>Trial</c> is set when the service only gives a preview. <c>Headers</c>: what the
+/// server wants sent with every request (Bilibili's). <c>Via</c>: the platform it came from when not the song's own.</summary>
+public sealed record AudioStream(Uri Url, string Level, int Bitrate, string Type, bool Trial,
+    IReadOnlyDictionary<string, string>? Headers = null, string Via = "");
 
 public enum QrState { Waiting, Scanned, Confirmed, Expired }
 

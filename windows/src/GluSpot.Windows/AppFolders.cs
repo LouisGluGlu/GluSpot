@@ -12,6 +12,11 @@ public static class AppFolders
     /// <summary>The NetEase session, encrypted for this Windows user, beside the settings.</summary>
     public static string NeteaseSessionFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "netease.bin");
 
+    /// <summary>QQ 音乐's session and device identity, and Bilibili's sign-in, encrypted as NetEase's is.</summary>
+    public static string QqSessionFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "qq.bin");
+    public static string QqDeviceFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "qq-device.bin");
+    public static string BilibiliSessionFile => Path.Combine(Path.GetDirectoryName(SettingsFile)!, "bilibili.bin");
+
     /// <summary>Opens the 6.53 settings, reading 6.52's in the first time. A failed import is not an
     /// error: the app starts with defaults and leaves the old file alone.</summary>
     public static SettingsStore OpenSettings(string? legacyProgramDirectory = null)

@@ -27,6 +27,8 @@ public static class SettingKeys
     public const string RoamMode = "roam.netease";
     public const string Dj = "dj";
     public const string DjVoice = "djVoice";
+    /// <summary>补全音源: a matching Bilibili upload when no platform plays a song.</summary>
+    public const string BiliFallback = "biliFallback";
     public const string UiStyle = "ui.style";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";

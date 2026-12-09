@@ -12,6 +12,13 @@ public partial class App : Application
     public static SettingsStore Settings { get; private set; } = null!;
     public static NeteaseApi Netease { get; private set; } = null!;
     public static PlaybackService Playback { get; private set; } = null!;
+    public static QqMusic Qq { get; private set; } = null!;
+    public static Bilibili Bili { get; private set; } = null!;
+    /// <summary>The signed-in QQ 音乐 and Bilibili accounts, or null.</summary>
+    public static Account? QqAccount { get; set; }
+    public static BiliAccount? BiliAccount { get; set; }
+    public static event EventHandler? AccountsChanged;
+    public static void RaiseAccountsChanged() => AccountsChanged?.Invoke(null, EventArgs.Empty);
     public static MainWindow? Window { get; private set; }
     /// <summary>退出 was chosen: the window really closes instead of leaving the island.</summary>
     public static bool Quitting { get; private set; }
@@ -53,6 +60,20 @@ public partial class App : Application
         {
             Window?.ShowError(e.Message);
         }
+    }
+
+    /// <summary>QQ 音乐's and Bilibili's accounts as they are now (a session QQ no longer takes signs out).</summary>
+    public static async Task LoadAccountsAsync()
+    {
+        try
+        {
+            var qq = Qq.AccountAsync();
+            var bili = Bili.AccountAsync();
+            QqAccount = await qq;
+            BiliAccount = await bili;
+        }
+        catch (Exception e) { CrashLog.Write("accounts", e); }
+        RaiseAccountsChanged();
     }
 
     /// <summary>浅色 / 深色 / 跟随系统 from the settings, on the whole window.</summary>
@@ -97,7 +118,17 @@ public partial class App : Application
         }
         Netease = new NeteaseApi(client);
         History = new GluSpot.Core.Library.PlayHistory(Path.GetDirectoryName(AppFolders.SettingsFile)!);
-        Playback = new PlaybackService(Netease) { Level = Settings.GetString(SettingKeys.Quality) ?? "exhigh" };
+        GluSpot.Core.Library.Hans.Convert = Chinese.Simplified;
+        Qq = new QqMusic(new DpapiCookieVault(AppFolders.QqSessionFile), new DpapiCookieVault(AppFolders.QqDeviceFile));
+        Bili = new Bilibili(new DpapiCookieVault(AppFolders.BilibiliSessionFile));
+        Playback = new PlaybackService(Netease)
+        {
+            Level = Settings.GetString(SettingKeys.Quality) ?? "exhigh",
+            Qq = Qq,
+            Bili = Bili,
+            BiliFallback = Settings.GetBool(SettingKeys.BiliFallback, false),
+        };
+        _ = LoadAccountsAsync();
         if (Settings.OutputDevice.Length > 0) _ = Playback.SetOutputAsync(Settings.OutputDevice);
         // 多设备合唱's AirPlay sender identity stays the same between runs, as a device's would.
         var sourceId = Settings.GetString(SettingKeys.AirPlaySourceId);

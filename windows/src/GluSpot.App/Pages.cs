@@ -623,6 +623,7 @@ public sealed partial class MePage : Grid
         Grid.SetColumn(act, 2);
         account.Children.Add(act);
         _form.Children.Add(Form.Section(null, [account, Listened()]));
+        _form.Children.Add(Accounts());
 
         var history = Form.Row("播放历史", Ui.Text($"{App.History.Entries.Count} 首", 13, null, Ink.Secondary));
         history.Background = new SolidColorBrush(Colors.Transparent);
@@ -645,6 +646,45 @@ public sealed partial class MePage : Grid
         var file = Ui.Text(GluSpot.Windows.AppFolders.SettingsFile, 12, null, Ink.Secondary, 3);
         file.IsTextSelectionEnabled = true;
         _form.Children.Add(Form.Section("设置文件", [Form.Block(file)]));
+    }
+
+    /// <summary>账号 (AccountsPage): QQ 音乐 and 哔哩哔哩 beside NetEase, and whether Bilibili may fill in for songs none of
+    /// the platforms plays.</summary>
+    private static StackPanel Accounts()
+    {
+        UIElement Row(string platform, string label, string? name, string? face)
+        {
+            var row = new Grid { Padding = new Thickness(10, 8, 10, 8), ColumnSpacing = 14 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.Children.Add(new CoverView(face ?? "", 18, 120) { Width = 36, Height = 36 });
+            var who = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            who.Children.Add(Ui.Text(name ?? "未登录", 14, FontWeights.SemiBold));
+            who.Children.Add(Ui.Text(label, 12, null, Ink.Secondary));
+            Grid.SetColumn(who, 1);
+            row.Children.Add(who);
+            var act = name is null
+                ? new Button { Content = "登录" }
+                : new Button { Content = "退出", Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 59, 48)) };
+            act.VerticalAlignment = VerticalAlignment.Center;
+            act.Click += (_, _) => { if (name is null) App.Window?.LoginOther(platform); else App.Window?.LogoutOther(platform); };
+            Grid.SetColumn(act, 2);
+            row.Children.Add(act);
+            return row;
+        }
+        var bili = App.BiliAccount;
+        var fill = Form.Row("补全音源", Form.Switch(App.Settings.GetBool(SettingKeys.BiliFallback, false), on =>
+        {
+            App.Settings.SetBool(SettingKeys.BiliFallback, on);
+            App.Settings.Save();
+            App.Playback.BiliFallback = on;
+        }));
+        return Form.Section("其他平台", [
+            Row("qq", "QQ 音乐", App.QqAccount?.Nickname, App.QqAccount?.AvatarUrl),
+            Row("bili", "哔哩哔哩", bili is null ? null : bili.Name + (bili.Vip ? " · 大会员" : ""), bili?.Face),
+            fill,
+        ], "登录 QQ 音乐后，网易云放不了或只有试听的歌会从 QQ 音乐播放。补全音源：两个平台都放不了时，从哔哩哔哩找同一首（歌手必须对得上，拿不准就不放）；不登录也能用，登录后音质更高。");
     }
 
     /// <summary>GluSpot 听歌时长, by the hour or the minute, and how it splits between platforms.</summary>
