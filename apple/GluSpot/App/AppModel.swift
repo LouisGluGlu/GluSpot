@@ -198,6 +198,15 @@ final class AppModel {
         Task { await refresh() }
     }
 
+    /// 网页登录 handed over the page's session; it is kept only if NetEase answers with an account for it.
+    func webSignedIn(_ cookies: [String: String]) async -> Bool {
+        await client.adoptWebSession(cookies)
+        guard await client.loggedIn, let a = try? await api.account() else { await client.clearSession(); return false }
+        account = a
+        await loggedIn()
+        return true
+    }
+
     func logout() async {
         player.stop()
         await client.clearSession()

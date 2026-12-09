@@ -756,6 +756,19 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(j.order.prefix(6).filter { $0 == later }.count, 1)
     }
 
+    /// 网页登录 keeps only a real session: a visitor's cookies sign no one in.
+    func testWebSession() async {
+        let c = NcmClient()
+        let before = await c.loggedIn
+        await c.adoptWebSession(["MUSIC_A": "visitor", "NMTID": "x"])
+        let visitor = await c.loggedIn
+        XCTAssertEqual(visitor, before)
+        await c.adoptWebSession(["MUSIC_U": "token", "__csrf": "csrf", "_ntes_nuid": "page"])
+        let signed = await c.loggedIn
+        XCTAssertTrue(signed)
+        await c.clearSession()
+    }
+
     /// MiSans when the build fetched it, else the system font: either way the size and the weight hold.
     func testLyricFont() {
         let f = LyricFont.ui(30, .bold)

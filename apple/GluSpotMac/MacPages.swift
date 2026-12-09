@@ -694,7 +694,7 @@ struct MacHistoryPage: View {
     }
 }
 
-/// QR sign-in in a sheet: scan with the phone app.
+/// QR sign-in in a sheet: scan with the phone app, or (NetEase) sign in on its own web page.
 struct MacLoginSheet: View {
     let platform: Platform
     @Environment(AppModel.self) private var model
@@ -703,8 +703,32 @@ struct MacLoginSheet: View {
     @State private var text = "正在获取二维码…"
     @State private var expired = false
     @State private var round = 0
+    @State private var web = false
+    @State private var webFailed = false
 
     var body: some View {
+        if web { webPage } else { qrPage }
+    }
+
+    /// 网页登录: GluSpot takes only the session the page leaves; it never sees what is typed there.
+    private var webPage: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { web = false } label: { Label("扫码登录", systemImage: "chevron.left") }
+                Spacer()
+                Text("网页登录").font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            NeteaseWebLogin { session in
+                Task { if !(await model.webSignedIn(session)) { web = false; webFailed = true } }
+            }
+        }
+        .frame(width: 560, height: 640)
+    }
+
+    private var qrPage: some View {
         VStack(spacing: 18) {
             Text("登录\(platform.label)").font(.title2.weight(.bold))
             ZStack {
@@ -718,7 +742,12 @@ struct MacLoginSheet: View {
             Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
             HStack {
                 if expired { Button("刷新二维码") { round += 1 }.buttonStyle(.borderedProminent) }
+                if platform == .netease { Button("网页登录") { webFailed = false; web = true } }
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if platform == .netease {
+                Text(webFailed ? "网页登录没有成功，请再试一次，或者扫码。" : "网页登录：在网易云的官方网页上用手机号、验证码或密码登录；GluSpot 只取登录后的会话。")
+                    .font(.caption).foregroundStyle(webFailed ? .red : .secondary).multilineTextAlignment(.center)
             }
         }
         .padding(28)
