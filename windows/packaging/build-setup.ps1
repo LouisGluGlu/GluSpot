@@ -52,7 +52,9 @@ Write-Output "Inno Setup $compilerVersion`: $CompilerPath"
     "/DArtifactDir=$OutputDirectory" "/DInstallerAssets=$AssetsDirectory" "/DInstallerSuffix=$tail" `
     (Join-Path $PSScriptRoot 'gluspot-setup.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed ($LASTEXITCODE)." }
-$setup = Join-Path $OutputDirectory "$name$tail-Setup-x64.exe"
+# Inno names it GluSpot-6.53<suffix>-Setup-x64.exe; the release names put the commit last, as the other platforms do.
+$setup = Join-Path $OutputDirectory "$name-Setup-x64$tail.exe"
+if ($tail) { Move-Item -Force -LiteralPath (Join-Path $OutputDirectory "$name$tail-Setup-x64.exe") -Destination $setup }
 
 # The same folder as a portable zip: it runs from wherever it is unpacked.
 $zip = Join-Path $OutputDirectory "$name-windows-x64$tail.zip"
