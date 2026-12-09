@@ -117,7 +117,7 @@ public static class Glass
             Child = layers,
             Tag = radius,
         };
-        Frost(host, (float)radius);
+        Frost(host, (float)Math.Max(0, radius - 1));
         Paint(b);
         All.Add(new WeakReference<Border>(b));
         return b;
@@ -237,8 +237,11 @@ public static class Glass
         var fluent = Fluent;
         var r = new CornerRadius(fluent ? Math.Min(8, (double)(b.Tag ?? 8.0)) : (double)(b.Tag ?? 8.0));
         b.CornerRadius = r;
+        // Inside the 1 px rim the corners are 1 smaller (concentric). The full radius there was more than half the inner
+        // height of a capsule, and its overlapping corners clipped the tab lens with a bright hairline.
+        var inside = new CornerRadius(Math.Max(0, r.TopLeft - 1));
         if (b.Child is Grid { Children.Count: 3 } layers)
-            foreach (var c in layers.Children) if (c is Border l) l.CornerRadius = r;
+            foreach (var c in layers.Children) if (c is Border l) l.CornerRadius = inside;
         if (fluent)
         {
             if (b.Child is Grid { Children.Count: 3 } fl)

@@ -22,7 +22,7 @@ public sealed partial class TabsBar : Grid
     public static readonly string[] Labels = ["推荐", "歌单", "搜索", "我的"];
     private static readonly string[] Symbols = ["home", "list", "search", "person-circle"];
     private readonly Grid _row = new();
-    private readonly Border _lens = new() { CornerRadius = new CornerRadius(21), Background = Ink.Fill(10) };
+    private readonly Border _lens = new() { CornerRadius = new CornerRadius(20), Background = Ink.Fill(10) };
     private readonly List<(Grid Hit, IconView Icon, TextBlock Label)> _tabs = [];
     private readonly Border _glass;
     private int _index;
@@ -66,7 +66,7 @@ public sealed partial class TabsBar : Grid
         }
         _glass = Glass.Make(_row, 25);
         Children.Add(_glass);
-        _row.SizeChanged += (_, _) => Place();
+        _row.SizeChanged += (_, _) => { Shape(); Place(); };
         Ink.Changed += Paint;
         Glass.StyleChanged += Shape;
         Shape();
@@ -104,7 +104,10 @@ public sealed partial class TabsBar : Grid
     /// as a selected item in its navigation.</summary>
     private void Shape()
     {
-        var r = new CornerRadius(Glass.Fluent ? 4 : _phone ? 28 : 21);
+        // Never more than half the lens's height (40 inside the glass's 1 px rim, not 42): corners that overlap drew a
+        // bright hairline down the lens.
+        var half = _row.ActualHeight > 8 ? (_row.ActualHeight - 8) / 2 : 20;
+        var r = new CornerRadius(Glass.Fluent ? 4 : Math.Min(_phone ? 28 : 21, half));
         _lens.CornerRadius = r;
         foreach (var t in _tabs) t.Hit.CornerRadius = r;
     }
