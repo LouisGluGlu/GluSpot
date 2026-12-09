@@ -36,6 +36,25 @@ enum Background: String {
     }
 }
 
+/// 底栏排布: how the tab bar and the play bar share the bottom of the screen.
+enum BarLayout: String, CaseIterable, Identifiable {
+    /// 上下分布: two glasses, the play bar over the tab bar.
+    case split
+    /// 合并: the same two rows in one glass, closer together.
+    case merged
+    /// 单行紧凑: one row, tabs on the left and the play bar on the right, one of them open at a time.
+    case compact
+    var id: Self { self }
+    var label: String { switch self { case .split: "上下分布"; case .merged: "合并"; case .compact: "单行紧凑" } }
+    var note: String {
+        switch self {
+        case .split: "播放条和标签栏是上下两块玻璃"
+        case .merged: "播放条和标签栏放在同一块玻璃里，更紧凑"
+        case .compact: "一行：左边标签栏，右边播放条，点哪边展开哪边"
+        }
+    }
+}
+
 /// 歌词字体: weight (400...900), size, centred, translation size, blur.
 struct LyricStyle: Codable, Equatable {
     var weight = 700, scale = 1.0, center = false, translationScale = 1.0, blur = true
@@ -132,6 +151,11 @@ final class AppModel {
     /// 显示歌词: the play bar's second row is the line being sung.
     var barLyrics = UserDefaults.standard.bool(forKey: "barLyrics") { didSet { UserDefaults.standard.set(barLyrics, forKey: "barLyrics") } }
     var haptics = Haptics.level { didSet { Haptics.level = haptics } }
+    var barLayout = BarLayout(rawValue: UserDefaults.standard.string(forKey: "bars.layout") ?? "") ?? .split {
+        didSet { UserDefaults.standard.set(barLayout.rawValue, forKey: "bars.layout") }
+    }
+    /// 固定底栏: scrolling no longer folds the bars (单行紧凑 never folds).
+    var barsPinned = UserDefaults.standard.bool(forKey: "bars.pinned") { didSet { UserDefaults.standard.set(barsPinned, forKey: "bars.pinned") } }
 
     init() {
         api = NeteaseApi(client: client)

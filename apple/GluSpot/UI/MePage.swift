@@ -53,6 +53,13 @@ struct MePage: View {
                 Picker(selection: $barSolid) { Text("玻璃").tag(false); Text("纯色").tag(true) } label: {
                     note("播放条外观", "纯色：整条用颜色一 / 颜色二，没有封面颜色时全黑，没有玻璃")
                 }
+                VStack(alignment: .leading, spacing: 6) {
+                    note("底栏排布", model.barLayout.note)
+                    Picker("底栏排布", selection: $model.barLayout.animation()) { ForEach(BarLayout.allCases) { Text($0.label).tag($0) } }.pickerStyle(.segmented)
+                }
+                if model.barLayout != .compact {
+                    Toggle(isOn: $model.barsPinned) { note("固定底栏", "滚动时底栏不再收起") }
+                }
                 Picker("背景样式", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) }).animation()) {
                     ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)

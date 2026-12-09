@@ -8,6 +8,8 @@ final class Bars {
     private(set) var fold: CGFloat = 0
     /// A page is being edited: the bars make way.
     var away = false
+    /// 固定底栏 (or 单行紧凑): scrolling leaves the bars open.
+    var pinned = false { didSet { if pinned { settle(0) } } }
     @ObservationIgnored private var travelled: CGFloat = 0
     @ObservationIgnored private var heading = 0
     @ObservationIgnored private let reach: CGFloat
@@ -19,7 +21,7 @@ final class Bars {
 
     /// `dy`: how far the page moved on (down the page is positive).
     func scrolled(_ dy: CGFloat, atEnd: Bool) {
-        if dy == 0 { return }
+        if dy == 0 || pinned { return }
         let way = dy > 0 ? 1 : -1
         if way != heading { heading = way; travelled = 0 }
         travelled += abs(dy)
@@ -44,6 +46,7 @@ final class Bars {
 private struct BarsPage: ViewModifier {
     @Environment(Bars.self) private var bars
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
     private struct Seen: Equatable { var y: CGFloat, atTop: Bool, atEnd: Bool, past: Bool }
     @State private var pulling = false
     @State private var seen = Seen(y: 0, atTop: true, atEnd: false, past: false)
@@ -52,7 +55,7 @@ private struct BarsPage: ViewModifier {
         content
             .scrollContentBackground(.hidden)
             .containerBackground(.clear, for: .navigation)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: player.current == nil ? 88 : 164) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: room) }
             .onScrollGeometryChange(for: Seen.self) { g in
                 let y = g.contentOffset.y + g.contentInsets.top
                 let room = g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height
@@ -68,6 +71,14 @@ private struct BarsPage: ViewModifier {
                 pulling = phase == .interacting || phase == .decelerating
                 if phase == .idle { bars.rest(atTop: seen.atTop, atEnd: seen.atEnd) }
             }
+    }
+}
+
+private extension BarsPage {
+    /// What the bars cover at the bottom of the page.
+    var room: CGFloat {
+        guard player.current != nil else { return 88 }
+        switch model.barLayout { case .split: return 164; case .merged: return 148; case .compact: return 84 }
     }
 }
 

@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var playerOpen = false
     /// Where the play bar is, in the window: the player page grows out of it and goes back into it.
     @State private var barFrame = CGRect.zero
+    /// 单行紧凑: the play bar is the open side (else the tabs are).
+    @State private var musicSide = true
     @State private var turned = false
 
     private var dark: Bool { scheme == .dark }
@@ -179,39 +181,130 @@ struct RootView: View {
 
     private var barsView: some View {
         GeometryReader { g in
-            let f = bars.fold, full = g.size.width
-            let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
-            // Landscape: the tab bar takes its share and the play bar sits beside it.
-            let tabsW = wide ? min(full * 0.42, 380) : full
-            ZStack(alignment: .bottomLeading) {
-                ZStack {
-                    TabsBar(tab: tab, select: select).frame(width: tabsW).opacity(max(0, 1 - f * 2.2)).allowsHitTesting(f < 0.5)
-                    Button { Haptics.tick(); bars.settle(0) } label: {
-                        Image(systemName: tab.symbol).font(.system(size: 21)).foregroundStyle(.tint).frame(width: 56, height: 56).contentShape(.circle)
-                    }
-                    .buttonStyle(.plain).opacity(max(0, (f - 0.5) * 2)).allowsHitTesting(f >= 0.5)
-                    .accessibilityLabel("展开标签栏").accessibilityHidden(f < 0.5)
-                }
-                .frame(width: mix(tabsW, 56), height: mix(64, 56))
-                .clipShape(.capsule)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                if player.current != nil {
-                    let start = wide ? mix(tabsW + 10, 66) : mix(0, 66)
-                    MiniPlayer { showPlayer(true) }
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
-                        .frame(width: max(56, full - start), height: mix(64, 56))
-                        .padding(.leading, start)
-                        .padding(.bottom, wide ? 0 : mix(76, 0))
-                        .transition(.scale(scale: 0.9).combined(with: .opacity))
+            let full = g.size.width
+            Group {
+                switch model.barLayout {
+                case .split: splitBars(full)
+                case .merged: mergedBars(full)
+                case .compact: compactBars(full)
                 }
             }
             .frame(width: full, height: g.size.height, alignment: .bottomLeading)
         }
-        .frame(height: wide ? 64 : 140)
+        .frame(height: barsHeight)
         .frame(maxWidth: wide ? 900 : .infinity)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
         .animation(.compose(0.7, 400), value: player.current == nil)
+        .animation(.compose(0.7, 400), value: model.barLayout)
+        .onChange(of: model.barsPinned || model.barLayout == .compact, initial: true) { _, on in bars.pinned = on }
+    }
+
+    private var barsHeight: CGFloat {
+        switch model.barLayout {
+        case .split: wide ? 64 : 140
+        case .merged: wide || player.current == nil ? 64 : 124
+        case .compact: 60
+        }
+    }
+
+    /// The play bar; the player page grows out of where it is.
+    private func miniBar(chrome: Bool) -> some View {
+        MiniPlayer(chrome: chrome) { showPlayer(true) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
+    }
+
+    /// The tab bar (`width` wide), or at k = 1 only the chosen tab's icon, which opens it again.
+    private func tabsPiece(_ k: CGFloat, width: CGFloat, size: CGFloat, reopen: @escaping () -> Void) -> some View {
+        ZStack {
+            TabsBar(tab: tab, select: select).frame(width: width).opacity(max(0, 1 - k * 2.2)).allowsHitTesting(k < 0.5)
+            Button { Haptics.tick(); reopen() } label: {
+                Image(systemName: tab.symbol).font(.system(size: 21)).foregroundStyle(.tint).frame(width: size, height: size).contentShape(.circle)
+            }
+            .buttonStyle(.plain).opacity(max(0, (k - 0.5) * 2)).allowsHitTesting(k >= 0.5)
+            .accessibilityLabel("展开标签栏").accessibilityHidden(k < 0.5)
+        }
+    }
+
+    /// 上下分布: the play bar over the tab bar, two glasses; folded, the chosen tab's icon and the play bar in one row.
+    /// Landscape: the tab bar takes its share and the play bar sits beside it.
+    private func splitBars(_ full: CGFloat) -> some View {
+        let f = bars.fold
+        let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
+        let tabsW = wide ? min(full * 0.42, 380) : full
+        return ZStack(alignment: .bottomLeading) {
+            tabsPiece(f, width: tabsW, size: 56) { bars.settle(0) }
+                .frame(width: mix(tabsW, 56), height: mix(64, 56))
+                .clipShape(.capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            if player.current != nil {
+                let start = wide ? mix(tabsW + 10, 66) : mix(0, 66)
+                miniBar(chrome: true)
+                    .frame(width: max(56, full - start), height: mix(64, 56))
+                    .padding(.leading, start)
+                    .padding(.bottom, wide ? 0 : mix(76, 0))
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// 合并: the same two rows in one glass with no gap between them; folds as 上下分布 does, into one capsule.
+    private func mergedBars(_ full: CGFloat) -> some View {
+        let f = bars.fold, playing = player.current != nil
+        let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
+        let tabsW = wide && playing ? min(full * 0.42, 380) : full
+        let height = wide || !playing ? mix(64, 56) : mix(124, 56)
+        let lead = wide ? mix(tabsW, 56) : mix(0, 56)
+        return ZStack(alignment: .bottomLeading) {
+            tabsPiece(f, width: tabsW, size: 56) { bars.settle(0) }
+                .frame(width: mix(tabsW, 56), height: mix(64, 56))
+                .clipShape(.capsule)
+            if playing {
+                miniBar(chrome: false)
+                    .frame(width: max(56, full - lead), height: wide ? mix(64, 56) : mix(60, 56))
+                    .padding(.leading, lead)
+                    .padding(.bottom, wide ? 0 : mix(64, 0))
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: full, height: height, alignment: .bottomLeading)
+        .modifier(BarChrome(shape: RoundedRectangle(cornerRadius: wide || !playing ? height / 2 : mix(30, 28), style: .continuous)))
+    }
+
+    /// 单行紧凑: one row, one side open at a time. Tapping the closed side opens it and closes the other: the tabs
+    /// become the chosen tab's icon, the play bar its cover. Open, the play bar opens the player page.
+    private func compactBars(_ full: CGFloat) -> some View {
+        let playing = player.current != nil
+        let k: CGFloat = playing && musicSide ? 1 : 0
+        let row: CGFloat = 60, gap: CGFloat = 8
+        let tabsW = playing ? full - row - gap : full
+        let tw = tabsW + (row - tabsW) * k
+        return ZStack(alignment: .bottomLeading) {
+            tabsPiece(k, width: tabsW, size: row) { withAnimation(.compose(0.62, 340)) { musicSide = false } }
+                .frame(width: tw, height: row)
+                .clipShape(.capsule)
+                .glassEffect(.regular.interactive(), in: .capsule)
+            if playing {
+                ZStack(alignment: .leading) {
+                    miniBar(chrome: false)
+                        .frame(width: full - row - gap, height: row)
+                        .opacity(k).allowsHitTesting(k > 0.5)
+                    if let s = player.current {
+                        Button { Haptics.tick(); withAnimation(.compose(0.62, 340)) { musicSide = true } } label: {
+                            Cover(url: s.artworkUrl, px: 150, radius: 21).frame(width: 42, height: 42).padding(9).contentShape(.circle)
+                        }
+                        .buttonStyle(.plain)
+                        .opacity(1 - k).allowsHitTesting(k < 0.5)
+                        .accessibilityLabel("展开播放条").accessibilityHidden(k > 0.5)
+                    }
+                }
+                .frame(width: full - tw - gap, height: row, alignment: .leading)
+                .clipShape(.capsule)
+                .modifier(BarChrome(shape: Capsule()))
+                .padding(.leading, tw + gap)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
     }
 }
 
@@ -351,10 +444,47 @@ struct Notice: View {
 
 /// The play bar: a turning cover, the song (or the line being sung) and two buttons. Swipe sideways
 /// for the next or the last song, up (or tap) for the player.
-struct MiniPlayer: View {
+/// The play bar's look, on whatever shape holds it: 播放条外观 纯色 (颜色一, turning to 颜色二 with 随副歌变色;
+/// black without a cover) or glass tinted by the cover, with the 纯色 family's ripple under it.
+struct BarChrome<S: Shape>: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(Player.self) private var player
     @Environment(\.colorScheme) private var scheme
+    @AppStorage("island.solid") private var solid = false
+    let shape: S
+    var on = true
+
+    func body(content: Content) -> some View {
+        if on {
+            content
+                .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
+                .background {
+                    if solid { shape.fill(solidField.map { Color($0.color) } ?? .black).shadow(color: .black.opacity(0.18), radius: 10, y: 3) }
+                    else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing && !model.playerUp).clipShape(shape) }
+                }
+                .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(model.coverTint ?? base, 0.32)).opacity(0.5)), in: shape)
+                .animation(.easeInOut(duration: 0.9), value: model.coverTint)
+        } else {
+            content
+        }
+    }
+
+    private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
+    /// The 纯色 bar's colour, by the same rule as the library and the player page.
+    private var solidField: SeaField? {
+        guard solid, let tint = model.coverTint else { return nil }
+        guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
+        let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
+        return SeaField(color: pair.before.color.mixed(pair.after.color, k), ink: k < 0.5 ? pair.before.ink : pair.after.ink)
+    }
+    private var water: Rgb { model.background == .sea ? player.plan.first ?? base : player.tint ?? base }
+}
+
+struct MiniPlayer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    /// Its own capsule; without, it sits in a glass the bars share (合并, 单行紧凑).
+    var chrome = true
     let open: () -> Void
     @State private var strip: CGFloat = 0
     @State private var axis = 0
@@ -363,8 +493,6 @@ struct MiniPlayer: View {
     @State private var since: Date?
     @State private var lift: CGFloat = 0
     @State private var held = false
-    /// 播放条外观 纯色: one colour (颜色一, turning to 颜色二 with 随副歌变色; black without a cover), no glass.
-    @AppStorage("island.solid") private var solid = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -393,13 +521,7 @@ struct MiniPlayer: View {
         .font(.system(size: 19))
         .buttonStyle(PressGlow())
         .padding(.horizontal, 11)
-        .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
-        .background {
-            if solid { Capsule().fill(solidField.map { Color($0.color) } ?? .black).shadow(color: .black.opacity(0.18), radius: 10, y: 3) }
-            else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing && !model.playerUp).clipShape(.capsule) }
-        }
-        .glassEffect(solid ? .identity : .regular.tint(Color(base.mixed(model.coverTint ?? base, 0.32)).opacity(0.5)), in: .capsule)
-        .animation(.easeInOut(duration: 0.9), value: model.coverTint)
+        .modifier(BarChrome(shape: Capsule(), on: chrome))
         // The bar itself gives: it leans and stretches after the finger, and swells under it.
         .scaleEffect(x: (held ? 1.02 : 1) + abs(strip) / 6000, y: (held ? 1.035 : 1) - abs(strip) / 9000)
         .offset(x: axis == 1 ? strip * 0.05 : 0, y: lift)
@@ -411,16 +533,6 @@ struct MiniPlayer: View {
             if on { since = Date() } else if let s = since { turned += Date().timeIntervalSince(s) * 30; since = nil }
         }
     }
-
-    private var base: Rgb { scheme == .dark ? Ambient.darkBase : Ambient.lightBase }
-    /// The 纯色 bar's colour, by the same rule as the library and the player page.
-    private var solidField: SeaField? {
-        guard solid, let tint = model.coverTint else { return nil }
-        guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
-        let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
-        return SeaField(color: pair.before.color.mixed(pair.after.color, k), ink: k < 0.5 ? pair.before.ink : pair.after.ink)
-    }
-    private var water: Rgb { model.background == .sea ? player.plan.first ?? base : player.tint ?? base }
 
     private func track(_ song: Song, live: Bool) -> some View {
         HStack(spacing: 12) {

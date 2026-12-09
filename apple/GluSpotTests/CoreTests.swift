@@ -755,6 +755,22 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(j.order.prefix(6).filter { $0 == later }.count, 1)
     }
 
+    @MainActor func testBarsPinned() {
+        let b = Bars(reach: 36)
+        b.scrolled(50, atEnd: false)
+        XCTAssertEqual(b.fold, 1)
+        // 固定底栏 opens them and keeps them open through any scroll.
+        b.pinned = true
+        XCTAssertEqual(b.fold, 0)
+        b.scrolled(200, atEnd: false)
+        XCTAssertEqual(b.fold, 0)
+        b.pinned = false
+        b.scrolled(50, atEnd: false)
+        XCTAssertEqual(b.fold, 1)
+        XCTAssertEqual(BarLayout(rawValue: "compact"), .compact)
+        XCTAssertEqual(BarLayout.allCases.map(\.label), ["上下分布", "合并", "单行紧凑"])
+    }
+
     func testBackgroundNone() {
         // 无 is stored as "none", next to the desktop's names, and is neither 纯色 nor 灵动.
         XCTAssertEqual(Background(rawValue: "none"), Background.none)
