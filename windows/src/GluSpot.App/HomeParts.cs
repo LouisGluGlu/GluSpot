@@ -210,13 +210,21 @@ public sealed partial class CoverStack : Canvas
 
     private bool Loop => _items.Count >= 5;
 
-    public CoverStack(IReadOnlyList<StackItem> items, double size)
+    /// <summary>The cover each row last had in the middle, by row: the page is built again on coming back to it, and
+    /// the row should still show the one that was opened.</summary>
+    private static readonly Dictionary<string, int> Kept = [];
+    private readonly string? _key;
+
+    public CoverStack(IReadOnlyList<StackItem> items, double size, string? key = null)
     {
         _items = items;
         _size = size;
+        _key = key;
         Height = size + 28;
         Background = new SolidColorBrush(Colors.Transparent);
         _centre = Loop ? 0 : Math.Min(2, items.Count - 1);
+        if (key is not null && Kept.TryGetValue(key, out var kept) && items.Count > 0)
+            _centre = Loop ? ((kept % items.Count) + items.Count) % items.Count : Math.Clamp(kept, 0, items.Count - 1);
         _at = _target = _centre;
         SizeChanged += (_, e) =>
         {
@@ -244,6 +252,13 @@ public sealed partial class CoverStack : Canvas
         AddHandler(PointerMovedEvent, new PointerEventHandler((_, e) =>
         {
             if (_from is not { } from) return;
+            // The press was lost (its release went elsewhere): a hover is not a drag.
+            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && e.Pointer.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse)
+            {
+                _from = null;
+                if (_dragged) Settle(Math.Round(_at));
+                return;
+            }
             var x = e.GetCurrentPoint(this).Position.X - _pressX;
             if (Math.Abs(x) > 6 && !_dragged)
             {
@@ -268,7 +283,8 @@ public sealed partial class CoverStack : Canvas
             }
         }), true);
         PointerCanceled += (_, _) => _from = null;
-        PointerCaptureLost += (_, _) => _from = null;
+        // Capture can go before the release arrives (the scroller under the covers takes it); the release still
+        // decides, so losing it ends nothing.
         Unloaded += (_, _) => Glide(false);
     }
 
@@ -378,14 +394,49 @@ public sealed partial class CoverStack : Canvas
                 var t = kv.Value.TransformToVisual(this).TransformBounds(new Rect(0, 0, _size, _size));
                 return t.Contains(p);
             });
+        var now = Environment.TickCount64;
+        var again = now - _tapAt < 450 && Math.Abs(p.X - _tapPoint.X) < 24 && Math.Abs(p.Y - _tapPoint.Y) < 24;
+        _tapAt = now;
+        _tapPoint = p;
+        // A double click on a side cover: it carries on coming to the middle as it opens.
+        if (again && _tapKey is { } side)
+        {
+            _tapKey = null;
+            Open(side);
+            return;
+        }
         if (hit.Value is null) return;
-        if (hit.Key == (int)Math.Round(_at)) _items[((hit.Key % _items.Count) + _items.Count) % _items.Count].Open();
-        else Settle(hit.Key);
+        if (hit.Key == (int)Math.Round(_target))
+        {
+            _tapKey = null;
+            // The second click of a double click on the middle one has already opened it.
+            if (!again) Open(hit.Key);
+        }
+        else
+        {
+            // A side cover comes to the middle; a click on it there opens it.
+            _tapKey = hit.Key;
+            Settle(hit.Key);
+        }
+    }
+
+    private long _tapAt;
+    private Point _tapPoint;
+    private int? _tapKey;
+    private long _openedAt;
+
+    private void Open(int key)
+    {
+        var now = Environment.TickCount64;
+        if (now - _openedAt < 600) return;
+        _openedAt = now;
+        _items[((key % _items.Count) + _items.Count) % _items.Count].Open();
     }
 
     private void Settle(double to)
     {
         _target = Loop ? to : Math.Min(_items.Count - 1, Math.Max(0, to));
+        if (_key is not null && _items.Count > 0) Kept[_key] = (int)Math.Round(_target);
         _v = 0;
         Glide(true);
     }

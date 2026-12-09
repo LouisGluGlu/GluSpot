@@ -412,7 +412,7 @@ public sealed partial class HomePage : Grid
         else
         {
             var size = Math.Max(112, Math.Min(210, CellSize * 1.55));
-            panel.Children.Add(new CoverStack(items, size) { Width = _width + 32, Margin = new Thickness(-16, 0, -16, 0) });
+            panel.Children.Add(new CoverStack(items, size, s.Id) { Width = _width + 32, Margin = new Thickness(-16, 0, -16, 0) });
         }
         return panel;
     }
