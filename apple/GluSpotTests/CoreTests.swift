@@ -163,6 +163,21 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(t.fold, 0)
     }
 
+    /// A gap between timed words, wherever it sits and whatever space it is, parts the words
+    /// (NetEase's yrc for "Liberian Girl" spaces with U+00A0, which glued the line together).
+    func testWordGapsOfAnyKind() {
+        let nbsp = Lyrics.parseYrc("[125030,1770](125030,150,0)With\u{A0}(125180,180,0)two\u{A0}(125360,510,0)lovers\u{A0}(125870,120,0)in\u{A0}(125990,90,0)a\u{A0}(126080,720,0)scene")
+        let u = Reading.units(nbsp[0].words)
+        XCTAssertEqual(u.map(\.text), ["With", "two", "lovers", "in", "a", "scene"])
+        XCTAssertEqual(u.map(\.spaceAfter), [true, true, true, true, true, false])
+        let leading = [LyricWord(text: "With", startMs: 0, durationMs: 100), LyricWord(text: " two", startMs: 100, durationMs: 100),
+                       LyricWord(text: " ", startMs: 200, durationMs: 10), LyricWord(text: "lovers", startMs: 210, durationMs: 100),
+                       LyricWord(text: "in\u{3000}", startMs: 310, durationMs: 100), LyricWord(text: "a", startMs: 410, durationMs: 100)]
+        XCTAssertEqual(Reading.units(leading).map(\.text), ["With", "two", "lovers", "in", "a"])
+        XCTAssertEqual(Reading.units(leading).map(\.spaceAfter), [true, true, false, true, false])
+        XCTAssertEqual(Reading.pieces("With\u{A0}two lovers").map(\.text), ["With", "two", "lovers"])
+    }
+
     /// An inline aside is spread over its whole window; a separately timed one keeps its word clock.
     func testAsideUnits() {
         let inline = LyricLine(startMs: 0, endMs: 1000, text: "a", words: [], aside: "hold me tight")
