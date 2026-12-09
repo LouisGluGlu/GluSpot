@@ -734,7 +734,18 @@ public sealed partial class SkeletonRows : Grid
             Children.Add(new CatLoader { Width = s, Height = s, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, count < 4 ? 24 : 150, 0, 0) });
         }
         // Only the placeholders breathe; the cat over them stays as it is.
-        Loaded += (_, _) => Skeleton.Breathe(col);
+        Panel? home = null;
+        Loaded += (_, _) =>
+        {
+            Skeleton.Breathe(col);
+            home = Parent as Panel;
+        };
+        // Taken away for what loaded: that rises into its place instead of popping in (not when the page itself went).
+        Unloaded += (_, _) =>
+        {
+            if (home is null || home.Children.Contains(this) || home.XamlRoot is null) return;
+            Motion.Reveal(home.Children);
+        };
     }
 
     private static Border Bone(double w, double h, double r) => new() { Width = w, Height = h, CornerRadius = new CornerRadius(r), Background = Ink.Fill(Skeleton.Most) };
@@ -1034,6 +1045,27 @@ public static class Motion
         fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
         fade.Duration = TimeSpan.FromMilliseconds(ms);
         e.StartAnimation(fade);
+    }
+
+    /// <summary>What has just loaded rises into place, fading up, one after another from the top (at most eight staggered).</summary>
+    public static void Reveal(IEnumerable<UIElement> items, int stagger = 45)
+    {
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var i = 0;
+        foreach (var e in items)
+        {
+            var delay = TimeSpan.FromMilliseconds(Math.Min(i++, 7) * stagger);
+            e.Translation = new Vector3(0, 16, 0);
+            To(e, "Translation", Vector3.Zero, Spring.Compose(0.9, 340), delay);
+            var fade = c.CreateScalarKeyFrameAnimation();
+            fade.Target = "Opacity";
+            fade.InsertKeyFrame(0, 0);
+            fade.InsertKeyFrame(1, 1, c.CreateCubicBezierEasingFunction(new Vector2(0.2f, 0.8f), new Vector2(0.3f, 1)));
+            fade.Duration = TimeSpan.FromMilliseconds(280);
+            fade.DelayTime = delay;
+            fade.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
+            e.StartAnimation(fade);
+        }
     }
 
     /// <summary>Slides <paramref name="e"/> in from (<paramref name="dx"/>, <paramref name="dy"/>) on a spring, fading up.</summary>

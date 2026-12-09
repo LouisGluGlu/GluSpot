@@ -8,6 +8,7 @@ using FontWeight = global::Windows.UI.Text.FontWeight;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using global::Windows.Foundation;
 
 namespace GluSpot.App;
@@ -21,6 +22,32 @@ public sealed record Route(string Key, Func<Pane, FrameworkElement> Build);
 /// <summary>A list's main picture (MainCover): its cover with two of its songs' standing out behind, or four songs' as one.</summary>
 public sealed partial class MainCover : Grid
 {
+    private readonly List<(FrameworkElement Cover, CompositeTransform Turn)> _fan = [];
+
+    /// <summary>The covers behind fan out from under the front one, overshooting a little (the Mac's spread on
+    /// compose(0.82, 420)).</summary>
+    public void Open()
+    {
+        if (_fan.Count == 0) return;
+        var board = new Storyboard();
+        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
+        foreach (var (cover, turn) in _fan)
+        {
+            foreach (var (prop, to) in new[] { ("Rotation", turn.Rotation), ("TranslateX", turn.TranslateX), ("TranslateY", turn.TranslateY) })
+            {
+                var a = new DoubleAnimation { From = 0, To = to, Duration = TimeSpan.FromMilliseconds(520), EasingFunction = ease, EnableDependentAnimation = true };
+                Storyboard.SetTarget(a, turn);
+                Storyboard.SetTargetProperty(a, prop);
+                board.Children.Add(a);
+            }
+            var o = new DoubleAnimation { From = 0, To = cover.Opacity, Duration = TimeSpan.FromMilliseconds(220) };
+            Storyboard.SetTarget(o, cover);
+            Storyboard.SetTargetProperty(o, "Opacity");
+            board.Children.Add(o);
+        }
+        board.Begin();
+    }
+
     public MainCover(string own, IReadOnlyList<string> songs, double size, double corner, bool spread)
     {
         Width = Height = size;
@@ -33,11 +60,13 @@ public sealed partial class MainCover : Grid
             var c = new CoverView(behind[i], corner, 400) { Width = size, Height = size, Opacity = Math.Min(1, s * 3) };
             // No composition shadow: it does not turn with the card, and its black casting shape shows as a square.
             c.RenderTransformOrigin = new Point(0.5, 0.5);
-            c.RenderTransform = new CompositeTransform
+            var turn = new CompositeTransform
             {
                 ScaleX = 0.86, ScaleY = 0.86, Rotation = dir * 8 * s,
                 TranslateX = dir * size * 0.17 * s, TranslateY = -size * 0.015 * s,
             };
+            c.RenderTransform = turn;
+            _fan.Add((c, turn));
             Children.Add(c);
         }
         FrameworkElement front;
@@ -325,7 +354,9 @@ public sealed partial class ListHead : Grid
     public void SetArts(IReadOnlyList<string> arts)
     {
         _coverSlot.Children.Clear();
-        _coverSlot.Children.Add(new MainCover(_own, arts, _side, 16, arts.Count >= 2));
+        var cover = new MainCover(_own, arts, _side, 16, arts.Count >= 2);
+        _coverSlot.Children.Add(cover);
+        cover.Open();
     }
 }
 
@@ -379,6 +410,7 @@ public static class ListPages
                 head.Buttons.Children.Add(Ui.Bordered("play", "播放", () => _ = App.Playback.PlayAsync(songs, 0), true));
                 head.Buttons.Children.Add(Ui.Bordered("shuffle", "随机播放", () => _ = App.Playback.PlayAsync(songs.OrderBy(_ => Random.Shared.Next()).ToList(), 0)));
                 rows.Children.Add(new SongTable(songs, pane == Pane.Left));
+                Motion.Reveal(head.Buttons.Children, 60);
             }
             catch (OperationCanceledException) { }
             catch (NcmException e)
