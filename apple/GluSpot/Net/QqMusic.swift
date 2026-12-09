@@ -374,7 +374,7 @@ actor QqMusic {
     /// The same song on QQ, when it has a confident match.
     func twin(_ song: Song) async -> String? {
         var best: String?, top = 2
-        for h in await search([song.title, song.artist].filter { !$0.isEmpty }.joined(separator: " ")) where LyricService.sameArtist(song.artist, h.artist) {
+        for h in await search([song.title, song.artist].filter { !$0.isEmpty }.joined(separator: " ")) where TrackMatch.sameSinger(song.artist, h.artist) && TrackMatch.sameVersion(song.title, h.title) {
             let s = LyricService.score(song, h.title, h.artist, h.durationMs)
             if s > top { best = h.id; top = s }
         }

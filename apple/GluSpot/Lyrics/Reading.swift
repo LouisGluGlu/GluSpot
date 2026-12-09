@@ -43,7 +43,9 @@ enum Reading {
     static func isCjk(_ t: String) -> Bool { cjk.matches(t) }
 
     static func pieces(_ text: String) -> [(text: String, space: Bool)] {
-        text.split(separator: " ").flatMap { token -> [(text: String, space: Bool)] in
+        // Any white space parts words: some lyrics space theirs with no-break spaces (U+00A0), which left a whole
+        // line one "word" with its gaps gone (Windows Reading.cs, Android LyricView.kt).
+        text.split(whereSeparator: \.isWhitespace).flatMap { token -> [(text: String, space: Bool)] in
             let t = String(token)
             guard isCjk(t) else { return [(text: t, space: true)] }
             let chars = t.unicodeScalars.map { String($0) }
@@ -61,9 +63,17 @@ enum Reading {
         return p.enumerated().map { ReadUnit(text: $0.element.text, startMs: line.startMs + $0.offset * each, durationMs: each, spaceAfter: $0.element.space) }
     }
 
+    /// Timed words as units. A gap may come at the end of a word, at the start of the next, as a word of its own,
+    /// or as a no-break or ideographic space: any of them puts space after the word before.
     static func units(_ words: [LyricWord]) -> [ReadUnit] {
-        words.map { ReadUnit(text: $0.text.trimmed, startMs: $0.startMs, durationMs: $0.durationMs, spaceAfter: $0.text.hasSuffix(" ")) }
-            .filter { !$0.text.isEmpty }
+        var out: [ReadUnit] = []
+        for w in words {
+            let text = w.text.trimmed
+            if w.text.first?.isWhitespace == true, !out.isEmpty { out[out.count - 1].spaceAfter = true }
+            if text.isEmpty { continue }
+            out.append(ReadUnit(text: text, startMs: w.startMs, durationMs: w.durationMs, spaceAfter: w.text.last?.isWhitespace == true))
+        }
+        return out
     }
 
     /// An aside's reading window: its own clock, or the end of its line and the start of the next.

@@ -71,31 +71,82 @@ enum MoreSearch {
     struct Row: Equatable, Sendable { var song: Song, platforms: [String] }
     static let order = ["netease", "qq", "apple", "kugou"]
 
-    /// What makes two songs the same: title without versions, and main artist.
+    /// What makes two songs the same: title without versions, main artist, and the version it names (稻香 and
+    /// 稻香(治愈版) are two rows).
     static func key(_ s: Song) -> String {
         BiliMatch.norm(BiliMatch.coreTitle(s.title)) + "|" + BiliMatch.norm(Hans.of(s.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map(String.init) ?? ""))
+            + "|" + tags(s.title).sorted().joined(separator: ",")
     }
 
-    /// Whose copy plays: a signed-in platform that says it will play it, then one that may, then any.
+    private static let edition = Rx(#"[(（\[【]([^)）\]】]*版)[)）\]】]"#)
+
+    /// The version a title names: TrackMatch's version words and every bracketed "…版".
+    static func tags(_ title: String) -> Set<String> {
+        let t = Hans.of(title)
+        return TrackMatch.versions(t).union(edition.all(t).map { BiliMatch.norm($0.groups[1]) })
+    }
+
+    /// A singer as written, for telling 周杰伦 from an upload signed "周杰伦.".
+    private static func written(_ artist: String) -> String {
+        Hans.of(artist).lowercased().split(separator: " ").joined(separator: " ")
+    }
+
+    /// Whose copy plays, among the copies whose singer is written as most platforms write it first: a signed-in
+    /// platform's that says it will play it, then one that may, then any of them (it plays as the same song
+    /// elsewhere); only then the other copies, the same way.
     static func pick(_ by: [String: Song], _ signedIn: Set<String>) -> Song? {
-        let mine = order.compactMap { signedIn.contains($0) ? by[$0] : nil }
-        return mine.first { $0.playable == true } ?? mine.first { $0.playable == nil } ?? order.lazy.compactMap { by[$0] }.first
+        var votes: [String: Int] = [:]
+        for s in by.values { votes[written(s.artist), default: 0] += 1 }
+        let most = votes.values.max() ?? 0
+        for main in [true, false] {
+            let all = order.compactMap { p in by[p].map { (p: p, s: $0) } }.filter { (votes[written($0.s.artist)] == most) == main }
+            let mine = all.filter { signedIn.contains($0.p) }.map(\.s)
+            if let s = mine.first(where: { $0.playable == true }) ?? mine.first(where: { $0.playable == nil }) ?? all.first?.s { return s }
+        }
+        return nil
     }
 
-    /// Every source's results by rank, alternating, one row per song (same title and main artist); the row's
-    /// song is the copy to play: a signed-in platform that says it will play it, then one that may, then any.
-    static func merge(_ lists: [(name: String, songs: [Song])], signedIn: Set<String>) -> [Row] {
-        var keys: [String] = [], rows: [String: [(name: String, song: Song)]] = [:]
+    /// One row per song, from every source's results. A row scores what each platform's place gives it, the way
+    /// ArtistCharts.merge joins the singer charts: (N + 1 − rank) / N, so first place is worth 1 on any platform and
+    /// a song near the top of several outranks one that tops only one. A song NetEase does not carry (周杰伦's
+    /// 一路向北, first on QQ, Apple Music and 酷狗) then leads its covers that top NetEase. Equal scores keep the
+    /// order the platforms were taken in turns. A version the query does not ask for (Live, 钢琴, 催泪版…) counts
+    /// half for each such word, as TrackMatch marks down versions that differ.
+    static func merge(_ lists: [(name: String, songs: [Song])], signedIn: Set<String>, query: String = "") -> [Row] {
+        let asked = BiliMatch.norm(Hans.of(query)) + " " + Hans.of(query).lowercased()
+        var keys: [String] = [], rows: [String: [(name: String, song: Song)]] = [:], score: [String: Double] = [:]
         for i in 0..<(lists.map(\.songs.count).max() ?? 0) {
             for l in lists where i < l.songs.count {
                 let k = key(l.songs[i])
-                if rows[k] == nil { keys.append(k) }
-                if rows[k]?.contains(where: { $0.name == l.name }) != true { rows[k, default: []].append((name: l.name, song: l.songs[i])) }
+                if rows[k] == nil { keys.append(k); score[k] = 0 }
+                if rows[k]?.contains(where: { $0.name == l.name }) == true { continue }
+                rows[k, default: []].append((name: l.name, song: l.songs[i]))
+                score[k, default: 0] += Double(l.songs.count - i) / Double(l.songs.count)
             }
         }
-        return keys.compactMap { k in
+        func weight(_ k: String) -> Double {
+            let extra = tags(rows[k]?.first?.song.title ?? "").filter { !asked.contains($0) }.count
+            return (score[k] ?? 0) * pow(0.5, Double(extra))
+        }
+        let ranked = keys.enumerated().sorted { a, b in
+            let x = weight(a.element), y = weight(b.element)
+            return x != y ? x > y : a.offset < b.offset
+        }.map(\.element)
+        return ranked.compactMap { k in
             guard let all = rows[k] else { return nil }
             return pick(Dictionary(all.map { ($0.name, $0.song) }) { a, _ in a }, signedIn).map { Row(song: $0, platforms: all.map(\.name)) }
         }
+    }
+
+    /// The singer card's singer: one found by name or alias, but when the query is the leading song's title only
+    /// one who sings among the first ten songs (searching 一路向北 is not looking for 星小北, whose alias it is).
+    static func singer(_ q: String, _ found: [ArtistInfo], _ rows: [Row]) -> ArtistInfo? {
+        let k = BiliMatch.norm(q)
+        let named = found.filter { a in
+            let n = BiliMatch.norm(a.name)
+            return n == k || a.alias.contains { BiliMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
+        }
+        let titled = rows.first.map { BiliMatch.norm(BiliMatch.coreTitle($0.song.title)) == k } ?? false
+        return named.first { a in !titled || rows.prefix(10).contains { LyricService.sameArtist($0.song.artist, a.name) } }
     }
 }

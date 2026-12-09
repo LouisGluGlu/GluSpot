@@ -137,7 +137,21 @@ enum TrackMatch {
         Hans.of(line).split(whereSeparator: { "/,，、&;".contains($0) }).map { BiliMatch.norm(paren.replace(String($0), "")) }.filter { !$0.isEmpty }
     }
 
-    private static func versions(_ title: String) -> Set<String> {
+    /// The same singer, for playing a song as its copy on another platform: one name the same, or one holding the
+    /// other with nothing Chinese besides (G.E.M.邓紫棋 and 邓紫棋, not 田馥甄的小迷妹 and 田馥甄).
+    static func sameSinger(_ a: String, _ b: String) -> Bool {
+        if a.trimmed.isEmpty || b.trimmed.isEmpty { return true }
+        func holds(_ p: String, _ q: String) -> Bool {
+            q.count >= 2 && p.contains(q) && !p.replacingOccurrences(of: q, with: "").unicodeScalars.contains { (0x3400...0x9FFF).contains($0.value) }
+        }
+        let y = names(b)
+        return names(a).contains { p in y.contains { p == $0 || holds(p, $0) || holds($0, p) } }
+    }
+
+    /// The same version: the same version words and "…版" (稻香 is not 稻香(治愈版), 晴天 not 晴天 (Live)).
+    static func sameVersion(_ title: String, _ title2: String) -> Bool { MoreSearch.tags(title) == MoreSearch.tags(title2) }
+
+    static func versions(_ title: String) -> Set<String> {
         let t = title.lowercased()
         return Set(words.filter { v in
             guard v.allSatisfy({ ("a"..."z").contains($0) || $0 == " " }) else { return t.contains(v) }
