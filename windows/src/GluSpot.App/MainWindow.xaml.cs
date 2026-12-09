@@ -857,6 +857,12 @@ public sealed partial class MainWindow : Window
         try
         {
             App.Account = App.Netease.Client.LoggedIn ? await App.Netease.AccountAsync() : null;
+            // A session that answers once without its profile (seen at start) is asked again before showing 未登录.
+            if (App.Account is null && App.Netease.Client.LoggedIn)
+            {
+                await Task.Delay(1500);
+                App.Account = await App.Netease.AccountAsync();
+            }
             App.Liked = App.Account is { } a ? await App.Netease.LikedIdsAsync(a.UserId) : [];
         }
         catch (NcmException e)

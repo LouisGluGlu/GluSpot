@@ -49,6 +49,10 @@ public sealed partial class ReadingLine : Panel
         public bool Started, Done, Painted;
     }
 
+    /// <summary>How far a read word rises, and a long note's letters, as a share of the text size. The Mac's 0.08 and
+    /// 0.12 are 3 to 5 px here: a word crept up a pixel at a time and the rise read as small and stepping.</summary>
+    public const double RiseLine = 0.14, RiseGlyph = 0.2;
+
     private readonly List<Piece> _pieces = [];
     private IReadOnlyList<ReadUnit> _units = [];
     private double _size = 30;
@@ -265,7 +269,7 @@ public sealed partial class ReadingLine : Panel
             if (p.Glyphs > 1 || (p.Glow is not null && !_bloom))
             {
                 var f = Reading.Glyph((double)(pos - u.StartMs) / Math.Max(1, u.DurationMs), p.Glyph, p.Glyphs);
-                lift = 0.12 * f.Lift;
+                lift = RiseGlyph * f.Lift;
                 grow = f.Scale;
                 read = f.Read;
                 glow = f.Glow;
@@ -273,7 +277,7 @@ public sealed partial class ReadingLine : Panel
             else
             {
                 var level = _bloom && read > 0 ? 0.5 + 0.5 * Reading.Smooth(read) : 0;
-                lift = 0.08 * Reading.Lift(sentence, p.Unit, n);
+                lift = RiseLine * Reading.Lift(sentence, p.Unit, n);
                 grow = 1 + Reading.SparseGrowth * level;
                 glow = Reading.SparseGlow * level;
                 if (_bloom) read = read > 0 ? 1 : 0;

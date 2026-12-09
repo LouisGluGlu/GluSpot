@@ -31,6 +31,10 @@ internal sealed partial class TransparentBackdrop : SystemBackdrop
         connectedTarget.SystemBackdrop = _compositor.CreateColorBrush(global::Windows.UI.Color.FromArgb(0, 255, 255, 255));
     }
 
+    /// <summary>A theme change asks the backdrop to follow it; the base answer is for the system's own materials and
+    /// throws (参数错误) on a plain brush, so the clear brush simply stays.</summary>
+    protected override void OnDefaultSystemBackdropConfigurationChanged(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot) { }
+
     protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop disconnectedTarget)
     {
         base.OnTargetDisconnected(disconnectedTarget);

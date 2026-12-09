@@ -60,6 +60,8 @@ public sealed partial class LyricsView : UserControl
         public AsideDissolve? AsideDust { get; set; }
         public required BlurText Translation { get; init; }
         public bool Current { get; set; }
+        /// <summary>The row's fade by distance from the sung line.</summary>
+        public double Look { get; set; } = 1;
         public required LyricLine? Next { get; init; }
         public ReadingLine? Reading { get; set; }
         public ReadingLine? AsideReading { get; set; }
@@ -140,7 +142,7 @@ public sealed partial class LyricsView : UserControl
             });
             DispatcherQueue.GetForCurrentThread().TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
-                foreach (var r in _rows) if (r.Translation.Visibility == Visibility.Visible) r.Translation.Opacity = 1;
+                foreach (var r in _rows) if (r.Translation.Visibility == Visibility.Visible) r.Translation.Opacity = r.Look;
             });
         }
     }
@@ -172,7 +174,10 @@ public sealed partial class LyricsView : UserControl
     private Row MakeRow(LyricLine line, LyricLine? next)
     {
         var brush = new SolidColorBrush(_ink);
-        var main = new BlurText(new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush });
+        var main = new BlurText(new TextBlock { Text = line.Text, FontSize = _size, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.WrapWholeWords, Foreground = brush })
+        {
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
+        };
         // The bracketed vocal: smaller, in the unread ink, the line's own weight (MacLyricsView.aside).
         var aside = new BlurText(new TextBlock
         {
@@ -183,6 +188,7 @@ public sealed partial class LyricsView : UserControl
         {
             Margin = new Thickness(0, _size * 0.18, 0, 0), Visibility = line.Aside.Length > 0 ? Visibility.Visible : Visibility.Collapsed,
             HorizontalAlignment = HorizontalAlignment.Left,
+            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
         };
         var translation = new BlurText(new TextBlock
         {
@@ -200,7 +206,6 @@ public sealed partial class LyricsView : UserControl
             CornerRadius = new CornerRadius(12),
             Background = new SolidColorBrush(Colors.Transparent),
             BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(150) },
-            OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) },
             Scale = new Vector3((float)Reading.OtherScale, (float)Reading.OtherScale, 1),
         };
         panel.Children.Add(main);
@@ -331,7 +336,10 @@ public sealed partial class LyricsView : UserControl
             var current = k == _shown;
             var distance = Math.Abs(k - _shown);
             var look = Reading.Alpha(current, distance);
-            r.Panel.Opacity = _browsing ? Math.Max(0.5, look) : look;
+            // The row's fade is each part's own (MacLyricsView): an aside being read or breaking up keeps full ink
+            // even once its line is past; fading the whole row dimmed it the moment the next line came.
+            r.Look = _browsing ? Math.Max(0.5, look) : look;
+            r.Panel.Opacity = 1;
             // The sung line grows on .compose(0.85, 220); the others shrink back on it too.
             if (current != r.Current)
             {
@@ -358,10 +366,19 @@ public sealed partial class LyricsView : UserControl
                 r.Reading = null;
                 r.Main.Visibility = Visibility.Visible;
                 // Its words had risen as they were read: the plain line starts there and settles, rather than dropping.
-                r.Main.Translation = new Vector3(0, -(float)(0.08 * _size), 0);
+                r.Main.Translation = new Vector3(0, -(float)(ReadingLine.RiseLine * _size), 0);
                 Motion.To(r.Main, "Translation", Vector3.Zero, Spring.Compose(0.9, 420));
             }
+            Fade(r);
         }
+    }
+
+    private static void Fade(Row r)
+    {
+        r.Main.Opacity = r.Look;
+        if (r.Reading is { } reading) reading.Opacity = r.Look;
+        r.Translation.Opacity = r.Look;
+        r.Aside.Opacity = r.Look;
     }
 
     /// <summary>A new text size from the view's width, applied to the rows in place.</summary>

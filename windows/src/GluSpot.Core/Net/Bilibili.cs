@@ -314,7 +314,9 @@ public sealed partial class Bilibili(ICookieVault vault)
         try
         {
             var d = (await GetAsync("https://api.bilibili.com/x/web-interface/nav", ok: [0, -101], ct: ct)).Obj("data");
-            return d.Int("isLogin") == 1 ? new BiliAccount(d.Str("uname"), Art.Https(d.Str("face")), d.Int("vipStatus") == 1) : null;
+            // isLogin comes as true/false, not a number (read as one it was always 0: every sign-in looked signed out).
+            var signed = d?["isLogin"] is System.Text.Json.Nodes.JsonValue v && (v.TryGetValue<bool>(out var b) ? b : v.TryGetValue<int>(out var n) && n == 1);
+            return signed ? new BiliAccount(d.Str("uname"), Art.Https(d.Str("face")), d.Int("vipStatus") == 1) : null;
         }
         catch (NcmException) { return null; }
     }
