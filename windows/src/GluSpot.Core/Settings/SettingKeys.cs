@@ -29,6 +29,8 @@ public static class SettingKeys
     public const string DjVoice = "djVoice";
     /// <summary>补全音源: a matching Bilibili upload when no platform plays a song.</summary>
     public const string BiliFallback = "biliFallback";
+    /// <summary>跟随其他播放器: 网易云音乐 / QQ 音乐 desktop playing are followed (on unless turned off).</summary>
+    public const string FollowExternal = "followExternal";
     public const string UiStyle = "ui.style";
     public const string CacheMB = "cacheMB";
     public const string HomeCols = "home.cols";

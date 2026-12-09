@@ -1085,6 +1085,12 @@ public sealed partial class MePage : Grid
         [
             Form.Row("音质", box), Form.Row("漫游风格", roam),
             Form.Row("私人 DJ", dj, "私人漫游时，在歌曲之间插播 DJ 串场语音"), voiceRow,
+            Form.Row("跟随其他播放器", Form.Switch(App.Settings.GetBool(SettingKeys.FollowExternal, true), on =>
+            {
+                App.Settings.SetBool(SettingKeys.FollowExternal, on);
+                App.Settings.Save();
+                App.Playback.FollowExternal = on;
+            }), "电脑上的网易云音乐、QQ 音乐开始播放时，这里暂停自己的歌，显示它的歌词与进度，播放键也控制它"),
         ], "网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。");
     }
 

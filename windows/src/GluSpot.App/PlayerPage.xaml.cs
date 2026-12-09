@@ -154,7 +154,11 @@ public sealed partial class PlayerPage : UserControl
         };
         FlyoutBase.SetAttachedFlyout(QualityBadge, levels);
         QualityBadge.Background ??= Ink.Fill(10);
-        Ui.Pressable(QualityBadge, () => FlyoutBase.ShowAttachedFlyout(QualityBadge));
+        Ui.Pressable(QualityBadge, () =>
+        {
+            if (App.Playback.Following is { } f) { Followed(f); return; }
+            FlyoutBase.ShowAttachedFlyout(QualityBadge);
+        });
         ToolTipService.SetToolTip(QualityBadge, "切换音质");
         WallSlot.Children.Add(_wallIcon);
         MoreSlot.Children.Add(Icons.Make("ellipsis-horizontal", 17));
@@ -745,6 +749,34 @@ public sealed partial class PlayerPage : UserControl
         }
     }
 
+    /// <summary>The badge while following another player: what is followed and how well. 网易云 opened normally gives no
+    /// position to Windows, so it is counted from the song's start; opening it again with its debugging port gives its
+    /// own position and seek.</summary>
+    private void Followed(GluSpot.Windows.ExternalPlayer f)
+    {
+        var panel = new StackPanel { Spacing = 10, MaxWidth = 300 };
+        var text = f.App == "qq"
+            ? "正在跟随 QQ 音乐：歌曲、进度和播放键都同步。QQ 音乐不接受别的程序调整进度，拖动进度请在 QQ 音乐里操作。"
+            : f.Exact
+                ? "正在跟随网易云音乐：歌曲、进度、拖动和播放键都同步。"
+                : "网易云音乐没有把进度告诉系统，这里只能从每首歌开始时估算，中途拖动过就会对不上。重新打开网易云音乐后，进度和拖动都能精确同步（当前播放会中断一下）。";
+        panel.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        var flyout = new Flyout { Content = panel };
+        if (f.App == "netease" && !f.Exact)
+        {
+            var again = new Button { Content = "重新打开网易云音乐", HorizontalAlignment = HorizontalAlignment.Right };
+            again.Click += async (_, _) =>
+            {
+                again.IsEnabled = false;
+                var ok = await GluSpot.Windows.NeteaseBridge.RelaunchAsync();
+                flyout.Hide();
+                if (!ok) App.Window?.ShowError("没有找到网易云音乐");
+            };
+            panel.Children.Add(again);
+        }
+        flyout.ShowAt(QualityBadge);
+    }
+
     private void Refresh()
     {
         var p = App.Playback;
@@ -780,7 +812,12 @@ public sealed partial class PlayerPage : UserControl
             _playGlyph.Data = IslandGlyphs.Build(p.IsPlaying ? IslandGlyphs.Kind.Pause : IslandGlyphs.Kind.Play, 39);
             if (!first) Motion.Replaced(_playGlyph);
         }
-        if (p.Stream is { Level: not "dj" } st)
+        if (p.Following is { } follow)
+        {
+            QualityText.Text = "跟随" + follow.Name + (follow.Exact ? "" : " · 进度为估算");
+            QualityBadge.Visibility = Visibility.Visible;
+        }
+        else if (p.Stream is { Level: not "dj" } st)
         {
             QualityText.Text = (st.Via.Length > 0 && st.Level != "bili" ? st.Via + " · " : "") + Quality.Label(st.Level) + (st.Type.Length == 0 ? "" : " · " + (st.Level == "bili" ? st.Type : st.Type.ToUpperInvariant())) + (st.Trial ? " · 试听" : "");
             QualityBadge.Visibility = Visibility.Visible;
@@ -980,6 +1017,13 @@ public sealed partial class PlayerPage : UserControl
             SeekBar.Fraction = Math.Clamp(pos / duration, 0, 1);
             Glow(SeekBar.Fraction);
             if (SeekBar.Fraction == Math.Clamp(pos / duration, 0, 1)) Times(pos, duration);
+        }
+        else if (p.Current is null)
+        {
+            // Nothing left (the player followed has closed): the bar does not keep its song's place.
+            SeekBar.Fraction = 0;
+            Glow(0);
+            Times(TimeSpan.Zero, TimeSpan.Zero);
         }
         if (Effective == PlayerLayout.Lyrics) Lyrics.Tick();
         Sea.Tick();

@@ -63,6 +63,14 @@ public partial class App : Application
     }
 
     /// <summary>QQ 音乐's and Bilibili's accounts as they are now (a session QQ no longer takes signs out).</summary>
+    /// <summary>跟随其他播放器: watches 网易云音乐 and QQ 音乐 desktop from the start.</summary>
+    private static async Task FollowOthersAsync()
+    {
+        var others = new GluSpot.Windows.ExternalPlayers();
+        await others.StartAsync();
+        Playback.External = others;
+    }
+
     public static async Task LoadAccountsAsync()
     {
         try
@@ -128,7 +136,9 @@ public partial class App : Application
             Qq = Qq,
             Bili = Bili,
             BiliFallback = Settings.GetBool(SettingKeys.BiliFallback, false),
+            FollowExternal = Settings.GetBool(SettingKeys.FollowExternal, true),
         };
+        _ = FollowOthersAsync();
         Gs.Start();
         _ = LoadAccountsAsync();
         if (Settings.OutputDevice.Length > 0) _ = Playback.SetOutputAsync(Settings.OutputDevice);

@@ -19,7 +19,10 @@ public static class CoverTint
         lock (Found) if (Found.TryGetValue(artworkUrl, out var known)) return known;
         try
         {
-            var bytes = await Http.GetByteArrayAsync(Art.Sized(artworkUrl, 200), ct);
+            // Another player's cover (跟随其他播放器) is a file of ours.
+            var bytes = artworkUrl.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                ? await File.ReadAllBytesAsync(new Uri(artworkUrl).LocalPath, ct)
+                : await Http.GetByteArrayAsync(Art.Sized(artworkUrl, 200), ct);
             using var stream = new InMemoryRandomAccessStream();
             using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
             {

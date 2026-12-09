@@ -37,7 +37,7 @@ public sealed class PlaybackService : IDisposable
     /// <summary>The cover's colours (灵动) and the 随副歌变色 plan: two colours and when the change lands.</summary>
     public IReadOnlyList<Swatch> Pool { get; private set; } = [];
     public SeaPlan Plan { get; private set; } = SeaPlan.Plain;
-    public Song? Current => Queue.Current;
+    public Song? Current => Following is not null ? _followSong : Queue.Current;
 
     public string? Error { get; private set; }
     public bool Trial { get; private set; }
@@ -56,20 +56,22 @@ public sealed class PlaybackService : IDisposable
 
     /// <summary>The stream now loaded: its level and type for the quality badge.</summary>
     public AudioStream? Stream { get; private set; }
-    public bool IsPlaying => _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+    public bool IsPlaying => Following is { } f ? f.Playing : OwnPlaying;
+    private bool OwnPlaying => _player.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
     /// <summary>The position heard. In 多设备合唱 the group sounds <see cref="GroupDelay"/> behind the decoder, so
     /// lyrics and the bar follow what is heard rather than what is decoded.</summary>
     public TimeSpan Position
     {
         get
         {
+            if (Following is { } f) return f.Position;
             var p = _player.PlaybackSession.Position;
             if (_group is null) return p;
             p -= GroupDelay;
             return p < TimeSpan.Zero ? TimeSpan.Zero : p;
         }
     }
-    public TimeSpan Duration => _player.PlaybackSession.NaturalDuration;
+    public TimeSpan Duration => Following is { } f ? f.Duration : _player.PlaybackSession.NaturalDuration;
 
     /// <summary>The audio outputs Windows has (the device chooser, README § Audio Output Devices): id and name.</summary>
     public static async Task<IReadOnlyList<(string Id, string Name)>> OutputsAsync()
@@ -155,18 +157,24 @@ public sealed class PlaybackService : IDisposable
         return idle ? LoadAsync(Queue.Current) : Task.CompletedTask;
     }
 
-    public Task NextAsync() => LoadAsync(Queue.Next());
+    public Task NextAsync() => Following is { } f ? f.NextAsync() : LoadAsync(Queue.Next());
 
-    public Task PreviousAsync() => LoadAsync(Queue.Previous());
+    public Task PreviousAsync() => Following is { } f ? f.PreviousAsync() : LoadAsync(Queue.Previous());
 
     public void TogglePause()
     {
+        if (Following is { } f) { _ = f.TogglePauseAsync(); return; }
         if (IsPlaying) _player.Pause();
         else if (Queue.Current is not null) _player.Play();
     }
 
     public void Seek(TimeSpan position)
     {
+        if (Following is { } f)
+        {
+            _ = SeekFollowedAsync(f, position);
+            return;
+        }
         var session = _player.PlaybackSession;
         if (!session.CanSeek) return;
         var to = position < TimeSpan.Zero ? TimeSpan.Zero : position;
@@ -177,13 +185,13 @@ public sealed class PlaybackService : IDisposable
     public void SeekBy(TimeSpan delta) => Seek(Position + delta);
 
     /// <summary>Lyrics and the cover colour for <paramref name="song"/>, fetched beside the stream.</summary>
-    private async Task LoadExtrasAsync(Song song)
+    private async Task LoadExtrasAsync(Song song, bool noLyrics = false)
     {
         _extras?.Cancel();
         var cts = _extras = new CancellationTokenSource();
         Lyrics = LyricSheet.Empty;
         Plan = SeaPlan.Plain;
-        var voice = Dj.IsVoice(song.Id);
+        var voice = noLyrics || Dj.IsVoice(song.Id);
         LyricsLoading = !voice;
         ExtrasChanged?.Invoke(this, EventArgs.Empty);
         var colours = CoverTint.ColoursAsync(song.ArtworkUrl, cts.Token);
@@ -229,6 +237,12 @@ public sealed class PlaybackService : IDisposable
 
     private async Task LoadAsync(Song? song)
     {
+        // Choosing something here takes over from the other player, which is paused so the two do not play at once.
+        if (song is not null && Following is { } f)
+        {
+            _ = f.PauseAsync();
+            Unfollow(false);
+        }
         _loading?.Cancel();
         var cts = _loading = new CancellationTokenSource();
         Error = null;
@@ -361,6 +375,7 @@ public sealed class PlaybackService : IDisposable
     public Task ChangeLevelAsync(string level)
     {
         Level = level;
+        if (Following is not null) return Task.CompletedTask;
         return Stream?.Level == "bili" ? Task.CompletedTask : ReloadAsync();
     }
 
@@ -455,9 +470,166 @@ public sealed class PlaybackService : IDisposable
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    // 跟随其他播放器: 网易云音乐 / QQ 音乐 desktop playing on this computer are shown here as if GluSpot played them
+
+    private ExternalPlayers? _external;
+    private Song? _followSong;
+    private CancellationTokenSource? _following;
+
+    /// <summary>The other player followed now: the song, its play state and position are its, and play, pause, the next
+    /// and previous song (and seek, where it allows) go to it. Null when GluSpot plays its own.</summary>
+    public ExternalPlayer? Following { get; private set; }
+
+    /// <summary>跟随其他播放器 (on by default): when one begins to play, GluSpot pauses its own song and follows it.</summary>
+    public bool FollowExternal
+    {
+        get => _followExternal;
+        set
+        {
+            _followExternal = value;
+            if (!value && Following is not null) Unfollow(true);
+            else if (value && Following is null && _external?.Players.FirstOrDefault(p => p.Playing) is { } playing) Follow(playing);
+        }
+    }
+    private bool _followExternal = true;
+
+    public ExternalPlayers? External
+    {
+        get => _external;
+        set
+        {
+            _external = value;
+            if (value is null) return;
+            value.Changed += OnExternal;
+            if (FollowExternal && value.Players.FirstOrDefault(p => p.Playing) is { } playing) Follow(playing);
+        }
+    }
+
+    private void OnExternal(ExternalPlayer p, ExternalChange change)
+    {
+        if (!FollowExternal) return;
+        switch (change)
+        {
+            case ExternalChange.Playing when Following != p:
+                Follow(p);
+                break;
+            case ExternalChange.Playing or ExternalChange.Song when Following == p:
+                if (p.Title != _followSong?.Title || p.Artist != _followedArtist) _ = FollowSongAsync(p);
+                else
+                {
+                    // The same song, its own cover now in (or put right): shown where NetEase had none.
+                    if (_followSong is { } bare && bare.Id.StartsWith("ext:", StringComparison.Ordinal) && p.Cover.Length > 0 && p.Cover != bare.ArtworkUrl)
+                    {
+                        _followSong = bare with { ArtworkUrl = p.Cover };
+                        _ = LoadExtrasAsync(_followSong, noLyrics: true);
+                    }
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
+                break;
+            case ExternalChange.State when Following == p:
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                break;
+            case ExternalChange.Gone when Following == p:
+                Unfollow(true);
+                break;
+        }
+    }
+
+    private string _followedArtist = "";
+
+    private void Follow(ExternalPlayer p)
+    {
+        if (OwnPlaying) _player.Pause();
+        Following = p;
+        _ = FollowSongAsync(p);
+    }
+
+    /// <summary>The followed song: first as the player names it, then as NetEase knows it (from 网易云's own queue, or a
+    /// search) so its lyrics, cover and colours come too.</summary>
+    private async Task FollowSongAsync(ExternalPlayer p)
+    {
+        _following?.Cancel();
+        var cts = _following = new CancellationTokenSource();
+        _followedArtist = p.Artist;
+        var named = new Song("ext:" + p.App + ":" + p.Title, p.Title, p.Artist, p.Album, p.Cover, (int)p.Duration.TotalMilliseconds);
+        _followSong = named;
+        _extras?.Cancel();
+        Lyrics = LyricSheet.Empty;
+        LyricsLoading = p.Title.Length > 0;
+        Plan = SeaPlan.Plain;
+        ExtrasChanged?.Invoke(this, EventArgs.Empty);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        Song? found = null;
+        try
+        {
+            // 网易云 writes its queue a moment after the song starts: looked at again before searching.
+            if (p.App == "netease" && (found = NeteaseBridge.Queued(p.Title, p.Artist)) is null)
+            {
+                await Task.Delay(1500, cts.Token);
+                found = NeteaseBridge.Queued(p.Title, p.Artist);
+            }
+            if (found is null && p.Title.Length > 0)
+            {
+                found = await _api.MatchAsync(named, cts.Token);
+                // Only the same song: the same title by one of the same singers. A hit by artist and length alone, or a
+                // common title by someone else, would bring another song's lyrics and cover.
+                if (found is not null && (Charts.Norm(Charts.CoreTitle(found.Title)) != Charts.Norm(Charts.CoreTitle(p.Title)) || !SameSinger(found.Artist, p.Artist))) found = null;
+            }
+        }
+        catch (Exception e) when (e is NcmException or HttpRequestException or OperationCanceledException) { }
+        if (cts.IsCancellationRequested || Following != p) return;
+        if (found is null)
+        {
+            // No lyrics to be had; the colours come from the player's own cover where it gave one.
+            LyricsLoading = false;
+            ExtrasChanged?.Invoke(this, EventArgs.Empty);
+            if (_followSong is { ArtworkUrl.Length: > 0 } own) _ = LoadExtrasAsync(own, noLyrics: true);
+            return;
+        }
+        // The player's own names stay (a match may be spelt differently); the length is the player's where it gives one.
+        _followSong = found with { Title = p.Title.Length > 0 ? p.Title : found.Title, Artist = p.Artist.Length > 0 ? p.Artist : found.Artist };
+        if (p.Duration <= TimeSpan.Zero && found.DurationMs > 0) p.Duration = TimeSpan.FromMilliseconds(found.DurationMs);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        _ = LoadExtrasAsync(_followSong);
+    }
+
+    private static bool SameSinger(string a, string b)
+    {
+        static HashSet<string> Names(string s) => [.. s.Split(['/', ',', '、', '&', ';', '，']).Select(x => Charts.Norm(x.Trim())).Where(x => x.Length > 0)];
+        var theirs = Names(b);
+        return theirs.Count == 0 || Names(a).Overlaps(theirs);
+    }
+
+    private void Unfollow(bool restore)
+    {
+        if (Following is null) return;
+        _following?.Cancel();
+        Following = null;
+        _followSong = null;
+        if (restore)
+        {
+            if (Queue.Current is { } own) _ = LoadExtrasAsync(own);
+            else
+            {
+                _extras?.Cancel();
+                Lyrics = LyricSheet.Empty;
+                LyricsLoading = false;
+                Plan = SeaPlan.Plain;
+                ExtrasChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task SeekFollowedAsync(ExternalPlayer f, TimeSpan to)
+    {
+        if (await f.SeekAsync(to < TimeSpan.Zero ? TimeSpan.Zero : to)) StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void Dispose()
     {
         _loading?.Cancel();
+        _external?.Dispose();
         _extras?.Cancel();
         _drift.Dispose();
         var (tap, sender) = TakeGroup();
