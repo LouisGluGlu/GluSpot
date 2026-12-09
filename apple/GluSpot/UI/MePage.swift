@@ -107,6 +107,7 @@ struct MePage: View {
                 }
             }
             .listRowBackground(row)
+            Section("关于") { AboutRows() }.listRowBackground(row)
         }
         .barsPage()
         .navigationTitle("我的")

@@ -900,6 +900,7 @@ struct MacSettingsSections: View {
                 }
             }
         }
+        Section("关于") { AboutRows() }
     }
 
     private func measure() { used = URLCache.shared.currentDiskUsage }

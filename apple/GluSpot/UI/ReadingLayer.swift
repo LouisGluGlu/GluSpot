@@ -77,7 +77,7 @@ final class ReadingLayerView: UIView {
         pieces.forEach { $0.box.removeFromSuperlayer() }
         pieces = []
         arranged = -1
-        let font = UIFont.systemFont(ofSize: g.size, weight: g.weight), scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
+        let font = LyricFont.ui(g.size, g.weight), scale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 2
         for (i, u) in g.units.enumerated() {
             let spoken = Reading.isCjk(u.text) ? u.text.count : 1
             // A long note floats letter by letter; asides glow whole.
@@ -217,7 +217,7 @@ struct AsideDissolve: View {
     private static let sweep = 0.45, flight = 0.55
 
     var body: some View {
-        let label = Text(text).font(.system(size: size, weight: Font.Weight(weight))).lineLimit(1).fixedSize().foregroundStyle(ink)
+        let label = Text(text).font(LyricFont.font(size, Font.Weight(weight))).lineLimit(1).fixedSize().foregroundStyle(ink)
         label.opacity(0)
             .background {
                 // The blur condenses column by column behind the grains.
@@ -255,7 +255,7 @@ struct AsideDissolve: View {
 
     /// Grains carry the glyphs' ink: the crisp text sampled into cells.
     private static func sample(_ text: String, _ size: CGFloat, _ weight: UIFont.Weight) -> Grains? {
-        let s = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: UIColor.white])
+        let s = NSAttributedString(string: text, attributes: [.font: LyricFont.ui(size, weight), .foregroundColor: UIColor.white])
         let w = max(1, Int(ceil(s.size().width))), h = max(1, Int(ceil(s.size().height)))
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let drawn = px.withUnsafeMutableBytes { b -> Bool in

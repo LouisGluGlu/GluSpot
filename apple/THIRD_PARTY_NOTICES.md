@@ -25,3 +25,15 @@
 - `GluSpot/UI/DjFace.swift` follows the face measurements of Jérémy Perret's bloub, by way of GluSpot Android's
   `BroadcastIndicator.kt`. No code is bundled.
 - License: MIT.
+
+## MiSans (the lyrics' typeface)
+
+- Release builds bundle `MiSansVF.ttf`, unmodified, with Xiaomi's agreement next to it
+  (`MiSans-License-Agreement.pdf`). The app names the font, and opens the agreement, under 我的 → 关于
+  (macOS: Settings → 关于).
+- Not in this repository: `packaging/fonts/fetch_misans.py` downloads it from https://hyperos.mi.com/font/
+  at build time and checks pinned SHA-256 values. Without it the apps use the system font.
+- Copyright Xiaomi Inc. Licensed under the MiSans Font Intellectual Property License Agreement
+  (MiSans字体知识产权许可协议): free to use, including commercially, on condition that the software states
+  it uses MiSans, the font is not modified, the font files are not redistributed on their own, and every copy
+  keeps the copyright notice and the agreement.

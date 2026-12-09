@@ -99,7 +99,7 @@ final class MacReadingLayerView: NSView {
         pieces = []
         arranged = -1
         generation += 1
-        let font = NSFont.systemFont(ofSize: g.size, weight: g.weight), scale = scale
+        let font = LyricFont.ui(g.size, g.weight), scale = scale
         builtScale = scale
         var glows: [(mask: CALayer, image: CGImage)] = []
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
@@ -271,7 +271,7 @@ struct MacAsideDissolve: View {
     private static let sweep = 0.45, flight = 0.55
 
     var body: some View {
-        let label = Text(text).font(.system(size: size, weight: Self.font(weight))).lineLimit(1).fixedSize().foregroundStyle(ink)
+        let label = Text(text).font(LyricFont.font(size, Self.font(weight))).lineLimit(1).fixedSize().foregroundStyle(ink)
         label.opacity(0)
             .background {
                 // The blur condenses column by column behind the grains.
@@ -311,7 +311,7 @@ struct MacAsideDissolve: View {
 
     /// Grains carry the glyphs' ink: the crisp text sampled into cells.
     private static func sample(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight) -> Grains? {
-        let s = NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: NSColor.white])
+        let s = NSAttributedString(string: text, attributes: [.font: LyricFont.ui(size, weight), .foregroundColor: NSColor.white])
         let w = max(1, Int(ceil(s.size().width))), h = max(1, Int(ceil(s.size().height)))
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let drawn = px.withUnsafeMutableBytes { b -> Bool in

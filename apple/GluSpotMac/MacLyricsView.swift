@@ -130,14 +130,14 @@ private struct LyricLineView: View {
                     MacReadingLayer(units: Reading.units(line), ink: ink, size: size, weight: style.uiFont, center: false,
                                     position: { player.livePositionMs })
                 } else {
-                    Text(line.text).font(.system(size: size, weight: style.font)).foregroundStyle(Color(nsColor: ink))
+                    Text(line.text).font(LyricFont.font(size, style.font)).foregroundStyle(Color(nsColor: ink))
                         .modifier(BakedBlur(radius: blur))
                 }
             }
             .opacity(look)
             if !line.aside.isEmpty { aside(ink, size, style, look, blur) }
             if translation, !line.translation.isEmpty {
-                Text(line.translation).font(.system(size: size * 0.5 * style.translationScale, weight: .semibold))
+                Text(line.translation).font(LyricFont.font(size * 0.5 * style.translationScale, .semibold))
                     .foregroundStyle(Color(nsColor: ink).opacity(0.45))
                     .modifier(BakedBlur(radius: blur))
                     .padding(.top, size * 0.25)
@@ -176,7 +176,7 @@ private struct LyricLineView: View {
                 }
             } else {
                 let done = player.livePositionMs >= w.end
-                Text(line.aside).font(.system(size: small, weight: style.font))
+                Text(line.aside).font(LyricFont.font(small, style.font))
                     .foregroundStyle(Color(nsColor: ink).opacity(Reading.unread))
                     .opacity(look)
                     .blur(radius: done ? max(3, blur) : blur)

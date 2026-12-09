@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import GluSpot
 
 /// Ported from Android's NcmCryptoTest, LyricsTest, SeaColorsTest and SeaClimaxTest, with the same expected values.
@@ -753,6 +754,20 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(j.current, later)
         XCTAssertEqual(j.before, 0)
         XCTAssertEqual(j.order.prefix(6).filter { $0 == later }.count, 1)
+    }
+
+    /// MiSans when the build fetched it, else the system font: either way the size and the weight hold.
+    func testLyricFont() {
+        let f = LyricFont.ui(30, .bold)
+        XCTAssertEqual(f.pointSize, 30)
+        if LyricFont.bundled {
+            XCTAssertEqual(f.fontName, "MiSansVF_Bold")
+            XCTAssertEqual(LyricFont.ui(30, .black).fontName, "MiSansVF_Heavy")
+            XCTAssertEqual(LyricFont.ui(30, .regular).fontName, "MiSansVF")
+            XCTAssertNotNil(LyricFont.agreement)
+        } else {
+            XCTAssertEqual(f.fontName, UIFont.systemFont(ofSize: 30, weight: .bold).fontName)
+        }
     }
 
     @MainActor func testBarsPinned() {
