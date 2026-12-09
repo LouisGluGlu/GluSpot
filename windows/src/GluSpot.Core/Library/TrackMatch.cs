@@ -50,7 +50,22 @@ public static partial class TrackMatch
         Hans.Of(line).Split(['/', ',', '，', '、', '&', ';'], StringSplitOptions.RemoveEmptyEntries)
             .Select(x => BiliMatch.Norm(Paren().Replace(x, ""))).Where(x => x.Length > 0).ToList();
 
-    private static HashSet<string> Versions(string title)
+    /// <summary>The same singer, for playing a song as its copy on another platform: one name the same, or one holding
+    /// the other with nothing Chinese besides (G.E.M.邓紫棋 and 邓紫棋, not 田馥甄的小迷妹 and 田馥甄).</summary>
+    public static bool SameSinger(string a, string b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b)) return true;
+        var y = Names(b);
+        return Names(a).Any(p => y.Any(q => p == q || Holds(p, q) || Holds(q, p)));
+        static bool Holds(string p, string q) =>
+            q.Length >= 2 && p.Contains(q, StringComparison.Ordinal) && !p.Replace(q, "").Any(c => c is >= '㐀' and <= '鿿');
+    }
+
+    /// <summary>The same version: the same version words and "…版" (稻香 is not 稻香(治愈版), 晴天 not 晴天 (Live)).</summary>
+    public static bool SameVersion(string title, string title2) => GluSpot.Core.Net.MoreSearch.Tags(title).SetEquals(GluSpot.Core.Net.MoreSearch.Tags(title2));
+
+    /// <summary>The version words a title carries (live, 伴奏, 钢琴…).</summary>
+    public static HashSet<string> Versions(string title)
     {
         var t = title.ToLowerInvariant();
         return Words.Where(v => v.All(c => c is >= 'a' and <= 'z' or ' ')

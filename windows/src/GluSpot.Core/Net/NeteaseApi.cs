@@ -279,7 +279,9 @@ public sealed class NeteaseApi(NcmClient client)
         var found = await SearchAsync(string.Join(" ", new[] { song.Title, song.Artist }.Where(s => s.Length > 0)), ct);
         Song? best = null;
         var top = 2;
-        foreach (var h in found.Take(10).Where(h => GluSpot.Core.Library.BiliMatch.SameArtist(song.Artist, h.Artist)))
+        // Stricter than the Mac's sameArtist: a fan account (田馥甄的小迷妹) or another version (稻香(治愈版)) is not it.
+        foreach (var h in found.Take(10).Where(h => GluSpot.Core.Library.TrackMatch.SameSinger(song.Artist, h.Artist)
+                                                     && GluSpot.Core.Library.TrackMatch.SameVersion(song.Title, h.Title)))
         {
             var s = GluSpot.Core.Library.Charts.Score(h, song.Title, song.Artist, song.DurationMs);
             if (s > top) { best = h; top = s; }

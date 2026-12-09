@@ -686,12 +686,13 @@ public sealed partial class SearchPage : Grid
             {
                 ("netease", await netease), ("qq", await qq), ("apple", await apple), ("kugou", await kugou),
             };
-            var who = await people;
+            var singers = await people;
             if (cts.IsCancellationRequested) return;
             var signedIn = new HashSet<string>();
             if (App.Netease.Client.LoggedIn) signedIn.Add("netease");
             if (App.Qq.LoggedIn) signedIn.Add("qq");
-            var rows = MoreSearch.Merge(lists, signedIn);
+            var rows = MoreSearch.Merge(lists, signedIn, q);
+            var who = Singer(q, singers, rows);
             if (rows.Count == 0 && failed is not null)
             {
                 _body.Children.Clear();
@@ -724,21 +725,29 @@ public sealed partial class SearchPage : Grid
         await App.Playback.NextAsync();
     }
 
-    /// <summary>The singer the query names (MacSearchPage.search): the name or an alias exactly, or a name of two or more
-    /// characters inside the query ("周杰伦 晴天").</summary>
-    private static async Task<ArtistInfo?> SingerAsync(string q, CancellationToken ct)
+    /// <summary>The singers the query may name (MacSearchPage.search): the name or an alias exactly, or a name of two or
+    /// more characters inside the query ("周杰伦 晴天").</summary>
+    private static async Task<IReadOnlyList<ArtistInfo>> SingerAsync(string q, CancellationToken ct)
     {
         try
         {
             var people = await App.Netease.SearchArtistsAsync(q, 3, ct);
             var k = Charts.Norm(q);
-            return people.FirstOrDefault(a =>
+            return people.Where(a =>
             {
                 var n = Charts.Norm(a.Name);
                 return n == k || a.Alias.Any(x => Charts.Norm(x) == k) || (n.Length >= 2 && k.Contains(n, StringComparison.Ordinal));
-            });
+            }).ToList();
         }
-        catch (Exception e) when (e is NcmException or HttpRequestException) { return null; }
+        catch (Exception e) when (e is NcmException or HttpRequestException) { return []; }
+    }
+
+    /// <summary>The singer card. When the query is the leading song's title (一路向北, 稻香), a singer named or nicknamed
+    /// after it (星小北, whose alias is 一路向北) shows only if their songs are among the first ten.</summary>
+    private static ArtistInfo? Singer(string q, IReadOnlyList<ArtistInfo> singers, IReadOnlyList<MoreSearch.Row> rows)
+    {
+        var titled = rows.Count > 0 && Charts.Norm(Charts.CoreTitle(rows[0].Song.Title)) == Charts.Norm(q);
+        return singers.FirstOrDefault(a => !titled || rows.Take(10).Any(r => BiliMatch.SameArtist(r.Song.Artist, a.Name)));
     }
 
     private void ShowResults(string q, IReadOnlyList<MoreSearch.Row> rows, ArtistInfo? who)

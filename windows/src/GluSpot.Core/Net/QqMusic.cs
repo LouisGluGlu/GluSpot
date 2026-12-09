@@ -422,7 +422,7 @@ public sealed class QqMusic
         string? best = null;
         var top = 2;
         var hits = await SearchAsync(string.Join(" ", new[] { song.Title, song.Artist }.Where(s => s.Length > 0)), ct);
-        foreach (var h in hits.Where(h => BiliMatch.SameArtist(song.Artist, h.Artist)))
+        foreach (var h in hits.Where(h => TrackMatch.SameSinger(song.Artist, h.Artist) && TrackMatch.SameVersion(song.Title, h.Title)))
         {
             var s = Charts.Score(song, h.Title, h.Artist, h.DurationMs);
             if (s > top) { best = h.Id; top = s; }
