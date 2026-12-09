@@ -744,11 +744,12 @@ public sealed partial class MainWindow : Window
             if (!Shown(e) || e.ActualWidth <= 0 || e.XamlRoot is null) continue;
             // The player page's keys are measured against the page, not the window: while it slides in it is moved
             // off by its own height, and rects taken then left its close key under the caption (no click reached it).
-            var at = Player.IsOpen
-                ? e.TransformToVisual(Player).TransformPoint(new global::Windows.Foundation.Point(Player.ActualOffset.X, Player.ActualOffset.Y))
-                : e.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            // Bounds, not a point and the size: the player page's keys are drawn scaled in a large window.
+            var own = new global::Windows.Foundation.Rect(0, 0, e.ActualWidth, e.ActualHeight);
+            var at = Player.IsOpen ? e.TransformToVisual(Player).TransformBounds(own) : e.TransformToVisual(null).TransformBounds(own);
+            if (Player.IsOpen) { at.X += Player.ActualOffset.X; at.Y += Player.ActualOffset.Y; }
             rects.Add(new global::Windows.Graphics.RectInt32((int)Math.Floor(at.X * scale), (int)Math.Floor(at.Y * scale),
-                (int)Math.Ceiling(e.ActualWidth * scale), (int)Math.Ceiling(e.ActualHeight * scale)));
+                (int)Math.Ceiling(at.Width * scale), (int)Math.Ceiling(at.Height * scale)));
         }
         _passed = rects;
         var source = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id);
@@ -756,10 +757,11 @@ public sealed partial class MainWindow : Window
         // at times, so the drag area is given as the caption itself, the keys on it passing through.
         if (_caption is { ActualWidth: > 0, XamlRoot: not null } c)
         {
-            var o = c.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+            // Bounds: the player page's drag strip is drawn scaled in a large window.
+            var o = c.TransformToVisual(null).TransformBounds(new global::Windows.Foundation.Rect(0, 0, c.ActualWidth, c.ActualHeight));
             int x = Math.Max(0, (int)Math.Floor(o.X * scale)), y = Math.Max(0, (int)Math.Floor(o.Y * scale));
             source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Caption,
-                [new global::Windows.Graphics.RectInt32(x, y, (int)Math.Ceiling(c.ActualWidth * scale), (int)Math.Ceiling(c.ActualHeight * scale))]);
+                [new global::Windows.Graphics.RectInt32(x, y, (int)Math.Ceiling(o.Width * scale), (int)Math.Ceiling(o.Height * scale))]);
         }
         source.SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, rects.ToArray());
     }

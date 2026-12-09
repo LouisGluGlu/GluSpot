@@ -113,9 +113,7 @@ public sealed partial class LyricsView : UserControl
             _view.InsertScalar("H", (float)Math.Max(1, e.NewSize.Height));
             _top.Height = e.NewSize.Height * SungAt;
             _bottom.Height = e.NewSize.Height * 0.5;
-            var size = Math.Min(40, Math.Max(24, e.NewSize.Width * 0.045));
-            // A new size restyles the rows in place: rebuilding them all flashed while the window was dragged.
-            if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
+            Fit();
             Bones();
             Follow(false);
         };
@@ -157,6 +155,29 @@ public sealed partial class LyricsView : UserControl
         }
     }
 
+    private double _zoom = 1;
+
+    /// <summary>The player page's scale for a window larger than the default one: the lyrics and their skeleton grow
+    /// with it, drawn at their size rather than stretched.</summary>
+    public double Zoom
+    {
+        get => _zoom;
+        set
+        {
+            if (Math.Abs(value - _zoom) < 0.001) return;
+            _zoom = value;
+            Fit();
+            Bones();
+        }
+    }
+
+    private void Fit()
+    {
+        var size = _zoom * Math.Min(40, Math.Max(24, ActualWidth / _zoom * 0.045));
+        // A new size restyles the rows in place: rebuilding them all flashed while the window was dragged.
+        if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
+    }
+
     public void SetLyrics(LyricSheet sheet)
     {
         var waited = _skeleton.Opacity > 0;
@@ -195,7 +216,7 @@ public sealed partial class LyricsView : UserControl
         foreach (var share in new[] { 0.72, 0.5, 0.86, 0.6, 0.78, 0.44, 0.66 })
             _skeleton.Children.Add(new Border
             {
-                Width = Math.Min(width, 620) * share, Height = _size * 0.62, CornerRadius = new CornerRadius(_size * 0.18),
+                Width = Math.Min(width, 620 * _zoom) * share, Height = _size * 0.62, CornerRadius = new CornerRadius(_size * 0.18),
                 Background = fill, HorizontalAlignment = HorizontalAlignment.Left,
             });
     }

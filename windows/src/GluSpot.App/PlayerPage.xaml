@@ -35,10 +35,13 @@
 
         <!-- Top bar: close on the left, the page's buttons in a capsule on the right; the rest drags the window. -->
         <!-- 16 from the top and the sides: the 34-high capsules (radius 17) concentric with the window's corner (33). -->
-        <Grid x:Name="TopBar" Padding="16,16,16,16" ColumnSpacing="8">
+        <!-- TopBar fades; TopBarZoom inside it is drawn at the page's scale in a large window (one element cannot both
+             fade by OpacityTransition and take a RenderTransform). -->
+        <Grid x:Name="TopBar">
             <Grid.OpacityTransition>
                 <ScalarTransition Duration="0:0:0.2" />
             </Grid.OpacityTransition>
+        <Grid x:Name="TopBarZoom" Padding="16,16,16,16" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -89,6 +92,7 @@
                 </StackPanel>
             </Border>
             </StackPanel>
+        </Grid>
         </Grid>
 
         <!-- Content: the cover column and the lyrics or the queue; the control card floats over the bottom. -->

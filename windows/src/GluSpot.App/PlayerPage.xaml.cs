@@ -50,6 +50,8 @@ public sealed partial class PlayerPage : UserControl
     public PlayerPage()
     {
         InitializeComponent();
+        Page.SizeChanged += (_, e) => Zoom(e.NewSize);
+        Side.SizeChanged += (_, _) => FitQueue();
         foreach (var e in new FrameworkElement[] { Lyrics, TopBar, Header, ControlCard }) e.SizeChanged += (_, _) => LyricEdges();
         Lyrics.LayoutUpdated += (_, _) => { if (_edgesDue) { _edgesDue = false; LyricEdges(); } };
         Header.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) => _edgesDue = true);
@@ -170,7 +172,10 @@ public sealed partial class PlayerPage : UserControl
 
         ControlCard.Children.Remove(CardContent);
         _cardGlass = Glass.Make(CardContent, 26);
-        ControlCard.Children.Add(_cardGlass);
+        // The card fades and moves (OpacityTransition, Translation); the glass inside is what is drawn scaled.
+        _cardZoom.Children.Add(_cardGlass);
+        ControlCard.Children.Add(_cardZoom);
+        _cardZoom.SizeChanged += (_, e) => ControlCard.Height = e.NewSize.Height * _k;
         Elapsed.Foreground = Remaining.Foreground = Ink.Secondary;
         QualityText.Foreground = Ink.Primary;
         QualityBadge.Background = Ink.Fill(10);
@@ -499,6 +504,50 @@ public sealed partial class PlayerPage : UserControl
         return new global::Windows.Foundation.Rect(p.X, p.Y, e.ActualWidth, e.ActualHeight);
     }
 
+    /// <summary>The page's scale: 1 up to the default window (1180 × 760), then as the window grows, at most 2.</summary>
+    private double _k = 1;
+    private const double BaseWidth = 1180, BaseHeight = 760;
+
+    /// <summary>A window larger than the default one grows the page's keys, control card, queue, title and lyrics with
+    /// it. The keys, the card and the queue are drawn scaled (vector shapes and text, sharp at any scale); the cover,
+    /// the title and the lyrics are laid out at their size.</summary>
+    private void Zoom(global::Windows.Foundation.Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0) return;
+        _k = Math.Clamp(Math.Min(size.Width / BaseWidth, size.Height / BaseHeight), 1, 2);
+        Page.RowDefinitions[0].Height = new GridLength(66 * _k);
+        TopBarZoom.HorizontalAlignment = HorizontalAlignment.Left;
+        TopBarZoom.VerticalAlignment = VerticalAlignment.Top;
+        TopBarZoom.Height = 66;
+        TopBarZoom.Width = size.Width / _k;
+        TopBarZoom.RenderTransform = new ScaleTransform { ScaleX = _k, ScaleY = _k };
+        _cardZoom.RenderTransform = new ScaleTransform { ScaleX = _k, ScaleY = _k };
+        Lyrics.Zoom = _k;
+        FitQueue();
+        Apply();
+    }
+
+    private readonly Grid _cardZoom = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+
+    /// <summary>The control card <paramref name="width"/> wide at the default size; it takes the room of its scaled glass.</summary>
+    private void CardWidth(double width)
+    {
+        _cardZoom.Width = width;
+        ControlCard.Width = width * _k;
+        if (_cardZoom.ActualHeight > 0) ControlCard.Height = _cardZoom.ActualHeight * _k;
+    }
+
+    private void FitQueue()
+    {
+        var w = Side.ActualWidth - Side.Padding.Left - Side.Padding.Right;
+        if (w <= 0 || Side.ActualHeight <= 0) return;
+        QueueList.HorizontalAlignment = HorizontalAlignment.Left;
+        QueueList.VerticalAlignment = VerticalAlignment.Top;
+        QueueList.Width = w / _k;
+        QueueList.Height = Side.ActualHeight / _k;
+        QueueList.RenderTransform = new ScaleTransform { ScaleX = _k, ScaleY = _k };
+    }
+
 
     private void OnLayout(object sender, RoutedEventArgs e) => NextLayout();
     private void OnCoverTapped(object sender, TappedRoutedEventArgs e) => NextLayout();
@@ -525,7 +574,7 @@ public sealed partial class PlayerPage : UserControl
             ShowTranslate(false);
             Grid.SetColumn(ControlCard, 0);
             Grid.SetColumnSpan(ControlCard, 2);
-            ControlCard.Width = Math.Min(560, Math.Max(280, w - 40));
+            CardWidth(Math.Min(560, Math.Max(280, (w - 40) / _k)));
             return;
         }
         Swap(_layoutIcon, layout switch { PlayerLayout.Cover => "image", PlayerLayout.Lyrics => "chatbubble-ellipses", _ => "list-outline" });
@@ -550,13 +599,13 @@ public sealed partial class PlayerPage : UserControl
             Grid.SetColumn(Side, 1);
             Grid.SetColumnSpan(Side, 1);
             Side.Margin = new Thickness(0);
-            Side.Padding = new Thickness(0, 0, layout == PlayerLayout.Queue ? 32 : 40, 0);
+            Side.Padding = new Thickness(0, 0, (layout == PlayerLayout.Queue ? 32 : 40) * _k, 0);
         }
 
         if (side && !narrow)
         {
             // The left column's cover: as large as the column allows, with the title under it.
-            var coverSide = Math.Max(160, Math.Min(w * 0.42 - 72, h - 62 - 150));
+            var coverSide = Math.Max(160, Math.Min(w * 0.42 - 72 * _k, h - (62 + 150) * _k));
             Grid.SetColumnSpan(CoverColumn, 1);
             SizeCover(coverSide);
             SetTitleAlign(center: false, coverSide);
@@ -565,13 +614,13 @@ public sealed partial class PlayerPage : UserControl
         }
         else if (!side)
         {
-            var coverSide = Math.Min(w - 80, Math.Min(h * (narrow ? 0.5 : 0.52), 520));
+            var coverSide = Math.Min(w - 80, Math.Min(h * (narrow ? 0.5 : 0.52), 520 * _k));
             Grid.SetColumnSpan(CoverColumn, 2);
             SizeCover(coverSide);
             SetTitleAlign(center: true, coverSide);
             Grid.SetColumn(ControlCard, 0);
             Grid.SetColumnSpan(ControlCard, 2);
-            CoverColumn.Margin = new Thickness(0, 0, 0, 150);
+            CoverColumn.Margin = new Thickness(0, 0, 0, 150 * _k);
         }
         else
         {
@@ -579,7 +628,7 @@ public sealed partial class PlayerPage : UserControl
             Grid.SetColumnSpan(ControlCard, 2);
         }
         if (side && !narrow) CoverColumn.Margin = new Thickness(0);
-        ControlCard.Width = Math.Min(narrow ? double.PositiveInfinity : 560, Math.Max(280, (side && !narrow ? w * 0.58 : w) - 40));
+        CardWidth(Math.Min(narrow ? double.PositiveInfinity : 560, Math.Max(280, ((side && !narrow ? w * 0.58 : w) - 40) / _k)));
         PhoneForm(narrow, side, w, h);
         if (layout == PlayerLayout.Queue) ShowQueue();
     }
@@ -606,11 +655,14 @@ public sealed partial class PlayerPage : UserControl
 
     private void PhoneForm(bool narrow, bool side, double w, double h)
     {
-        ControlCard.Margin = narrow ? new Thickness(20, 0, 20, 12) : new Thickness(20, 0, 20, 18);
+        ControlCard.Margin = narrow ? new Thickness(20, 0, 20, 12) : new Thickness(20, 0, 20, 18 * _k);
         if (_cardGlass is not null) Glass.SetRadius(_cardGlass, narrow ? 30 : 26);
         Transport.Spacing = narrow ? Math.Max(36, (ControlCard.Width - 36) / 3 - 52) : 26 * 1.4;
         Transport.Height = narrow ? 72 : 56;
-        SongTitle.FontSize = narrow ? 22 : 24;
+        SongTitle.FontSize = narrow ? 22 : 24 * _k;
+        SongArtist.FontSize = 18 * _k;
+        CoverColumn.Spacing = 18 * _k;
+        TitleBlock.Spacing = 4 * _k;
         if (!narrow || side) return;
         var card = ControlCard.ActualHeight > 0 ? ControlCard.ActualHeight + 12 : 160;
         var big = Math.Max(80, Math.Min(w - 64, h - card - 28 - 56 - 24));
@@ -658,7 +710,7 @@ public sealed partial class PlayerPage : UserControl
         var a = center ? TextAlignment.Center : TextAlignment.Left;
         SongTitle.TextAlignment = a;
         SongArtist.TextAlignment = a;
-        TitleBlock.Width = center ? Math.Max(side, 320) : side;
+        TitleBlock.Width = center ? Math.Max(side, 320 * _k) : side;
     }
 
     // Song
