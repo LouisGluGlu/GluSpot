@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Version>6.53.0</Version>
+    <!-- The installer compares GluSpot.exe's file version, as 6.52 stamped it (6.520.0.0 for 6.52, so 6.500 sorts
+         after 6.417): 6.53.0.0 would read as older than 6.52. -->
+    <FileVersion>6.530.0.0</FileVersion>
     <Product>GluSpot</Product>
     <Company>GluSpot</Company>
   </PropertyGroup>

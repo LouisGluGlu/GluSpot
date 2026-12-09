@@ -112,10 +112,35 @@ public partial class App : Application
         catch (Exception ex) { CrashLog.Write("launch", ex); throw; }
     }
 
+    private async Task ShowAfterSetupAsync(GluSpot.Windows.InstallerHandoff handoff)
+    {
+        try
+        {
+            await handoff.WaitForRevealAsync();
+            _window!.Activate();
+            // The second frame after showing is on screen; then Setup may go.
+            var frames = 0;
+            void Rendered(object? sender, object e)
+            {
+                if (++frames < 2) return;
+                Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Rendered;
+                handoff.Painted();
+                handoff.Dispose();
+            }
+            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Rendered;
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write("installer handoff", ex);
+            _window?.Activate();
+        }
+    }
+
     private void Launch()
     {
         Fonts.Start(Resources);
-        Settings = AppFolders.OpenSettings();
+        // An installed 6.52 kept its settings in a GluSpot folder inside its program folder, which 6.53 now replaces.
+        Settings = AppFolders.OpenSettings(AppContext.BaseDirectory);
         var client = new NcmClient(new DpapiCookieVault(AppFolders.NeteaseSessionFile),
             Settings.GetString("ncm.wnmcid"), Settings.GetString("ncm.deviceId"));
         // The device identity stays the same between runs, as NetEase's own clients keep it.
@@ -155,7 +180,10 @@ public partial class App : Application
         _window = Window = new MainWindow();
         ApplyTheme();
         _window.Closed += (_, _) => Playback.Dispose();
-        _window.Activate();
+        // Started by Setup: the window shows once Setup has flown to the top of the screen, and Setup closes on its
+        // first frame (InstallerHandoff).
+        if (GluSpot.Windows.InstallerHandoff.FromArguments(Environment.GetCommandLineArgs()) is { } handoff) _ = ShowAfterSetupAsync(handoff);
+        else _window.Activate();
         if (Environment.GetCommandLineArgs().Contains("--group-preview")) _ = GroupPanel.PreviewAsync(_window);
         if (Environment.GetCommandLineArgs().Contains("--corner-probe")) _ = _window.CornerProbeAsync();
         if (Environment.GetCommandLineArgs().Contains("--dj-preview")) _ = Roaming.PreviewAsync(_window);
