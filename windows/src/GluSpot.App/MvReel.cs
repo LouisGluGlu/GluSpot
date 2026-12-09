@@ -418,9 +418,11 @@ public static class MvViewer
             else if (e.Key == global::Windows.System.VirtualKey.Space) { Toggle(); e.Handled = true; }
         };
         root.Changed += (_, _) => { sheet.Width = root.Size.Width; sheet.Height = root.Size.Height; };
-        popup.IsOpen = true;
         sheet.IsTabStop = true;
-        sheet.Focus(FocusState.Programmatic);
+        // Keys reach the sheet once it can take focus, and again after a click on the picture or the card.
+        sheet.Loaded += (_, _) => sheet.Focus(FocusState.Programmatic);
+        sheet.PointerReleased += (_, _) => sheet.Focus(FocusState.Programmatic);
+        popup.IsOpen = true;
         var url = await App.Netease.MvUrlAsync(mv.Id);
         if (!popup.IsOpen) return;
         if (url is null)
