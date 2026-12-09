@@ -28,6 +28,9 @@ public sealed partial class LyricsView : UserControl
     private readonly StackPanel _stack = new();
     private readonly Border _top = new(), _bottom = new();
     private readonly List<Row> _rows = [];
+    /// <summary>While the song's lyrics are on their way: lines of no words, breathing where the lyrics will be.</summary>
+    private readonly StackPanel _skeleton = new() { IsHitTestVisible = false, Opacity = 0, VerticalAlignment = VerticalAlignment.Top };
+    private bool _loading;
     private readonly DispatcherQueueTimer _back;
     private LyricSheet _sheet = LyricSheet.Empty;
     private int _shown = -2;
@@ -93,7 +96,12 @@ public sealed partial class LyricsView : UserControl
         _stack.Children.Add(_top);
         _stack.Children.Add(_bottom);
         _scroll.Content = _stack;
-        Content = _scroll;
+        _skeleton.OpacityTransition = new ScalarTransition { Duration = TimeSpan.FromMilliseconds(260) };
+        var root = new Grid();
+        root.Children.Add(_scroll);
+        root.Children.Add(_skeleton);
+        Content = root;
+        Loaded += (_, _) => Skeleton.Breathe(_skeleton);
         _scroll.AddHandler(PointerWheelChangedEvent, new PointerEventHandler((_, _) => Browse()), true);
         _scroll.DirectManipulationStarted += (_, _) => Browse();
         _back = DispatcherQueue.GetForCurrentThread().CreateTimer();
@@ -108,6 +116,7 @@ public sealed partial class LyricsView : UserControl
             var size = Math.Min(40, Math.Max(24, e.NewSize.Width * 0.045));
             // A new size restyles the rows in place: rebuilding them all flashed while the window was dragged.
             if (Math.Abs(size - _size) > 0.5) { _size = size; Resize(); }
+            Bones();
             Follow(false);
         };
         // The ends fade as MacLyricsView's mask does (clear over the top 12 % and the bottom 10 %): each row fades
@@ -120,6 +129,7 @@ public sealed partial class LyricsView : UserControl
         if (ink == _ink) return;
         _ink = ink;
         Build();
+        Bones();
     }
 
     public bool ShowTranslation
@@ -149,10 +159,45 @@ public sealed partial class LyricsView : UserControl
 
     public void SetLyrics(LyricSheet sheet)
     {
+        var waited = _skeleton.Opacity > 0;
         _sheet = sheet;
         _shown = -2;
         Build();
         _scroll.ChangeView(null, 0, null, true);
+        Skeletal();
+        // Out of the skeleton the lines come in softly instead of replacing it at once.
+        if (waited && sheet.Lines.Count > 0) Motion.FadeIn(_stack, 320);
+    }
+
+    /// <summary>The lyrics are still being fetched: the skeleton shows while there are none.</summary>
+    public bool Waiting
+    {
+        get => _loading;
+        set { _loading = value; Skeletal(); }
+    }
+
+    private void Skeletal()
+    {
+        var on = _loading && _sheet.Lines.Count == 0;
+        if (on && _skeleton.Children.Count == 0) Bones();
+        _skeleton.Opacity = on ? 1 : 0;
+    }
+
+    /// <summary>Seven lines of differing length, the lyric size and the lyric ink, from where the sung line sits.</summary>
+    private void Bones()
+    {
+        var width = ActualWidth - 40;
+        if (width <= 0) return;
+        _skeleton.Children.Clear();
+        _skeleton.Spacing = _size * 0.95;
+        _skeleton.Margin = new Thickness(20, ActualHeight * SungAt + _size * 0.2, 20, 0);
+        var fill = new SolidColorBrush(Color.FromArgb((byte)Math.Round(Skeleton.Most * 2.55), _ink.R, _ink.G, _ink.B));
+        foreach (var share in new[] { 0.72, 0.5, 0.86, 0.6, 0.78, 0.44, 0.66 })
+            _skeleton.Children.Add(new Border
+            {
+                Width = Math.Min(width, 620) * share, Height = _size * 0.62, CornerRadius = new CornerRadius(_size * 0.18),
+                Background = fill, HorizontalAlignment = HorizontalAlignment.Left,
+            });
     }
 
     private void Build()

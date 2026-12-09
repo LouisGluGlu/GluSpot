@@ -30,6 +30,8 @@ public sealed class PlaybackService : IDisposable
     public event EventHandler? ExtrasChanged;
 
     public LyricSheet Lyrics { get; private set; } = LyricSheet.Empty;
+    /// <summary>The playing song's lyrics are still on their way (the lyric layout shows its skeleton meanwhile).</summary>
+    public bool LyricsLoading { get; private set; }
     /// <summary>The cover's album colour (颜色一, <c>Tint.Album</c>), or null before it is known.</summary>
     public Rgb? Tint { get; private set; }
     /// <summary>The cover's colours (灵动) and the 随副歌变色 plan: two colours and when the change lands.</summary>
@@ -181,9 +183,10 @@ public sealed class PlaybackService : IDisposable
         var cts = _extras = new CancellationTokenSource();
         Lyrics = LyricSheet.Empty;
         Plan = SeaPlan.Plain;
+        var voice = Dj.IsVoice(song.Id);
+        LyricsLoading = !voice;
         ExtrasChanged?.Invoke(this, EventArgs.Empty);
         var colours = CoverTint.ColoursAsync(song.ArtworkUrl, cts.Token);
-        var voice = Dj.IsVoice(song.Id);
         var chorus = voice ? Task.FromResult<int?>(null) : _api.ChorusStartMsAsync(song.Id, cts.Token);
         int? changeEnd = null;
         try
@@ -193,12 +196,20 @@ public sealed class PlaybackService : IDisposable
             var sheet = LyricSheet.Parse(await _api.LyricsAsync(song.Id, cts.Token));
             if (cts.IsCancellationRequested) return;
             Lyrics = sheet;
+            LyricsLoading = false;
             ExtrasChanged?.Invoke(this, EventArgs.Empty);
             var section = SeaClimax.LyricSection(sheet.Lines.Select(l => new SeaClimax.Line(l.StartMs, l.Text)), song.DurationMs);
             changeEnd = SeaClimax.Choose(await chorus, section, song.DurationMs);
         }
-        catch (NcmException) { }
-        catch (OperationCanceledException) { return; }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { return; }
+        // A refusal, no network or a timeout: no lyrics, and the skeleton must not wait for them.
+        catch (Exception e) when (e is NcmException or HttpRequestException or OperationCanceledException) { }
+        if (LyricsLoading)
+        {
+            // None to be had: the lyric layout gives way to the cover now, not once the colours are in.
+            LyricsLoading = false;
+            ExtrasChanged?.Invoke(this, EventArgs.Empty);
+        }
         var (pool, album) = await colours;
         if (cts.IsCancellationRequested) return;
         Tint = album;

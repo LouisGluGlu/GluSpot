@@ -420,8 +420,11 @@ public sealed partial class PlayerPage : UserControl
 
     // Layouts
 
-    /// <summary>No lyrics: 专辑外歌词 shows the cover instead, and button one toggles 仅专辑封面 ↔ 播放列表.</summary>
-    private PlayerLayout Effective => _layout == PlayerLayout.Lyrics && (_smoking ? _sheet! : App.Playback.Lyrics).Lines.Count == 0 ? PlayerLayout.Cover : _layout;
+    /// <summary>No lyrics: 专辑外歌词 shows the cover instead, and button one toggles 仅专辑封面 ↔ 播放列表. While they are
+    /// still on their way it stays, with the lyrics' skeleton.</summary>
+    private PlayerLayout Effective => _layout == PlayerLayout.Lyrics && !HasLyrics ? PlayerLayout.Cover : _layout;
+
+    private bool HasLyrics => _smoking ? _sheet!.Lines.Count > 0 : App.Playback.Lyrics.Lines.Count > 0 || App.Playback.LyricsLoading;
     /// <summary>The walk-through shows made-up lyrics with no song playing.</summary>
     private bool _smoking;
 
@@ -429,7 +432,7 @@ public sealed partial class PlayerPage : UserControl
     {
         // In 专辑块 button one returns to the layout.
         if (_wall) { Wall.GoBack(); return; }
-        var lyrics = App.Playback.Lyrics.Lines.Count > 0;
+        var lyrics = HasLyrics;
         _layout = Effective switch
         {
             PlayerLayout.Cover => lyrics ? PlayerLayout.Lyrics : PlayerLayout.Queue,
@@ -857,6 +860,7 @@ public sealed partial class PlayerPage : UserControl
             _sheet = App.Playback.Lyrics;
             Lyrics.SetLyrics(_sheet);
         }
+        Lyrics.Waiting = !_smoking && App.Playback.LyricsLoading;
         Apply();
     }
 

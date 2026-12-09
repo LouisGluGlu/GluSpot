@@ -721,21 +721,32 @@ public sealed partial class SkeletonRows : Grid
             var s = count < 4 ? 40 : 84;
             Children.Add(new CatLoader { Width = s, Height = s, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, count < 4 ? 24 : 150, 0, 0) });
         }
-        Loaded += (_, _) => Breathe();
+        // Only the placeholders breathe; the cat over them stays as it is.
+        Loaded += (_, _) => Skeleton.Breathe(col);
     }
 
-    private static Border Bone(double w, double h, double r) => new() { Width = w, Height = h, CornerRadius = new CornerRadius(r), Background = Ink.Fill(9) };
+    private static Border Bone(double w, double h, double r) => new() { Width = w, Height = h, CornerRadius = new CornerRadius(r), Background = Ink.Fill(Skeleton.Most) };
+}
 
-    private void Breathe()
+/// <summary>The breathing of a resting shape (Skeleton): its fill goes from 3 % to 11 % of the ink and back, on a sine,
+/// once every 1.75 s (0.07 + 0.04·sin(3.6 t)). Shapes are filled at 11 %; this moves their opacity.</summary>
+public static class Skeleton
+{
+    public const int Most = 11;
+    private const float Least = 3f / Most;
+
+    public static void Breathe(UIElement e)
     {
-        var a = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread().CreateScalarKeyFrameAnimation();
+        var c = Microsoft.UI.Xaml.Media.CompositionTarget.GetCompositorForCurrentThread();
+        var sine = c.CreateCubicBezierEasingFunction(new System.Numerics.Vector2(0.37f, 0), new System.Numerics.Vector2(0.63f, 1));
+        var a = c.CreateScalarKeyFrameAnimation();
         a.InsertKeyFrame(0, 1);
-        a.InsertKeyFrame(0.5f, 0.6f);
-        a.InsertKeyFrame(1, 1);
-        a.Duration = TimeSpan.FromSeconds(1.75);
+        a.InsertKeyFrame(0.5f, Least, sine);
+        a.InsertKeyFrame(1, 1, sine);
+        a.Duration = TimeSpan.FromSeconds(2 * Math.PI / 3.6);
         a.IterationBehavior = AnimationIterationBehavior.Forever;
         a.Target = "Opacity";
-        StartAnimation(a);
+        e.StartAnimation(a);
     }
 }
 
