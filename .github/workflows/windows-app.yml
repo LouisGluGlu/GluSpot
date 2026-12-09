@@ -38,7 +38,7 @@ jobs:
           $bytes = (Get-ChildItem ../artifacts/GluSpot-win-x64 -Recurse -File | Measure-Object Length -Sum).Sum
           "Published folder: {0:N1} MB" -f ($bytes / 1MB) | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
 
-      - name: Smoke test (start the app, keep it 45 s)
+      - name: Smoke test (start the app, run its walk-through)
         shell: pwsh
         run: |
           function Note($t) { $one = ($t -replace "`r?`n", ' | '); if ($one.Length -gt 3000) { $one = $one.Substring(0, 3000) }; "::warning::$one" }
@@ -46,9 +46,17 @@ jobs:
           Note ("Files: " + ((Get-ChildItem $dir -Filter *.pri | ForEach-Object Name) -join ', ') + " / xbf: " + (Get-ChildItem $dir -Recurse -Filter *.xbf).Count)
           $start = Get-Date
           $p = Start-Process "$dir/GluSpot.exe" -ArgumentList '--smoke' -PassThru
-          Start-Sleep -Seconds 80
+          # Wait for the walk-through to finish rather than a fixed time: it grew past 80 s with a cold start of
+          # about 40 s on the runner, and the app was closed a few seconds short of its last step.
+          $log = Join-Path $env:LOCALAPPDATA 'GluSpot\crash.log'
+          $deadline = (Get-Date).AddSeconds(180)
+          while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern 'walk-through finished' -Quiet)) { Start-Sleep -Seconds 3; break }
+            Start-Sleep -Seconds 2
+          }
           $alive = -not $p.HasExited
-          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for 80 s." }
+          $took = [int]((Get-Date) - $start).TotalSeconds
+          if ($alive) { Stop-Process -Id $p.Id -Force; Note "App started and stayed up for $took s." }
           else { Note ("App exited early with code {0} (0x{0:X8})." -f $p.ExitCode) }
           $log = Join-Path $env:LOCALAPPDATA 'GluSpot\crash.log'
           if (Test-Path $log) { Note ("crash.log: " + (Get-Content $log -Raw)) }
