@@ -209,8 +209,8 @@ struct RootView: View {
     }
 
     /// The play bar; the player page grows out of where it is.
-    private func miniBar(chrome: Bool) -> some View {
-        MiniPlayer(chrome: chrome) { showPlayer(true) }
+    private func miniBar(chrome: Bool, inner: Bool = false) -> some View {
+        MiniPlayer(chrome: chrome, inner: inner) { showPlayer(true) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { barFrame = $0 }
     }
 
@@ -249,26 +249,29 @@ struct RootView: View {
     }
 
     /// 合并: the same two rows in one glass with no gap between them; folds as 上下分布 does, into one capsule.
+    /// The play bar keeps a frame of its own inside it, in the bar's 外观 (玻璃 / 纯色, the water). With nothing
+    /// playing the glass folds into a ball around the chosen tab's icon.
     private func mergedBars(_ full: CGFloat) -> some View {
         let f = bars.fold, playing = player.current != nil
         let mix = { (a: CGFloat, b: CGFloat) -> CGFloat in a + (b - a) * f }
         let tabsW = wide && playing ? min(full * 0.42, 380) : full
         let height = wide || !playing ? mix(64, 56) : mix(124, 56)
         let lead = wide ? mix(tabsW, 56) : mix(0, 56)
+        let inset: CGFloat = 4
         return ZStack(alignment: .bottomLeading) {
             tabsPiece(f, width: tabsW, size: 56) { bars.settle(0) }
                 .frame(width: mix(tabsW, 56), height: mix(64, 56))
                 .clipShape(.capsule)
             if playing {
-                miniBar(chrome: false)
-                    .frame(width: max(56, full - lead), height: wide ? mix(64, 56) : mix(60, 56))
-                    .padding(.leading, lead)
-                    .padding(.bottom, wide ? 0 : mix(64, 0))
+                miniBar(chrome: false, inner: true)
+                    .frame(width: max(48, full - lead - inset * 2), height: (wide ? mix(64, 56) : mix(60, 56)) - inset * 2)
+                    .padding(.leading, lead + inset)
+                    .padding(.bottom, (wide ? 0 : mix(64, 0)) + inset)
                     .transition(.opacity)
             }
         }
-        .frame(width: full, height: height, alignment: .bottomLeading)
-        .modifier(BarChrome(shape: RoundedRectangle(cornerRadius: wide || !playing ? height / 2 : mix(30, 28), style: .continuous)))
+        .frame(width: playing ? full : mix(full, 56), height: height, alignment: .bottomLeading)
+        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: wide || !playing ? height / 2 : mix(30, 28), style: .continuous))
     }
 
     /// 单行紧凑: one row, one side open at a time. Tapping the closed side opens it and closes the other: the tabs
@@ -291,7 +294,7 @@ struct RootView: View {
                         .opacity(k).allowsHitTesting(k > 0.5)
                     if let s = player.current {
                         Button { Haptics.tick(); withAnimation(.compose(0.62, 340)) { musicSide = true } } label: {
-                            Cover(url: s.artworkUrl, px: 150, radius: 21).frame(width: 42, height: 42).padding(9).contentShape(.circle)
+                            TurningCover(url: s.artworkUrl).frame(width: 42, height: 42).padding(9).contentShape(.circle)
                         }
                         .buttonStyle(.plain)
                         .opacity(1 - k).allowsHitTesting(k < 0.5)
@@ -453,9 +456,21 @@ struct BarChrome<S: Shape>: ViewModifier {
     @AppStorage("island.solid") private var solid = false
     let shape: S
     var on = true
+    /// A frame inside a glass the bars share (合并): the 外观 without a second glass, and a hairline edge.
+    var inner = false
 
     func body(content: Content) -> some View {
-        if on {
+        if on && inner {
+            content
+                .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
+                .background {
+                    if solid { shape.fill(solidField.map { Color($0.color) } ?? .black) }
+                    else if model.background.solidFamily { Ripple(color: water, theme: base, moving: player.playing && !model.playerUp).clipShape(shape) }
+                    else { shape.fill(Color(base.mixed(model.coverTint ?? base, 0.32)).opacity(0.55)) }
+                }
+                .overlay { if !solid { shape.stroke(.primary.opacity(0.1), lineWidth: 0.5) } }
+                .animation(.easeInOut(duration: 0.9), value: model.coverTint)
+        } else if on {
             content
                 .foregroundStyle(solidField.map { $0.ink == .white ? Color.white : Color.black } ?? (solid ? .white : .primary))
                 .background {
@@ -485,6 +500,8 @@ struct MiniPlayer: View {
     @Environment(Player.self) private var player
     /// Its own capsule; without, it sits in a glass the bars share (合并, 单行紧凑).
     var chrome = true
+    /// In 合并: a frame of its own inside the shared glass, in the bar's 外观.
+    var inner = false
     let open: () -> Void
     @State private var strip: CGFloat = 0
     @State private var axis = 0
@@ -521,7 +538,7 @@ struct MiniPlayer: View {
         .font(.system(size: 19))
         .buttonStyle(PressGlow())
         .padding(.horizontal, 11)
-        .modifier(BarChrome(shape: Capsule(), on: chrome))
+        .modifier(BarChrome(shape: Capsule(), on: chrome || inner, inner: inner))
         // The bar itself gives: it leans and stretches after the finger, and swells under it.
         .scaleEffect(x: (held ? 1.02 : 1) + abs(strip) / 6000, y: (held ? 1.035 : 1) - abs(strip) / 9000)
         .offset(x: axis == 1 ? strip * 0.05 : 0, y: lift)
@@ -592,6 +609,25 @@ struct MiniPlayer: View {
                     if next { player.next() } else { player.skipBack() }
                 }
             }
+    }
+}
+
+/// The song's cover as a record: it turns while playing (once in twelve seconds) and stops where it is.
+struct TurningCover: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Player.self) private var player
+    let url: String
+    @State private var turned = 0.0
+    @State private var since: Date?
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: nil, paused: since == nil || model.playerUp)) { t in
+            Cover(url: url, px: 150, radius: 21)
+                .rotationEffect(.degrees(turned + (since.map { t.date.timeIntervalSince($0) * 30 } ?? 0)))
+        }
+        .onChange(of: player.playing, initial: true) { _, on in
+            if on { since = Date() } else if let s = since { turned += Date().timeIntervalSince(s) * 30; since = nil }
+        }
     }
 }
 
