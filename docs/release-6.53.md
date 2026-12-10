@@ -2,6 +2,8 @@
 
 > 卡片首页伸展到更自由的尺度，撤回歌单时封面从垃圾桶里逐张飞回；顶部岛与播放条添上「纯色」质感，Mac 也能自己认出刘海，并补齐了全套应用图标。
 
+> **2026-12-09 iOS、macOS 与 Android 安装包更新（iOS / macOS `90bedbd` build 6，Android `8d7effa`）：** 底栏「合并」排布：没在放歌时，下滑收起变成一个圆球，不再左边有图标、右边一整条空白；播放条在合并的玻璃里有自己的小内框，显示所选的播放条外观（玻璃、纯色或水波）。「单行紧凑」排布：播放条收成封面时，播放中封面会像唱片一样转动。Android 同时带上 iOS 6.53 build 5 的全部更新（自定义音源、播放顺序、「无」背景、MiSans 歌词字体、网易云网页登录），登录信息改用系统密钥加密保存，并保留此前的搜索排序修复。iOS 为 `GluSpot-6.53-ios-unsigned-90bedbd.ipa`，macOS 为 `GluSpot-6.53-macos-arm64-90bedbd.dmg`，Android 为 `GluSpot-6.53-android-arm64-8d7effa.apk`（版本号仍为 6.53（656），同一签名，可直接覆盖安装）。
+
 > **2026-12-09 iOS 与 macOS 安装包更新（`938d66d`，build 5）：** 新增「自定义音源」，取代内置的哔哩哔哩补全：可以添加自己有权使用的音源脚本（例如连接自己的 Subsonic / Navidrome 服务器），网易云和 QQ 音乐放不了的歌按歌名、歌手和时长匹配后播放，「音源智能匹配」默认关闭，GluSpot 不提供任何音源。播放页新增播放顺序（列表循环、随机播放、单曲循环）；背景样式新增「无」；iOS 底栏可选上下分布、合并或单行紧凑，并可固定；歌词与译文改用 MiSans 字体（「关于」中附授权协议）；网易云登录新增官方「网页登录」。iOS 为 `GluSpot-6.53-ios-unsigned-938d66d.ipa`，macOS 为 `GluSpot-6.53-macos-arm64-938d66d.dmg`，可直接覆盖安装；原内置哔哩哔哩的登录会被清除。
 
 > **2026-12-09 iOS 与 macOS 安装包更新（`b74e7ed`，build 3）：** 搜索排序与 Windows、Android 采用同一套规则：在多个平台都靠前的原唱排在最前，不再被翻唱、「××版」或同名歌手挤到后面（如「一路向北」不再显示歌手「星小北」）；点播其他平台的歌时只认同一歌手、同一版本。另修复部分英文逐字歌词单词连成一串（例如 Michael Jackson《Liberian Girl》），与 Windows、Android 一致。iOS 为 `GluSpot-6.53-ios-unsigned-b74e7ed.ipa`，macOS 为 `GluSpot-6.53-macos-arm64-b74e7ed.dmg`，可直接覆盖安装。
@@ -12,8 +14,8 @@
 
 | 平台 | 版本号 |
 |---|---|
-| macOS（SwiftUI 原生） | 6.53，build 5 |
-| iOS（SwiftUI 原生） | 6.53，build 5 |
+| macOS（SwiftUI 原生） | 6.53，build 6 |
+| iOS（SwiftUI 原生） | 6.53，build 6 |
 | Android（Kotlin + Compose） | versionName 6.53，versionCode 656 |
 
 Windows 本次不发版，继续使用 [6.52](https://github.com/LouisGluGlu/GluSpot/releases/tag/v6.52)（对齐建议见 [win-sync-6.53.md](win-sync-6.53.md)）。
