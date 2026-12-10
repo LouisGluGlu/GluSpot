@@ -70,7 +70,7 @@ export function Hero({ releases, ready, motion }) {
           <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>四端原生新版齐聚 · Windows · macOS · iOS · Android</span>
         </a>
         <h1 id="hero-title"><span className="line"><span>音乐，</span></span><span className="line"><span>随心而动。</span></span></h1>
-        <p className="hero-sub">一个开源、独立打造的跨平台音乐播放器。一次搜索连起多个在线曲库，缺源自动补上；播放页随封面与副歌换色，歌词逐字亮起；在桌面端，它安静停在屏幕顶缘，陪你听歌从不打扰。</p>
+        <p className="hero-sub">一个开源、独立打造的跨平台音乐播放器。一次搜索连起多个在线曲库，放不了的歌可由你自己的音源补上；播放页随封面与副歌换色，歌词逐字亮起；在桌面端，它安静停在屏幕顶缘，陪你听歌从不打扰。</p>
         <div className="hero-actions">
           <a ref={primary} className="btn primary" href="#download">免费下载<ArrowDown size={17} /></a>
           <a ref={ghost} className="btn ghost" href="#what">了解它<ArrowDown size={17} /></a>
@@ -233,7 +233,7 @@ function Feature({ id, eyebrow, title, text, points, children }) {
 export function SourcesSection() {
   return <Feature id="sources" eyebrow="源 · 搜索与播放" title={<>一次搜索，<br />多源同查。</>}
     text="同时查遍多个在线曲库（香港区曲库自动转简体），同一首歌合为一行。点下播放，GluSpot 按清晰顺位替你挑出最合适的那一条。"
-    points={["不登录就能搜；登录后解锁完整播放、收藏与歌单同步", "补全音源严格核对歌手，拿不准宁可不放", "实际音质与来源明明白白写在播放页，随时切换"]}>
+    points={["不登录就能搜；登录后解锁完整播放、收藏与歌单同步", "自定义音源：添加你有权使用的音源（如自己的 Navidrome），严格核对歌手，拿不准宁可不放；GluSpot 不内置任何第三方音源", "实际音质与来源明明白白写在播放页，随时切换"]}>
     <SourcesDemo />
   </Feature>;
 }

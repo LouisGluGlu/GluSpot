@@ -39,7 +39,7 @@ export function SourcesDemo() {
   const steps = [
     { title: "已登录平台里能放的版本", text: "优先用你登录过的在线音乐平台，整首可放就直接播放。", state: direct ? "used" : "skipped",
       why: scenario === "guest" ? "未登录任何平台" : scenario === "trial" ? "这首只有试听片段" : "整首可放" },
-    { title: "补全音源", text: "放不了或只有试听时，到补全音源里找同一首：歌手必须对得上，拿不准就不放。", state: direct ? "idle" : "used",
+    { title: "自定义音源", text: "放不了或只有试听时，到你自己添加的音源里找同一首：歌手必须对得上，拿不准就不放。", state: direct ? "idle" : "used",
       why: direct ? "不需要" : "找到同一首，歌手一致" },
     { title: "挑音质最高的音轨", text: "同一首有多个音轨时选最好的那条；播放页里随时可以换。", state: "used", why: "已选" },
   ];
@@ -80,7 +80,7 @@ export function SourcesDemo() {
           <span><b>{step.title}</b><small>{step.text}</small><em>{step.why}</em></span>
         </li>)}
       </ol>
-      <p className="order-result"><ArrowRight size={16} weight="bold" />{song ? `播放「${song.title}」· 来自${direct ? "已登录平台" : "补全音源"} · 最高音质` : "—"}</p>
+      <p className="order-result"><ArrowRight size={16} weight="bold" />{song ? `播放「${song.title}」· 来自${direct ? "已登录平台" : "自定义音源"} · 最高音质` : "—"}</p>
     </div>
   </div>;
 }
