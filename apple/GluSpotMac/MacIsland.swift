@@ -778,7 +778,7 @@ struct MacIslandView: View {
     /// The theme colour, mixed by the same rule as the library and the player page (颜色一 with 随副歌变色);
     /// the system surface without a cover.
     private var field: SeaField? {
-        guard !blackTop, let tint = player.tint else { return nil }
+        guard !blackTop, let tint = model.coverTint else { return nil }
         guard model.background == .sea, player.plan.first != nil else { return Tint.render(tint, dark: scheme == .dark, mix: model.mix) }
         // 随副歌变色: the island turns with the page, from the first colour to the chorus colour.
         let pair = player.plan.pair(dark: scheme == .dark, mix: model.mix), k = player.plan.covered(player.positionMs)
@@ -911,7 +911,7 @@ struct MacIslandView: View {
     }
 
     private var pigment: Color {
-        let c = NSColor(Color(player.tint ?? Rgb(r: 0.56, g: 0.56, b: 0.58))).usingColorSpace(.deviceRGB) ?? .gray
+        let c = NSColor(Color(model.coverTint ?? Rgb(r: 0.56, g: 0.56, b: 0.58))).usingColorSpace(.deviceRGB) ?? .gray
         var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
         return Color(hue: h, saturation: min(s, 0.75), brightness: max(0.82, b))

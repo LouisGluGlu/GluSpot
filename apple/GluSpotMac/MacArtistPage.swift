@@ -175,7 +175,7 @@ struct MacArtistPage: View {
     }
 
     @ViewBuilder private func mvs(_ d: ArtistData) -> some View {
-        title("MV · \(d.mvs.count)")
+        title("MV · \(d.mvs.count) · 来源：网易云音乐")
         ScrollView(.horizontal, showsIndicators: false) {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(d.mvs) { mv in
@@ -237,7 +237,7 @@ private struct MacArtistHeader: View {
 
     var body: some View {
         let still = data.head?.cover ?? ""
-        let own = data.names.isDisjoint(with: (player.current?.artist ?? "").split(whereSeparator: { "/,、&".contains($0) }).map { BiliMatch.norm(String($0)) })
+        let own = data.names.isDisjoint(with: (player.current?.artist ?? "").split(whereSeparator: { "/,、&".contains($0) }).map { SourceMatch.norm(String($0)) })
             ? nil : MvMatch.of(player.current?.title ?? "", data.mvs)
         Color.clear
             .overlay { CoverImage(url: still.isEmpty ? data.info?.avatar ?? "" : still, px: 1000, radius: 0) }
@@ -417,7 +417,7 @@ private struct MacMvViewer: View {
             HStack(spacing: 10) {
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 32, height: 32) }
                     .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).keyboardShortcut(.cancelAction)
-                Text(mv.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) { Text(mv.name).font(.system(size: 15, weight: .semibold)).lineLimit(1); Text("来源：网易云音乐").font(.system(size: 11)).opacity(0.7) }
             }
             .foregroundStyle(.white).padding(12)
         }

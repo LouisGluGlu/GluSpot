@@ -1,35 +1,44 @@
 import SwiftUI
 
-/// How far the bars are folded, 0 open to 1 folded, led by the page's scrolling (Android FoldTracker.kt).
+/// Whether the bars are folded, 0 open or 1 folded (Android FoldTracker.kt). A scroll only decides: once a finger
+/// has carried the page far enough one way, the bars fold or open whole on a spring, so they never rest half way.
 @MainActor @Observable
 final class Bars {
+    /// 0 or 1 at rest; in between only while the spring runs.
     private(set) var fold: CGFloat = 0
     /// A page is being edited: the bars make way.
     var away = false
+    /// 固定底栏 (or 单行紧凑): scrolling leaves the bars open.
+    var pinned = false { didSet { if pinned { settle(0) } } }
     @ObservationIgnored private var travelled: CGFloat = 0
-    @ObservationIgnored private var leading = false
     @ObservationIgnored private var heading = 0
-    @ObservationIgnored private let slop: CGFloat = 14
-    @ObservationIgnored private let range: CGFloat
+    @ObservationIgnored private let reach: CGFloat
 
-    init(range: CGFloat = 110) { self.range = range }
+    /// `reach`: how far one steady way decides it; a wavering finger never gets there.
+    init(reach: CGFloat = 36) { self.reach = reach }
+
+    private var folded: Bool { fold >= 0.5 }
 
     /// `dy`: how far the page moved on (down the page is positive).
     func scrolled(_ dy: CGFloat, atEnd: Bool) {
-        if dy == 0 { return }
+        if dy == 0 || pinned { return }
         let way = dy > 0 ? 1 : -1
-        if way != heading { heading = way; travelled = 0; leading = false }
+        if way != heading { heading = way; travelled = 0 }
         travelled += abs(dy)
-        if !leading { if travelled >= slop { leading = true }; return }
+        // Running into the end of the page does not fold.
         if atEnd, way == 1 { return }
-        fold = min(1, max(0, fold + CGFloat(way) * abs(dy) / range))
+        guard travelled >= reach else { return }
+        if way == 1, !folded { settle(1) } else if way == -1, folded { settle(0) }
     }
 
-    func rest(atTop: Bool, atEnd: Bool) { settle(atTop || atEnd || fold < 0.45 ? 0 : 1) }
+    /// The scroll came to rest: at either end of the page the bars are open.
+    func rest(atTop: Bool, atEnd: Bool) {
+        travelled = 0
+        if atTop || atEnd { settle(0) }
+    }
 
     func settle(_ to: CGFloat) {
         travelled = 0
-        leading = false
         if fold != to { withAnimation(.compose(0.62, 300)) { fold = to } }
     }
 }
@@ -37,6 +46,7 @@ final class Bars {
 private struct BarsPage: ViewModifier {
     @Environment(Bars.self) private var bars
     @Environment(Player.self) private var player
+    @Environment(AppModel.self) private var model
     private struct Seen: Equatable { var y: CGFloat, atTop: Bool, atEnd: Bool, past: Bool }
     @State private var pulling = false
     @State private var seen = Seen(y: 0, atTop: true, atEnd: false, past: false)
@@ -45,7 +55,7 @@ private struct BarsPage: ViewModifier {
         content
             .scrollContentBackground(.hidden)
             .containerBackground(.clear, for: .navigation)
-            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: player.current == nil ? 88 : 164) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: room) }
             .onScrollGeometryChange(for: Seen.self) { g in
                 let y = g.contentOffset.y + g.contentInsets.top
                 let room = g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height
@@ -61,6 +71,14 @@ private struct BarsPage: ViewModifier {
                 pulling = phase == .interacting || phase == .decelerating
                 if phase == .idle { bars.rest(atTop: seen.atTop, atEnd: seen.atEnd) }
             }
+    }
+}
+
+private extension BarsPage {
+    /// What the bars cover at the bottom of the page.
+    var room: CGFloat {
+        guard player.current != nil else { return 88 }
+        switch model.barLayout { case .split: return 164; case .merged: return 148; case .compact: return 84 }
     }
 }
 

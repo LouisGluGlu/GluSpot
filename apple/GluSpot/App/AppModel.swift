@@ -3,9 +3,9 @@ import Observation
 import SwiftUI
 
 enum Platform: String, Identifiable {
-    case netease, qq, bili
+    case netease, qq
     var id: String { rawValue }
-    var label: String { self == .netease ? "网易云音乐" : self == .qq ? "QQ 音乐" : "哔哩哔哩" }
+    var label: String { self == .netease ? "网易云音乐" : "QQ 音乐" }
 }
 
 enum ThemeMode: String, CaseIterable, Identifiable {
@@ -17,11 +17,41 @@ enum ThemeMode: String, CaseIterable, Identifiable {
 
 enum Background: String {
     case sea = "sea_level", solid = "solid_album", dynamic
+    /// 无: plain #101114 / #F7F7F5, no cover colour anywhere (library, play bar, player page), no chorus change.
+    case none
     /// 纯色 in either form: with 随副歌变色 it is the sea.
-    var solidFamily: Bool { self != .dynamic }
+    var solidFamily: Bool { self == .sea || self == .solid }
+
+    /// 背景样式 as the pickers show it.
+    enum Family: String, CaseIterable, Identifiable { case solid = "纯色", dynamic = "灵动", none = "无"; var id: Self { self } }
+    var family: Family { switch self { case .sea, .solid: .solid; case .dynamic: .dynamic; case .none: .none } }
+    /// The style a picker moves to: 纯色 starts with 随副歌变色 on, as before.
+    func with(_ f: Family) -> Background {
+        guard f != family else { return self }
+        switch f { case .solid: return .sea; case .dynamic: return .dynamic; case .none: return .none }
+    }
     static func stored() -> Background {
         if let s = UserDefaults.standard.string(forKey: "backgroundStyle") { return Background(rawValue: s) ?? .sea }
         return UserDefaults.standard.object(forKey: "seaChange") as? Bool ?? true ? .sea : .solid
+    }
+}
+
+/// 底栏排布: how the tab bar and the play bar share the bottom of the screen.
+enum BarLayout: String, CaseIterable, Identifiable {
+    /// 上下分布: two glasses, the play bar over the tab bar.
+    case split
+    /// 合并: the same two rows in one glass, closer together.
+    case merged
+    /// 单行紧凑: one row, tabs on the left and the play bar on the right, one of them open at a time.
+    case compact
+    var id: Self { self }
+    var label: String { switch self { case .split: "上下分布"; case .merged: "合并"; case .compact: "单行紧凑" } }
+    var note: String {
+        switch self {
+        case .split: "播放条和标签栏是上下两块玻璃"
+        case .merged: "播放条和标签栏放在同一块玻璃里，更紧凑"
+        case .compact: "一行：左边标签栏，右边播放条，点哪边展开哪边"
+        }
     }
 }
 
@@ -41,7 +71,7 @@ final class AppModel {
     @ObservationIgnored let client = NcmClient()
     @ObservationIgnored let api: NeteaseApi
     @ObservationIgnored let qq = QqMusic()
-    @ObservationIgnored let bili = Bilibili()
+    let providers = ProviderStore()
     let player: Player
     let gs = GsStore(file: URL.applicationSupportDirectory.appending(path: "playlists.json"))
     let undo = UndoLog(file: URL.applicationSupportDirectory.appending(path: "undo.json"))
@@ -57,10 +87,7 @@ final class AppModel {
     /// cover, albums (its songs stacked) or mix.
     var plCover = UserDefaults.standard.string(forKey: "pl.cover") ?? "cover" { didSet { UserDefaults.standard.set(plCover, forKey: "pl.cover") } }
     var qqAccount: Account?
-    var biliAccount: BiliAccount?
     private(set) var qqPlaylists: [Playlist] = []
-    /// 补全音源: a matching Bilibili upload when no platform can play a song.
-    var biliFallback = UserDefaults.standard.bool(forKey: "biliFallback") { didSet { UserDefaults.standard.set(biliFallback, forKey: "biliFallback") } }
 
     private(set) var account: Account?
     private(set) var playlists: [Playlist] = []
@@ -97,8 +124,16 @@ final class AppModel {
     var showTranslation = UserDefaults.standard.object(forKey: "translation") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showTranslation, forKey: "translation") }
     }
-    /// Stored with the desktop's names: sea_level, solid_album, dynamic.
+    /// Stored with the desktop's names: sea_level, solid_album, dynamic, none.
     var background = Background.stored() { didSet { UserDefaults.standard.set(background.rawValue, forKey: "backgroundStyle") } }
+    /// The cover's colour for everything that takes it; nothing under 无.
+    var coverTint: Rgb? { background == .none ? nil : player.tint }
+    /// 配色 跟随封面: the cover's colour (nothing under 无).
+    var followAccent: Rgb? { accentMode == "follow" ? coverTint : nil }
+    /// 配色 跟随封面 under 无: near-black on light; a mid grey on dark, since prominent buttons keep white labels.
+    func neutralAccent(dark: Bool) -> Rgb? {
+        accentMode == "follow" && background == .none ? Rgb(hex: dark ? 0x7A7A80 : 0x1C1C1E) : nil
+    }
     /// 纯色: how much of the theme's black (dark) or white (light) goes into the cover colour.
     var solidMix = UserDefaults.standard.object(forKey: "solidMix") as? Double ?? 0.4 {
         didSet { UserDefaults.standard.set(solidMix, forKey: "solidMix") }
@@ -113,10 +148,16 @@ final class AppModel {
     /// 显示歌词: the play bar's second row is the line being sung.
     var barLyrics = UserDefaults.standard.bool(forKey: "barLyrics") { didSet { UserDefaults.standard.set(barLyrics, forKey: "barLyrics") } }
     var haptics = Haptics.level { didSet { Haptics.level = haptics } }
+    var barLayout = BarLayout(rawValue: UserDefaults.standard.string(forKey: "bars.layout") ?? "") ?? .split {
+        didSet { UserDefaults.standard.set(barLayout.rawValue, forKey: "bars.layout") }
+    }
+    /// 固定底栏: scrolling no longer folds the bars (单行紧凑 never folds).
+    var barsPinned = UserDefaults.standard.bool(forKey: "bars.pinned") { didSet { UserDefaults.standard.set(barsPinned, forKey: "bars.pinned") } }
 
     init() {
         api = NeteaseApi(client: client)
-        player = Player(api: api, streams: Streams(api: api, qq: qq, bili: bili))
+        Self.dropBilibili()
+        player = Player(api: api, streams: Streams(api: api, qq: qq, providers: providers))
         sync = PlatformSync(api: api, qq: qq)
         importer = ImportCenter(self)
         sleep.attach(player)
@@ -127,7 +168,6 @@ final class AppModel {
         ready = true
         if await qq.loggedIn { qqAccount = await qq.account() }
         await refresh()
-        biliAccount = await bili.account()
     }
 
     func refresh() async {
@@ -155,6 +195,15 @@ final class AppModel {
         Task { await refresh() }
     }
 
+    /// 网页登录 handed over the page's session; it is kept only if NetEase answers with an account for it.
+    func webSignedIn(_ cookies: [String: String]) async -> Bool {
+        await client.adoptWebSession(cookies)
+        guard await client.loggedIn, let a = try? await api.account() else { await client.clearSession(); return false }
+        account = a
+        await loggedIn()
+        return true
+    }
+
     func logout() async {
         player.stop()
         await client.clearSession()
@@ -169,6 +218,7 @@ final class AppModel {
 
     /// A page another page (or the player) asks for, opened over the tab.
     var route: Route?
+    /// The player page covers the library: from the moment it starts to open until it has fully closed.
     var playerUp = false
     func open(_ r: Route) { route = r }
 
@@ -244,7 +294,14 @@ final class AppModel {
     }
 
     func logoutQq() async { await qq.logout(); qqAccount = nil; qqPlaylists = [] }
-    func logoutBili() async { await bili.logout(); biliAccount = nil }
+
+    /// 6.54 took the built-in Bilibili source out: its session goes, and 补全音源 does not become
+    /// 音源智能匹配 (that starts off, as there are no providers yet).
+    private static func dropBilibili() {
+        guard UserDefaults.standard.object(forKey: "biliFallback") != nil || SecureStore.read("bilibili") != nil else { return }
+        SecureStore.delete("bilibili")
+        UserDefaults.standard.removeObject(forKey: "biliFallback")
+    }
 
     func tracks(_ id: String) async throws -> [Song] { QqSong.isQq(id) ? try await qq.playlistTracks(id) : try await api.playlistTracks(id) }
 

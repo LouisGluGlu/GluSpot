@@ -21,9 +21,9 @@ struct MacRootView: View {
     /// The library takes the cover's colour, as on the phone.
     private var base: Rgb {
         let plain = dark ? Ambient.darkBase : Ambient.lightBase
-        guard player.current != nil, let tint = player.tint else { return plain }
+        guard player.current != nil, let tint = model.coverTint else { return plain }
         switch model.background {
-        case .dynamic: return plain
+        case .dynamic, .none: return plain
         case .solid: return Tint.solidSurface(tint, dark: dark, mix: model.mix)
         case .sea: return player.plan.pair(dark: dark, mix: model.mix).before.color
         }
@@ -32,7 +32,7 @@ struct MacRootView: View {
     var body: some View {
         @Bindable var model = model
         let base = base
-        let accent = Color(Tint.accent((model.accentMode == "follow" ? player.tint : nil) ?? macRgb(model.accentColor), base: base, dark: dark))
+        let accent = Color(model.neutralAccent(dark: dark) ?? Tint.accent(model.followAccent ?? macRgb(model.accentColor), base: base, dark: dark))
         ZStack {
             Group {
                 if model.background == .dynamic { BlobBackground(pool: player.pool, dark: dark, moving: player.playing && !shell.playerUp) }
@@ -202,7 +202,7 @@ struct MacMusicBar: View {
         .padding(.leading, 8).padding(.trailing, 10)
         .frame(height: 50)
         .overlay(alignment: .bottom) { if !shell.playerUp { MacHairline().padding(.horizontal, 22) } }
-        .glassEffect(.regular.tint(player.tint.map { Color($0).opacity(0.25) } ?? .clear).interactive(), in: .capsule)
+        .glassEffect(.regular.tint(model.coverTint.map { Color($0).opacity(0.25) } ?? .clear).interactive(), in: .capsule)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
         .onChange(of: player.playing, initial: true) { _, on in
             if on { since = Date() } else if let s = since { turned += Date().timeIntervalSince(s) * 30; since = nil }

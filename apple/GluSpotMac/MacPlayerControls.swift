@@ -57,20 +57,21 @@ struct MacSeekBar: View {
     }
 }
 
-/// The quality the service actually granted; its menu offers the others (and Bilibili's tracks).
+/// The quality the service actually granted; its menu offers the others (and the 自定义音源's other candidates).
 struct MacQualityBadge: View {
     @Environment(Player.self) private var player
-    @State private var tracks: [BiliStream] = []
+    @State private var options: [ProviderStore.Option] = []
 
     var body: some View {
         @Bindable var player = player
         if let s = player.stream {
             Menu {
-                if s.level == "bili" {
-                    Section("哔哩哔哩音轨") {
-                        ForEach(tracks) { t in
-                            Button { Haptics.confirm(); player.pickBili(t.id) } label: {
-                                Label("\(t.label) · \(t.bandwidth / 1000) kbps", systemImage: t.label == s.type ? "checkmark" : "")
+                if !s.provider.isEmpty, options.count > 1 {
+                    Section("自定义音源候选") {
+                        let chosen = player.current.flatMap { player.streams.providers.picked($0.id) }
+                        ForEach(options) { o in
+                            Button { Haptics.confirm(); player.pickSource(o) } label: {
+                                Label("\(o.candidate.title) · \(o.providerName) · \(Int(o.score)) 分", systemImage: o.id == chosen ? "checkmark" : "")
                             }
                         }
                     }
@@ -79,7 +80,7 @@ struct MacQualityBadge: View {
                     Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }.pickerStyle(.inline).labelsHidden()
                 }
             } label: {
-                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + (s.level == "bili" ? s.type : s.type.uppercased())) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
+                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
                     .font(.system(size: 11, weight: .semibold)).lineLimit(1).foregroundStyle(.primary)
                     .padding(.horizontal, 10).frame(height: 24).glassEffect(.regular.interactive(), in: .capsule)
             }
@@ -87,7 +88,7 @@ struct MacQualityBadge: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .task(id: s.url) { tracks = if let song = player.current { await player.streams.bili.choice(song.id)?.streams ?? [] } else { [] } }
+            .task(id: s.url) { options = player.current.map { player.streams.providers.choices($0.id) } ?? [] }
         }
     }
 }
@@ -158,9 +159,9 @@ struct MacMoreMenu: View {
             Button("歌词与封面来源", systemImage: "arrow.left.arrow.right") { sheet = .sources }
             Button("歌词字体", systemImage: "textformat.size") { sheet = .font }
             Section {
-                Picker("背景", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-                })) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.menu)
+                Picker("背景", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) })) {
+                    ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu)
                 if model.background.solidFamily {
                     Picker("随副歌变色", selection: $model.background) { Text("开").tag(Background.sea); Text("关").tag(Background.solid) }.pickerStyle(.menu)
                 }

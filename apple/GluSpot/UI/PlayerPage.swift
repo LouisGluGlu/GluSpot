@@ -9,7 +9,12 @@ struct PlayerPage: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     /// The app's theme; the page's own scheme follows its ink.
     let dark: Bool
-    let close: () -> Void
+    /// The play bar, in the window: the page grows out of it and goes back into it.
+    let from: CGRect
+    /// Takes the page away, with no animation of its own: the page has already gone back into the bar.
+    let onClose: () -> Void
+    /// 0: the page is the play bar; 1: it fills the screen.
+    @State private var grown: CGFloat = 0
     @AppStorage("lyricMode") private var lyricMode = false
     @AppStorage("playerPanel") private var panel = "lyrics"
     @State private var hidden = false
@@ -66,6 +71,9 @@ struct PlayerPage: View {
             .scaleEffect(1 - 0.08 * leaving)
             .offset(x: pull.width, y: pull.height)
         }
+        .opacity(min(1, 0.35 + grown))
+        .mask { grownShape }
+        .onAppear { withAnimation(.compose(0.86, 300)) { grown = 1 } }
         .background { RouteHost(opener: routes) }
         .overlay(alignment: .top) { Notice() }
         .presentationBackground(.clear)
@@ -82,14 +90,14 @@ struct PlayerPage: View {
         .task(id: "\(touched.timeIntervalSince1970)-\(player.playing)") { await idle() }
         .sideSheet(isPresented: $sourcesOpen) { SourcesSheet().environment(model).environment(player).presentationDetents([.medium, .large]) }
         .sideSheet(item: Binding(get: { adding.map(SongBatch.init) }, set: { adding = $0?.songs })) { AddToListSheet(songs: $0.songs).environment(model) }
-        .sideSheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color((model.accentMode == "follow" ? player.tint : nil) ?? Rgb(hex: model.accentColor))) }
+        .sideSheet(isPresented: $sleepOpen) { SleepTimerPage().environment(model).tint(Color(model.neutralAccent(dark: dark) ?? model.followAccent ?? Rgb(hex: model.accentColor))) }
         .sideSheet(isPresented: $fontOpen) { FontSheet().presentationDetents([.medium, .large]) }
         .onChange(of: player.current == nil) { _, gone in if gone { close() } }
         .onAppear { Haptics.land() }
         .onDisappear { Haptics.land() }
     }
 
-    /// Only the sea has its own rule; the other two take black on light and white on dark.
+    /// Only the sea has its own rule; the others take black on light and white on dark.
     private func tone(_ turn: Double) -> Rgb {
         let black = Rgb(r: 0.067, g: 0.067, b: 0.067)
         guard model.background == .sea else { return dark ? .white : black }
@@ -146,13 +154,34 @@ struct PlayerPage: View {
         let out = abs(x) > size.width * 0.25 || y > size.height * 0.2 || (abs(v.width) > 350 && abs(x) > 20 && v.width * x > 0)
             || (v.height > 450 && y > 20)
         guard out else { withAnimation(.appleBouncy) { pull = .zero }; return }
+        // Let go downwards: the page goes back into the play bar from where the finger left it.
+        if x == 0 { close(); return }
         withAnimation(.easeOut(duration: 0.2)) {
             pull = x != 0 ? CGSize(width: x > 0 ? size.width * 1.1 : -size.width * 1.1, height: 0) : CGSize(width: 0, height: size.height * 1.1)
-        } completion: {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { close() }
+        } completion: { onClose() }
+    }
+
+    /// Back into the play bar, from wherever a drag has left the page.
+    private func close() {
+        withAnimation(.compose(0.9, 320)) { grown = 0; pull = .zero } completion: { onClose() }
+    }
+
+    /// The part of the screen the page covers: the play bar's capsule, growing to the whole screen.
+    private var grownShape: some View {
+        GeometryReader { m in
+            let f = m.frame(in: .global)
+            let screen = CGRect(origin: .zero, size: m.size)
+            // Without a bar on screen (folded away, or opened from a link) it grows from the bottom edge.
+            let bar = from.isEmpty ? CGRect(x: m.size.width * 0.1, y: m.size.height - 80, width: m.size.width * 0.8, height: 60)
+                : from.offsetBy(dx: -f.minX, dy: -f.minY)
+            let k = grown
+            let r = CGRect(x: bar.minX + (screen.minX - bar.minX) * k, y: bar.minY + (screen.minY - bar.minY) * k,
+                           width: bar.width + (screen.width - bar.width) * k, height: bar.height + (screen.height - bar.height) * k)
+            RoundedRectangle(cornerRadius: bar.height / 2 * (1 - k), style: .continuous)
+                .frame(width: r.width, height: r.height)
+                .position(x: r.midX, y: r.midY)
         }
+        .ignoresSafeArea()
     }
 
     /// On the cover (or the song row it becomes): sideways skips, up and down carry the cover between the
@@ -218,6 +247,7 @@ struct PlayerPage: View {
                     lyricMode = true
                 } label: { Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40) }
                     .accessibilityLabel(panel == "list" ? "歌词" : "播放列表")
+                order
                 more
             }
             .glassEffect(.regular.interactive(), in: .capsule)
@@ -226,6 +256,22 @@ struct PlayerPage: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+    }
+
+    /// 播放顺序: 列表循环, 随机播放, 单曲循环 in turn (漫游 and 单曲循环 while roaming).
+    private var order: some View {
+        let mode = player.roaming && player.repeatMode == .shuffle ? .all : player.repeatMode
+        let roamOrder = player.roaming && mode == .all
+        return Button {
+            Haptics.toggle()
+            let to = mode.next(roaming: player.roaming)
+            player.repeatMode = to
+            player.message = player.roaming && to == .all ? "漫游" : to.label
+        } label: {
+            Image(systemName: roamOrder ? "infinity" : mode.symbol).contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 40).contentShape(.rect)
+        }
+        .accessibilityLabel("播放顺序：\(roamOrder ? "漫游" : mode.label)")
     }
 
     /// 更多.
@@ -245,9 +291,9 @@ struct PlayerPage: View {
             Button("投放与输出", systemImage: "airplayaudio") { routes.open() }
             Button("歌词字体", systemImage: "textformat.size") { fontOpen = true }
             Section {
-                Picker("背景", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                    if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-                })) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.menu)
+                Picker("背景", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) })) {
+                    ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.menu)
                 if model.background.solidFamily {
                     Picker("随副歌变色", selection: $model.background) { Text("开").tag(Background.sea); Text("关").tag(Background.solid) }.pickerStyle(.menu)
                 }
@@ -315,7 +361,7 @@ struct PlayerPage: View {
         ZStack {
             Group {
                 if speaking {
-                    DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle, accent: player.tint ?? Rgb(hex: 0x555555), seed: player.current?.id ?? "")
+                    DjFace(mood: player.playing ? .speaking : player.loading ? .preparing : .idle, accent: model.coverTint ?? Rgb(hex: 0x555555), seed: player.current?.id ?? "")
                 } else {
                     Cover(url: player.current?.artworkUrl ?? "", px: 800, radius: radius)
                         .overlay { if let motion, motion.id == player.current?.id { LoopVideo(url: motion.url, playing: player.playing).clipShape(.rect(cornerRadius: radius, style: .continuous)) } }
@@ -422,6 +468,7 @@ struct PlayerPage: View {
                     Image(systemName: panel == "list" ? "quote.bubble" : "music.note.list").frame(width: 44, height: 40)
                 }
                 .accessibilityLabel(panel == "list" ? "歌词" : "播放列表")
+                order
                 more
                 Button { close() } label: { Image(systemName: "chevron.down").frame(width: 44, height: 40) }.accessibilityLabel("收起")
             }
@@ -567,17 +614,18 @@ private struct SeekBar: View {
 /// The quality the service actually granted; tapping it offers the others.
 private struct QualityBadge: View {
     @Environment(Player.self) private var player
-    @State private var tracks: [BiliStream] = []
+    @State private var options: [ProviderStore.Option] = []
 
     var body: some View {
         @Bindable var player = player
         if let s = player.stream {
             Menu {
-                if s.level == "bili" {
-                    Section("哔哩哔哩音轨") {
-                        ForEach(tracks) { t in
-                            Button { Haptics.confirm(); player.pickBili(t.id) } label: {
-                                Label("\(t.label) · \(t.bandwidth / 1000) kbps", systemImage: t.label == s.type ? "checkmark" : "")
+                if !s.provider.isEmpty, options.count > 1 {
+                    Section("自定义音源候选") {
+                        let chosen = player.current.flatMap { player.streams.providers.picked($0.id) }
+                        ForEach(options) { o in
+                            Button { Haptics.confirm(); player.pickSource(o) } label: {
+                                Label("\(o.candidate.title) · \(o.providerName) · \(Int(o.score)) 分", systemImage: o.id == chosen ? "checkmark" : "")
                             }
                         }
                     }
@@ -586,12 +634,12 @@ private struct QualityBadge: View {
                     Picker("音质", selection: $player.quality) { ForEach(Quality.levels, id: \.key) { Text($0.label).tag($0.key) } }.pickerStyle(.inline).labelsHidden()
                 }
             } label: {
-                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + (s.level == "bili" ? s.type : s.type.uppercased())) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
+                Text(Quality.label(s.level) + (s.type.isEmpty ? "" : " · " + s.type.uppercased()) + (s.trial ? " · 试听" : "") + (s.via.isEmpty ? "" : " · 由\(s.via)播放") + "  ▾")
                     .font(.system(size: 12, weight: .semibold)).lineLimit(1).foregroundStyle(.primary)
                     .padding(.horizontal, 12).frame(height: 30).glassEffect(.regular.interactive(), in: .capsule)
             }
             .buttonStyle(.plain)
-            .task(id: s.url) { tracks = if let song = player.current { await player.streams.bili.choice(song.id)?.streams ?? [] } else { [] } }
+            .task(id: s.url) { options = player.current.map { player.streams.providers.choices($0.id) } ?? [] }
         }
     }
 }

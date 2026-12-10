@@ -59,7 +59,7 @@ struct WallAlbum: Equatable, Identifiable {
     var id: String { top.id }
 
     private static let edition = Rx(#"(?i)\s*-\s*(single|ep)$"#)
-    private static func albumKey(_ a: String) -> String { BiliMatch.norm(edition.replace(Hans.of(BiliMatch.coreTitle(a)), "")) }
+    private static func albumKey(_ a: String) -> String { SourceMatch.norm(edition.replace(Hans.of(SourceMatch.coreTitle(a)), "")) }
     /// The picture itself, whatever size or host it is asked from.
     private static func artKey(_ url: String) -> String {
         let bare = url.components(separatedBy: "?")[0], path = bare.components(separatedBy: "://").last ?? ""
@@ -76,7 +76,7 @@ struct WallAlbum: Equatable, Identifiable {
             let art = artKey(e.song.artworkUrl), album = albumKey(e.song.album)
             if !art.isEmpty { keys.append("art:" + art) }
             if !album.isEmpty {
-                keys += e.song.artist.split(whereSeparator: { "/,、&".contains($0) }).map { BiliMatch.norm(Hans.of(String($0))) }.filter { !$0.isEmpty }.map { "album:\(album)|\($0)" }
+                keys += e.song.artist.split(whereSeparator: { "/,、&".contains($0) }).map { SourceMatch.norm(Hans.of(String($0))) }.filter { !$0.isEmpty }.map { "album:\(album)|\($0)" }
             }
             for k in keys { if let first = seen[k] { parent[root(i)] = root(first) } else { seen[k] = i } }
         }

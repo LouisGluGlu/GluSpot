@@ -2,11 +2,12 @@ import Foundation
 import Observation
 
 enum MatchState: String, Codable, CaseIterable {
-    case waiting, working, exact, likely, bili, none
-    var label: String { ["等待", "匹配中", "已匹配", "相似", "保底音源", "未找到"][Self.allCases.firstIndex(of: self)!] }
+    // "bili" is what records before 6.54 kept for the same state.
+    case waiting, working, exact, likely, source = "bili", none
+    var label: String { ["等待", "匹配中", "已匹配", "相似", "自定义音源", "未找到"][Self.allCases.firstIndex(of: self)!] }
 }
 
-/// What a song of an imported list could be: a song on a platform, or a Bilibili upload ("kg:bv<BV…>").
+/// What a song of an imported list could be: a song on a platform, or a 自定义音源 track ("ext:<provider>:<id>").
 struct MatchOption: Equatable, Hashable { var platform: String, song: Song, score: Int }
 
 /// One song of a list being brought in, and what was found for it.
@@ -26,7 +27,7 @@ final class ImportSession: Identifiable {
     let into: String?
     var rows: [MatchRow]
     var done = 0
-    /// match, bili, ready, storing, stored.
+    /// match, source, ready, storing, stored.
     var phase = "match"
     var note = ""
     var storedId = ""
@@ -71,7 +72,6 @@ final class ImportCenter {
     var syncing = false
     var cards: [ShareCardItem] = []
     @ObservationIgnored private let file = URL.applicationSupportDirectory.appending(path: "imports.json")
-    @ObservationIgnored private var biliBusy = false
 
     init(_ model: AppModel) {
         self.model = model
@@ -139,7 +139,7 @@ final class ImportCenter {
 
     private static func state(_ o: MatchOption?) -> MatchState {
         guard let o else { return .none }
-        return o.platform == "bili" ? .bili : o.score >= TrackMatch.exact ? .exact : .likely
+        return o.platform == "ext" ? .source : o.score >= TrackMatch.exact ? .exact : .likely
     }
 
     private func match(_ s: ImportSession, quiet: Bool = false) async {
@@ -178,25 +178,16 @@ final class ImportCenter {
             }
         }
         if Task.isCancelled { return }
-        if !(quiet && s.count(.none) > 40), s.count(.none) > 0 {
-            s.phase = "bili"
-            var refused = 0
+        // 自定义音源匹配: only when the user has a provider switched on.
+        if !(quiet && s.count(.none) > 40), s.count(.none) > 0, !model.providers.active.isEmpty {
+            s.phase = "source"
             for i in s.rows.indices where s.rows[i].state == .none && !s.rows[i].track.artist.trimmed.isEmpty {
                 if Task.isCancelled { return }
-                if refused >= 3 { s.note = "保底音源暂时不可用，剩下的没有查。过几分钟可以点开单首再找"; break }
                 s.rows[i].state = .working
-                do {
-                    let l = try await bili(s.rows[i].track)
-                    refused = 0
-                    s.rows[i].options += l
-                    s.rows[i].pick = l.first
-                    s.rows[i].state = l.isEmpty ? .none : .bili
-                    try? await Task.sleep(for: .milliseconds(650))
-                } catch {
-                    refused += 1
-                    s.rows[i].state = .none
-                    try? await Task.sleep(for: .milliseconds(2500))
-                }
+                let l = await fromProviders(s.rows[i].track)
+                s.rows[i].options += l
+                s.rows[i].pick = l.first
+                s.rows[i].state = l.isEmpty ? .none : .source
             }
         }
         s.phase = "ready"
@@ -210,7 +201,7 @@ final class ImportCenter {
         if let (p, id) = t.ids.first { return [MatchOption(platform: p, song: song(id, t.title, t.artist, t.album, t.art, t.durationMs), score: 100)] }
         if let g = known {
             if let e = g.ids.first(where: { $0.key != "import" }) { return [MatchOption(platform: e.key, song: song(e.value, g.title, g.artist, g.album, g.art, g.durationMs), score: 100)] }
-            if let b = g.ids["import"], b.hasPrefix("kg:bv") { return [MatchOption(platform: "bili", song: song(b, g.title, g.artist, "", g.art, g.durationMs), score: 100)] }
+            if let b = g.ids["import"], ProviderStore.isImported(b) { return [MatchOption(platform: "ext", song: song(b, g.title, g.artist, "", g.art, g.durationMs), score: 100)] }
         }
         var out: [String: MatchOption] = [:]
         func take(_ p: String, _ songs: [Song]) {
@@ -233,31 +224,27 @@ final class ImportCenter {
         return Array(out.values.sorted { $0.score > $1.score }.prefix(6))
     }
 
-    /// Uploads on Bilibili that are confidently this song (one search at a time).
-    private func bili(_ t: ImportedTrack) async throws -> [MatchOption] {
-        while biliBusy { try await Task.sleep(for: .milliseconds(200)) }
-        biliBusy = true
-        defer { biliBusy = false }
-        let s = BiliMatch.Song(title: t.title, artist: t.artist, durationMs: t.durationMs), ms = t.durationMs
-        let length = ms <= 0 ? 0 : ms < 600_000 ? 1 : ms < 1_800_000 ? 2 : ms < 3_600_000 ? 3 : 4
-        for q in BiliMatch.queries(s).prefix(2) {
-            let ranked = BiliMatch.ranked(s, try await model.bili.search(q, length: length)).prefix(4)
-            if !ranked.isEmpty {
-                return ranked.map { v in
-                    MatchOption(platform: "bili", song: Song(id: "kg:bv" + v.bvid, title: v.title, artist: v.author, album: "", artworkUrl: "", durationMs: v.durationMs, playable: nil),
-                                score: min(100, max(0, Int(BiliMatch.score(s, v)))))
-                }
+    /// What the enabled 自定义音源 confidently take for this song, surest first.
+    private func fromProviders(_ t: ImportedTrack) async -> [MatchOption] {
+        let store = model.providers, want = SourceMatch.Song(title: t.title, artist: t.artist, durationMs: t.durationMs)
+        var out: [MatchOption] = []
+        for e in store.active where e.manifest.exports("search") {
+            guard let found = try? await store.search(e.id, title: t.title, artist: t.artist, album: t.album, durationMs: t.durationMs) else { continue }
+            out += SourceMatch.ranked(want, found).prefix(3).map { r in
+                MatchOption(platform: "ext", song: Song(id: "ext:\(e.id):\(r.candidate.id)", title: r.candidate.title, artist: r.candidate.artist,
+                                                        album: r.candidate.album, artworkUrl: "", durationMs: r.candidate.durationMs, playable: nil),
+                            score: min(100, max(0, Int(r.score))))
             }
         }
-        return []
+        return out.sorted { $0.score > $1.score }
     }
 
-    func findOnBili(_ s: ImportSession, _ n: Int) {
+    func findOnProviders(_ s: ImportSession, _ n: Int) {
         guard s.rows[n].state != .working else { return }
         s.rows[n].state = .working
         Task {
-            let l = (try? await bili(s.rows[n].track)) ?? []
-            s.rows[n].options = s.rows[n].options.filter { $0.platform != "bili" } + l
+            let l = await fromProviders(s.rows[n].track)
+            s.rows[n].options = s.rows[n].options.filter { $0.platform != "ext" } + l
             s.rows[n].pick = l.first ?? s.rows[n].pick
             s.rows[n].state = Self.state(s.rows[n].pick)
         }
@@ -269,7 +256,7 @@ final class ImportCenter {
 
     struct Gone: LocalizedError { var errorDescription: String? { "歌单已被删除，没有更新" } }
 
-    static func platformName(_ p: String) -> String { p == "qq" ? "QQ 音乐" : p == "bili" ? "保底音源" : "网易云" }
+    static func platformName(_ p: String) -> String { p == "qq" ? "QQ 音乐" : p == "ext" ? "自定义音源" : "网易云" }
 
     func store(_ s: ImportSession) {
         guard s.phase != "storing", s.phase != "stored" else { return }
@@ -287,7 +274,7 @@ final class ImportCenter {
         if let into = s.into, gs.list(into)?.alive != true { throw Gone() }
         let now = nowMs(), rows = s.rows.filter { !$0.skip }
         let songs = rows.enumerated().map { i, r -> GsSong in
-            let o = r.pick, real = o != nil && o?.platform != "bili"
+            let o = r.pick, real = o != nil && o?.platform != "ext"
             // A found song is stored under its platform's own names (text lists may have them swapped).
             let title = real ? o!.song.title : r.track.title, artist = real ? o!.song.artist : r.track.artist, key = GsSong.key(title, artist)
             let ids = real ? [o!.platform: o!.song.id] : o != nil ? ["import": o!.song.id] : ["import": "kg:imp" + String(UInt32(truncatingIfNeeded: key.hashValue), radix: 16)]

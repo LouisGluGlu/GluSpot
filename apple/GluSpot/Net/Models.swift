@@ -24,8 +24,21 @@ struct Account: Hashable, Sendable { var userId: String; var nickname: String; v
 struct AudioStream: Sendable { var url: URL; var level: String; var bitrate: Int; var type: String; var trial: Bool
     /// Non-empty when another platform played the song in place of its own.
     var via = ""
-    /// What the address's server wants with every request (Bilibili's).
+    /// What the address's server wants with every request (a 自定义音源's).
     var headers: [String: String] = [:]
+    /// The 自定义音源 that found it ("" for the platforms).
+    var provider = ""
+    /// The container a provider named, for servers that send no useful Content-Type.
+    var mime: String? {
+        guard !provider.isEmpty else { return nil }
+        switch type {
+        case "mp4", "m4a", "m4s", "aac", "alac": return "audio/mp4"
+        case "mp3": return "audio/mpeg"
+        case "flac": return "audio/flac"
+        case "wav": return "audio/wav"
+        default: return nil
+        }
+    }
 }
 
 enum QrState: Sendable { case waiting, scanned, confirmed, expired }
@@ -44,7 +57,7 @@ enum Quality {
         ("standard", "标准"), ("higher", "较高"), ("exhigh", "极高"), ("lossless", "无损"), ("hires", "Hi-Res"),
         ("jyeffect", "高清环绕声"), ("sky", "沉浸环绕声"), ("jymaster", "超清母带"),
     ]
-    static func label(_ key: String) -> String { key == "bili" ? "哔哩哔哩" : levels.first { $0.key == key }?.label ?? key }
+    static func label(_ key: String) -> String { levels.first { $0.key == key }?.label ?? key }
     static func bitrate(_ key: String) -> Int { ["standard": 128_000, "higher": 192_000, "exhigh": 320_000][key] ?? 999_000 }
 }
 

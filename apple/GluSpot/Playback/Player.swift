@@ -7,7 +7,66 @@ import UIKit
 import AppKit
 #endif
 
-enum RepeatMode: String, CaseIterable { case all, one }
+/// 播放顺序 (stored under "repeat"; "all" and "one" are the values from before 6.54).
+enum RepeatMode: String, CaseIterable {
+    case all, shuffle, one
+
+    var label: String { switch self { case .all: "列表循环"; case .shuffle: "随机播放"; case .one: "单曲循环" } }
+    var symbol: String { switch self { case .all: "repeat"; case .shuffle: "shuffle"; case .one: "repeat.1" } }
+    /// The next one a tap moves to. 私人漫游 has only its own order (shown as 漫游) and 单曲循环.
+    func next(roaming: Bool) -> RepeatMode {
+        if roaming { return self == .one ? .all : .one }
+        switch self { case .all: return .shuffle; case .shuffle: return .one; case .one: return .all }
+    }
+}
+
+/// 随机播放: the order the queue is heard in, a round at a time. Each round plays every song once; the
+/// next round is dealt the moment the last song of this one starts, so what comes next is always known
+/// (the play bar shows it) and never the song just heard. Back goes the way the songs were heard.
+struct ShuffleOrder {
+    private(set) var order: [Int]
+    private(set) var at = 0
+    private var count: Int
+
+    init<R: RandomNumberGenerator>(count: Int, current: Int, using random: inout R) {
+        self.count = count
+        order = [current] + (0..<count).filter { $0 != current }.shuffled(using: &random)
+        deal(using: &random)
+    }
+
+    init(count: Int, current: Int) { var r = SystemRandomNumberGenerator(); self.init(count: count, current: current, using: &r) }
+
+    var current: Int { order[at] }
+    var upNext: Int { order[at + 1] }
+    var before: Int? { at > 0 ? order[at - 1] : nil }
+
+    mutating func forward() { var r = SystemRandomNumberGenerator(); forward(using: &r) }
+    mutating func forward<R: RandomNumberGenerator>(using random: inout R) { at += 1; deal(using: &random) }
+    mutating func back() { if at > 0 { at -= 1 } }
+
+    /// A song put into the queue at [i] (playNext / playNow): everything after shifts, and it comes next.
+    mutating func inserted(at i: Int) {
+        order = order.map { $0 >= i ? $0 + 1 : $0 }
+        order.insert(i, at: at + 1)
+        count += 1
+    }
+
+    /// The song at [i] chosen from the list: it plays now, and the round goes on from there.
+    mutating func jumped(to i: Int) {
+        guard i != current else { return }
+        if let later = order.indices.dropFirst(at + 1).first(where: { order[$0] == i }) { order.remove(at: later) }
+        order.insert(i, at: at + 1)
+        at += 1
+        var r = SystemRandomNumberGenerator(); deal(using: &r)
+    }
+
+    private mutating func deal<R: RandomNumberGenerator>(using random: inout R) {
+        guard at == order.count - 1 else { return }
+        var round = Array(0..<count).shuffled(using: &random)
+        if count > 1, round.first == order.last { round.swapAt(0, Int.random(in: 1..<count, using: &random)) }
+        order += round
+    }
+}
 
 /// The queue and the audio engine. AVPlayer streams; addresses are asked for just before they are needed.
 @MainActor @Observable
@@ -37,7 +96,26 @@ final class Player {
     private(set) var positionMs = 0
     var message: String?
     var repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "repeat") ?? "") ?? .all {
-        didSet { UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeat") }
+        didSet {
+            UserDefaults.standard.set(repeatMode.rawValue, forKey: "repeat")
+            // From the song playing: switched on, a round starts with it; switched off, the list goes on from it.
+            reshuffle()
+            dropPrefetched()
+        }
+    }
+    /// 随机播放's order; nil in the other orders and while roaming (漫游 has its own).
+    @ObservationIgnored private var shuffle: ShuffleOrder?
+    private var shuffling: Bool { repeatMode == .shuffle && roam == nil }
+
+    private func reshuffle() { shuffle = shuffling && !queue.isEmpty ? ShuffleOrder(count: queue.count, current: index) : nil }
+
+    /// The queue position [by] songs away in the order heard (1 next, -1 previous), nil when there is none.
+    private func position(_ by: Int) -> Int? {
+        guard !queue.isEmpty else { return nil }
+        if let shuffle {
+            return by > 0 ? shuffle.upNext : by < 0 ? shuffle.before : index
+        }
+        return (index + by + queue.count) % queue.count
     }
     var quality = UserDefaults.standard.string(forKey: "quality") ?? "exhigh" {
         didSet { UserDefaults.standard.set(quality, forKey: "quality"); dropPrefetched(); if quality != oldValue { reloadQuality() } }
@@ -137,11 +215,12 @@ final class Player {
         index = i
         failures = 0
         roam = nil
+        reshuffle()
         load(autoplay: true)
     }
 
     func playNext(_ song: Song) {
-        if queue.isEmpty { play([song], at: 0) } else { queue.insert(song, at: index + 1); dropPrefetched() }
+        if queue.isEmpty { play([song], at: 0) } else { queue.insert(song, at: index + 1); shuffle?.inserted(at: index + 1); dropPrefetched() }
     }
 
     /// What comes next changed: an address already asked for, or on its way, no longer fits.
@@ -155,6 +234,7 @@ final class Player {
     func playRoam(_ songs: [Song], more: @escaping () async -> [Song]) {
         play(songs, at: 0)
         roam = more
+        shuffle = nil
     }
 
     var roaming: Bool { roam != nil }
@@ -169,7 +249,7 @@ final class Player {
         }
     }
 
-    func jump(to i: Int) { if queue.indices.contains(i) { index = i; failures = 0; load(autoplay: true) } }
+    func jump(to i: Int) { if queue.indices.contains(i) { index = i; shuffle?.jumped(to: i); failures = 0; load(autoplay: true) } }
 
     func toggle() { if playing || (loading && wantsPlay) { pause() } else { resume() } }
 
@@ -185,9 +265,10 @@ final class Player {
     func pause() { wantsPlay = false; resumeAfterInterruption = false; av.pause() }
 
     func step(_ by: Int) {
-        guard !queue.isEmpty else { return }
+        guard let to = position(by) else { return }
         direction = by < 0 ? -1 : 1
-        index = (index + by + queue.count) % queue.count
+        if by > 0 { shuffle?.forward() } else if by < 0 { shuffle?.back() }
+        index = to
         load(autoplay: true)
     }
 
@@ -197,7 +278,7 @@ final class Player {
     func next() { failures = 0; step(1) }
 
     /// A backward swipe: the song before, however far in this one is; at the first song, its start.
-    func skipBack() { failures = 0; if index > 0 { step(-1) } else { seek(0) } }
+    func skipBack() { failures = 0; if shuffle.map({ $0.before != nil }) ?? (index > 0) { step(-1) } else { seek(0) } }
 
     var willPlay: Bool { wantsPlay }
 
@@ -205,6 +286,7 @@ final class Player {
     func playNow(_ song: Song) {
         if queue.isEmpty { play([song], at: 0); return }
         queue.insert(song, at: index + 1)
+        shuffle?.inserted(at: index + 1)
         step(1)
     }
 
@@ -230,7 +312,11 @@ final class Player {
         loadDetails(s)
     }
 
-    func neighbour(_ by: Int) -> Song? { queue.indices.contains(index + by) ? queue[index + by] : nil }
+    /// The song a swipe would bring: in 随机播放 the one heard next or before.
+    func neighbour(_ by: Int) -> Song? {
+        if shuffle != nil { return position(by).map { queue[$0] } }
+        return queue.indices.contains(index + by) ? queue[index + by] : nil
+    }
 
     func seek(_ ms: Int) {
         positionMs = ms
@@ -275,6 +361,7 @@ final class Player {
         prefetchTask?.cancel()
         wantsPlay = false
         roam = nil
+        shuffle = nil
         av.replaceCurrentItem(with: nil)
         queue = []
         index = 0
@@ -283,10 +370,12 @@ final class Player {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
-    /// Asks again at the chosen quality and carries on from here.
-    func pickBili(_ track: Int) {
+    /// Plays another candidate the 自定义音源 found for this song, from here, and keeps the choice.
+    func pickSource(_ option: ProviderStore.Option) {
         guard let song = current else { return }
-        Task { await streams.bili.pick(song.id, track); if current?.id == song.id { reloadQuality() } }
+        streams.providers.pick(song.id, option)
+        prefetched = nil
+        reloadQuality()
     }
 
     func reloadQuality() { if current != nil { load(autoplay: wantsPlay, from: livePositionMs) } }
@@ -334,10 +423,12 @@ final class Player {
         base = 0
         itemDurationMs = 0
         flac = nil
-        flacTask = s.type.lowercased() == "flac" ? Task { await FlacSource.open(s.url) } : nil
-        // Bilibili's audio is a fragmented MP4 sent as plain bytes, from servers that ask who is asking.
-        let item = s.headers.isEmpty ? AVPlayerItem(url: s.url)
-            : AVPlayerItem(asset: AVURLAsset(url: s.url, options: ["AVURLAssetHTTPHeaderFieldsKey": s.headers, AVURLAssetOverrideMIMETypeKey: "audio/mp4"]))
+        flacTask = s.type.lowercased() == "flac" && s.headers.isEmpty ? Task { await FlacSource.open(s.url) } : nil
+        // A 自定义音源 may need headers sent along, and may name a container its server does not.
+        var options: [String: Any] = [:]
+        if !s.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = s.headers }
+        if let mime = s.mime { options[AVURLAssetOverrideMIMETypeKey] = mime }
+        let item = options.isEmpty ? AVPlayerItem(url: s.url) : AVPlayerItem(asset: AVURLAsset(url: s.url, options: options))
         attach(item)
         durationWatch = item.observe(\.duration) { [weak self] item, _ in
             let d = item.duration.seconds
@@ -450,8 +541,9 @@ final class Player {
             if !counted, !Dj.isVoice(song.id), heardMs >= (durationMs > 0 ? min(30_000, durationMs / 2) : 30_000) { counted = true; history.record(song) }
         }
         // The next address is ready before this song ends.
-        guard durationMs > 0, durationMs - positionMs < 40_000, queue.count > 1, repeatMode == .all, prefetchTask == nil else { return }
-        let song = queue[(index + 1) % queue.count]
+        guard durationMs > 0, durationMs - positionMs < 40_000, queue.count > 1, repeatMode != .one, prefetchTask == nil,
+              let after = position(1) else { return }
+        let song = queue[after]
         if prefetched?.id == song.id { return }
         prefetchTask = Task { [weak self, streams, quality] in
             let s = try? await streams.stream(song, level: quality)

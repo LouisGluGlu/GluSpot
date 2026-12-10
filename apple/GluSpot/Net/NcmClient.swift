@@ -38,6 +38,18 @@ actor NcmClient {
 
     func clearSession() { jar = [:]; SecureStore.delete("netease") }
 
+    /// 网页登录: the session NetEase's own page left behind. Only MUSIC_U (and __csrf, which weapi sends back)
+    /// is taken; the phone number and the password never pass through GluSpot.
+    func adoptWebSession(_ cookies: [String: String]) {
+        guard let u = cookies["MUSIC_U"], !u.isEmpty else { return }
+        set("MUSIC_U", u)
+        if let c = cookies["__csrf"] { set("__csrf", c) }
+        jar["MUSIC_A"] = nil
+        save()
+    }
+
+    private func save() { if let d = try? JSONEncoder().encode(jar) { SecureStore.write("netease", d) } }
+
     private func set(_ name: String, _ value: String) {
         if value.isEmpty || value == "deleted" { jar[name] = nil } else { jar[name] = value }
     }
@@ -63,7 +75,7 @@ actor NcmClient {
                 set(name, String(kv[kv.index(after: eq)...]))
             }
         }
-        if jar != before, let d = try? JSONEncoder().encode(jar) { SecureStore.write("netease", d) }
+        if jar != before { save() }
     }
 
     private func processed(_ crypto: Crypto) -> [String: String] {

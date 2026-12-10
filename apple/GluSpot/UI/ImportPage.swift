@@ -5,7 +5,7 @@ private func stateColor(_ s: MatchState) -> Color {
     switch s {
     case .exact: Color(Rgb(hex: 0x2FB36D))
     case .likely: Color(Rgb(hex: 0xE5A100))
-    case .bili: Color(Rgb(hex: 0x00A1D6))
+    case .source: Color(Rgb(hex: 0x00A1D6))
     case .none: Color(Rgb(hex: 0xE5484D))
     default: .secondary
     }
@@ -41,11 +41,11 @@ struct ImportPage: View {
                                 Collage(arts: s.rows.map(\.art).filter { !$0.isEmpty }).frame(width: 56, height: 56)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(s.list.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                    Text("\(s.list.platform) · " + (s.phase == "match" ? "匹配 \(s.done)/\(s.rows.count)" : s.phase == "bili" ? "正在找保底音源" : s.phase == "stored" ? "已导入" : "等你确认"))
+                                    Text("\(s.list.platform) · " + (s.phase == "match" ? "匹配 \(s.done)/\(s.rows.count)" : s.phase == "source" ? "正在用自定义音源匹配" : s.phase == "stored" ? "已导入" : "等你确认"))
                                         .font(.system(size: 12)).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 0)
-                                if s.phase == "match" || s.phase == "bili" { CatLoader().frame(width: 34, height: 34) }
+                                if s.phase == "match" || s.phase == "source" { CatLoader().frame(width: 34, height: 34) }
                             }
                         }
                         .swipeActions { Button("移除", role: .destructive) { im.drop(s) } }
@@ -251,10 +251,10 @@ struct SessionPage: View {
         List {
             Section {
                 VStack(spacing: 6) {
-                    let at = s.phase == "bili" ? (s.rows.firstIndex { $0.state == .working } ?? max(0, s.rows.count - 1)) : min(max(0, s.done - 1), max(0, s.rows.count - 1))
+                    let at = s.phase == "source" ? (s.rows.firstIndex { $0.state == .working } ?? max(0, s.rows.count - 1)) : min(max(0, s.done - 1), max(0, s.rows.count - 1))
                     if !s.rows.isEmpty { CoverReel(rows: s.rows, at: at, size: 138) }
-                    if s.phase == "match" || s.phase == "bili" {
-                        Text(s.phase == "bili" ? "正在为没找到的歌找保底音源" : "正在逐首比对  \(s.done) / \(s.rows.count)").font(.system(size: 15, weight: .semibold)).contentTransition(.numericText())
+                    if s.phase == "match" || s.phase == "source" {
+                        Text(s.phase == "source" ? "正在用自定义音源匹配没找到的歌" : "正在逐首比对  \(s.done) / \(s.rows.count)").font(.system(size: 15, weight: .semibold)).contentTransition(.numericText())
                         ProgressView(value: s.rows.isEmpty ? 1 : Double(s.done) / Double(s.rows.count)).padding(.horizontal, 48).animation(.easeOut(duration: 0.3), value: s.done)
                     }
                 }
@@ -268,7 +268,7 @@ struct SessionPage: View {
                         HStack(spacing: 8) {
                             Filter(label: "全部", n: s.rows.count, color: .primary, on: filter == "all") { filter = "all" }
                             Filter(label: "曲库已有", n: s.rows.filter { !$0.inLibrary.isEmpty }.count, color: .accentColor, on: filter == "here") { filter = "here" }
-                            ForEach([MatchState.exact, .likely, .bili, .none], id: \.self) { m in Filter(label: m.label, n: s.count(m), color: stateColor(m), on: filter == m.rawValue) { filter = m.rawValue } }
+                            ForEach([MatchState.exact, .likely, .source, .none], id: \.self) { m in Filter(label: m.label, n: s.count(m), color: stateColor(m), on: filter == m.rawValue) { filter = m.rawValue } }
                         }
                     }
                     if !s.note.isEmpty { Text(s.note).font(.system(size: 13)).foregroundStyle(stateColor(.likely)) }
@@ -344,7 +344,7 @@ private struct RowCard: View {
                     case .working: CatLoader().frame(width: 28, height: 28)
                     case .waiting: Circle().fill(.primary.opacity(0.12)).frame(width: 10, height: 10)
                     default:
-                        Text(r.state == .exact ? "✓" : r.state == .likely ? "≈" : r.state == .bili ? "↻" : "?").font(.system(size: 13, weight: .black)).foregroundStyle(.white)
+                        Text(r.state == .exact ? "✓" : r.state == .likely ? "≈" : r.state == .source ? "↻" : "?").font(.system(size: 13, weight: .black)).foregroundStyle(.white)
                             .frame(width: 24, height: 24).background(stateColor(r.state), in: .circle).transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -376,7 +376,7 @@ private struct RowCard: View {
                 }
                 HStack(spacing: 8) {
                     Button(r.skip ? "恢复导入" : "不导入") { im.skip(session, r.n, !r.skip) }
-                    if !r.options.contains(where: { $0.platform == "bili" }) { Button("找保底音源") { im.findOnBili(session, r.n) } }
+                    if !r.options.contains(where: { $0.platform == "ext" }), !model.providers.active.isEmpty { Button("用自定义音源匹配") { im.findOnProviders(session, r.n) } }
                     if r.pick != nil { Button("都不对") { im.choose(session, r.n, nil) } }
                 }
                 .buttonStyle(.bordered).font(.system(size: 13))
@@ -435,7 +435,7 @@ struct RecordPage: View {
                             HStack(spacing: 8) {
                                 if r.fresh > 0 { Filter(label: "本次新增", n: r.fresh, color: stateColor(.exact), on: onlyNew) { onlyNew = true; filter = nil } }
                                 Filter(label: "全部", n: r.rows.count, color: .primary, on: filter == nil && !(onlyNew && r.fresh > 0)) { filter = nil; onlyNew = false }
-                                ForEach([MatchState.exact, .likely, .bili, .none], id: \.self) { m in
+                                ForEach([MatchState.exact, .likely, .source, .none], id: \.self) { m in
                                     Filter(label: m.label, n: r.count(m), color: stateColor(m), on: filter == m && !(onlyNew && r.fresh > 0)) { filter = m; onlyNew = false }
                                 }
                             }

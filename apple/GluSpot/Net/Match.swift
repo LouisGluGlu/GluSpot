@@ -5,12 +5,16 @@ enum Hans {
     static func of(_ s: String) -> String { s.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? s }
 }
 
-/// Names compared across platforms, and which Bilibili upload is the song (Android BiliMatch.kt).
-enum BiliMatch {
+/// Names compared across platforms, and which 自定义音源 candidate is the song (generalised from Android
+/// SourceMatch.kt: same title, artist, length and version rules, same 70 point bar).
+enum SourceMatch {
     static let accept = 70.0
     struct Song: Equatable, Sendable { var title: String, artist: String, durationMs: Int }
-    struct Video: Equatable, Sendable { var bvid: String, title: String, author: String, durationMs: Int, plays: Int, category: String }
-    struct Part: Sendable { var cid: Int, name: String, durationMs: Int }
+    /// One search answer. `artist` may be a real artist line or, for upload sites, the uploader; `plays`,
+    /// `category` and `official` are the provider's `signals`.
+    struct Candidate: Equatable, Sendable {
+        var id: String, title: String, artist: String, album = "", durationMs: Int, plays = 0, category = "", official = false
+    }
 
     private static let otherVersions = ["翻唱", "cover", "伴奏", "纯音乐", "钢琴", "吉他", "教程", "教学", "弹唱", "live", "现场", "演唱会", "remix", "混音",
         "dj", "加速", "降速", "慢速", "0.8x", "1.2x", "1.5x", "片段", "reaction", "循环", "小时", "改编", "鬼畜", "卡拉ok",
@@ -48,20 +52,20 @@ enum BiliMatch {
         return Double(dp[y.count]) / Double(x.count)
     }
 
-    static func score(_ song: Song, _ v: Video) -> Double {
-        let title = norm(coreTitle(song.title)), vt = norm(v.title), author = norm(v.author)
+    static func score(_ song: Song, _ v: Candidate) -> Double {
+        let title = norm(coreTitle(song.title)), vt = norm(v.title), author = norm(Hans.of(v.artist))
         var s = 0.0
-        if !title.isEmpty, vt.contains(title) { s += 40 } else {
+        if !title.isEmpty, vt.contains(title) || norm(Hans.of(v.title)).contains(title) { s += 40 } else {
             let o = overlap(title, vt)
             if o < 0.6 { return -.infinity }
             s += 30 * o
         }
         // A known artist must show up, or a cover with the same name and length would pass.
-        let who = names(Hans.of(song.artist)), hans = norm(Hans.of(v.title))
+        let who = names(Hans.of(song.artist)), hans = norm(Hans.of(v.title)), theirs = Set(names(Hans.of(v.artist)))
         let seen = who.contains { vt.contains($0) || hans.contains($0) || author.contains($0) }
         if !who.isEmpty, !seen { return -.infinity }
         if seen { s += 25 }
-        if who.contains(author) { s += 10 }
+        if who.contains(author) || who.contains(where: theirs.contains) { s += 10 }
         if song.durationMs > 0, v.durationMs > 0 {
             let d = Double(abs(song.durationMs - v.durationMs)) / 1000
             s += d <= 8 ? 25 : d <= 20 ? 15 : d <= 45 ? 5 : Double(v.durationMs) > Double(song.durationMs) * 2.2 ? 0 : -35
@@ -69,39 +73,27 @@ enum BiliMatch {
         let raw = folded(v.title), own = folded(song.title)
         s -= min(60, 25 * Double(otherVersions.filter { raw.contains($0) && !own.contains($0) }.count))
         if v.category.contains("音乐") || v.category.lowercased().contains("mv") || v.category.contains("演奏") { s += 5 }
-        s += min(9, 3 * Double(good.filter { raw.contains($0) }.count))
+        s += min(9, 3 * Double(good.filter { raw.contains($0) }.count + (v.official ? 1 : 0)))
         return s + min(10, 2 * log10(Double(max(0, v.plays)) + 1))
     }
 
     /// The confident candidates, best first.
-    static func ranked(_ song: Song, _ candidates: [Video]) -> [Video] {
+    static func ranked(_ song: Song, _ candidates: [Candidate]) -> [(candidate: Candidate, score: Double)] {
         var seen: Set<String> = []
-        return candidates.filter { seen.insert($0.bvid).inserted }.map { (v: $0, s: score(song, $0)) }.filter { $0.s >= accept }
-            .sorted { $0.s > $1.s }.map(\.v)
+        return candidates.filter { seen.insert($0.id).inserted }.map { (candidate: $0, score: score(song, $0)) }.filter { $0.score >= accept }
+            .sorted { $0.score > $1.score }
     }
-    static func best(_ song: Song, _ candidates: [Video]) -> Video? { ranked(song, candidates).first }
+    static func best(_ song: Song, _ candidates: [Candidate]) -> Candidate? { ranked(song, candidates).first?.candidate }
 
-    static func queries(_ song: Song) -> [String] {
-        let t = coreTitle(song.title), a = song.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map { String($0).trimmed } ?? ""
-        var out: [String] = []
-        for q in ["\(t) \(a) 无损", "\(a) \(t) 无损", "\(t) 无损"].map({ Rx(#"\s+"#).replace($0.trimmed, " ") }) where !out.contains(q) { out.append(q) }
-        return out
-    }
-
-    /// Which part of a video is the song; nil when none fits.
-    static func part(_ pages: [Part], videoTitle: String, title: String, durationMs: Int) -> Int? {
-        func fits(_ len: Int) -> Bool { durationMs <= 0 || len <= 0 || abs(len - durationMs) <= 45_000 }
-        if pages.count == 1 { return fits(pages[0].durationMs) ? pages[0].cid : nil }
-        let t = norm(coreTitle(title))
-        var best: (cid: Int, s: Double)?
-        for p in pages where fits(p.durationMs) {
-            var s = 0.0
-            if !t.isEmpty, norm(p.name + videoTitle).contains(t) { s += 55 }
-            if !t.isEmpty, norm(p.name).contains(t) { s += 20 }
-            if durationMs > 0, p.durationMs > 0 { s += 30 - min(30, Double(abs(p.durationMs - durationMs)) / 1500) }
-            if s >= 55, s > (best?.s ?? -1) { best = (cid: p.cid, s: s) }
-        }
-        return best?.cid
+    /// Which resolved source plays: the quality asked for (or the best below it when none reach it), then
+    /// the match score, then the order the user gave the providers.
+    struct Offer: Equatable, Sendable { var quality: Int, score: Double, order: Int }
+    static func prefer(_ a: Offer, _ b: Offer, wanted: Int) -> Bool {
+        let ra = a.quality >= wanted, rb = b.quality >= wanted
+        if ra != rb { return ra }
+        if !ra, a.quality != b.quality { return a.quality > b.quality }
+        if a.score != b.score { return a.score > b.score }
+        return a.order < b.order
     }
 }
 
@@ -113,10 +105,10 @@ enum TrackMatch {
         "加速", "降速", "slowed", "sped up", "reverb", "dj", "钢琴", "piano", "吉他", "八音盒", "铃声", "片段", "男声", "女声", "粤语", "国语"]
     private static let feat = Rx(#"\s+(feat|ft)\.?\s.*$"#, .caseInsensitive), dash = Rx(#"\s+[-–—]\s+.*$"#), paren = Rx(#"[(（].*?[)）]"#)
 
-    private static func clean(_ s: String) -> String { BiliMatch.norm(Hans.of(s)) }
+    private static func clean(_ s: String) -> String { SourceMatch.norm(Hans.of(s)) }
 
     static func core(_ title: String) -> String {
-        let t = dash.replace(feat.replace(BiliMatch.coreTitle(title), ""), "").trimmed
+        let t = dash.replace(feat.replace(SourceMatch.coreTitle(title), ""), "").trimmed
         return t.isEmpty ? title : t
     }
 
@@ -134,7 +126,7 @@ enum TrackMatch {
     }
 
     static func names(_ line: String) -> [String] {
-        Hans.of(line).split(whereSeparator: { "/,，、&;".contains($0) }).map { BiliMatch.norm(paren.replace(String($0), "")) }.filter { !$0.isEmpty }
+        Hans.of(line).split(whereSeparator: { "/,，、&;".contains($0) }).map { SourceMatch.norm(paren.replace(String($0), "")) }.filter { !$0.isEmpty }
     }
 
     /// The same singer, for playing a song as its copy on another platform: one name the same, or one holding the

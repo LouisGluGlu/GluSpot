@@ -136,9 +136,8 @@ struct MacCommands: Commands {
             Button("快退 10 秒") { model.player.seek(max(0, model.player.livePositionMs - 10_000)) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
             Divider()
-            Picker("循环", selection: Binding(get: { model.player.repeatMode }, set: { model.player.repeatMode = $0 })) {
-                Text("列表循环").tag(RepeatMode.all)
-                Text("单曲循环").tag(RepeatMode.one)
+            Picker("播放顺序", selection: Binding(get: { model.player.repeatMode }, set: { model.player.repeatMode = $0 })) {
+                ForEach(RepeatMode.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             if let s = model.player.current {
                 Button(model.liked.contains(s.id) ? "取消喜欢" : "喜欢") { Task { await model.toggleLike(s) } }

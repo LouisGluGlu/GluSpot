@@ -169,14 +169,14 @@ private struct LineRow: View {
                 if on {
                     ReadingLayer(units: Reading.units(line), ink: UIColor(Color(ink)), size: size, weight: style.uiFont, center: style.center, bloom: false, position: position)
                 } else {
-                    Text(line.text).font(.system(size: size, weight: style.font)).foregroundStyle(Color(ink)).multilineTextAlignment(text)
+                    Text(line.text).font(LyricFont.font(size, style.font)).foregroundStyle(Color(ink)).multilineTextAlignment(text)
                 }
             }
             .opacity(look)
             .blur(radius: blur)
             if !line.aside.isEmpty { aside(text, look, blur) }
             if translation, !line.translation.isEmpty {
-                Text(line.translation).font(.system(size: size * 0.5 * style.translationScale, weight: .semibold))
+                Text(line.translation).font(LyricFont.font(size * 0.5 * style.translationScale, .semibold))
                     .foregroundStyle(Color(ink).opacity(0.45)).multilineTextAlignment(text)
                     .padding(.top, size * 0.25)
                     .opacity(look)
@@ -211,7 +211,7 @@ private struct LineRow: View {
                 }
             } else {
                 let done = position() >= w.end
-                Text(line.aside).font(.system(size: small, weight: style.font)).multilineTextAlignment(text)
+                Text(line.aside).font(LyricFont.font(small, style.font)).multilineTextAlignment(text)
                     .foregroundStyle(Color(ink).opacity(Reading.unread))
                     .opacity(look)
                     .blur(radius: done ? max(3, blur) : blur)

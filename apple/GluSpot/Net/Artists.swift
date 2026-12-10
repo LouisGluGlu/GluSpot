@@ -85,7 +85,7 @@ enum MvMatch {
     private static let not = ["live", "现场", "演唱会", "直播", "采访", "访谈", "面对面", "花絮", "幕后", "制作特辑", "特辑", "预告", "彩排", "饭拍", "舞台", "vlog",
                               "祝福", "reaction", "综艺", "节目", "电台", "dance practice", "练习室", "cover", "片段", "teaser", "behind"]
     static func own(_ mv: Mv) -> Bool { let n = mv.name.lowercased(); return !not.contains { n.contains($0) } }
-    private static func key(_ t: String) -> String { BiliMatch.norm(BiliMatch.coreTitle(t)) }
+    private static func key(_ t: String) -> String { SourceMatch.norm(SourceMatch.coreTitle(t)) }
 
     static func of(_ title: String, _ mvs: [Mv]) -> Mv? {
         let k = key(title)
@@ -140,7 +140,7 @@ enum Charts {
     static func of(_ id: String) -> Def { songs.first { $0.id == id } ?? songs[0] }
 
     static func key(_ name: String) -> String {
-        BiliMatch.norm(Hans.of(name.components(separatedBy: " (")[0].components(separatedBy: "（")[0]))
+        SourceMatch.norm(Hans.of(name.components(separatedBy: " (")[0].components(separatedBy: "（")[0]))
     }
 
     static func merge(_ charts: [(name: String, list: [ChartArtist])]) -> [MergedArtist] {

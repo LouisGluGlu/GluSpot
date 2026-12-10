@@ -694,7 +694,7 @@ struct MacHistoryPage: View {
     }
 }
 
-/// QR sign-in in a sheet: scan with the phone app.
+/// QR sign-in in a sheet: scan with the phone app, or (NetEase) sign in on its own web page.
 struct MacLoginSheet: View {
     let platform: Platform
     @Environment(AppModel.self) private var model
@@ -703,8 +703,32 @@ struct MacLoginSheet: View {
     @State private var text = "正在获取二维码…"
     @State private var expired = false
     @State private var round = 0
+    @State private var web = false
+    @State private var webFailed = false
 
     var body: some View {
+        if web { webPage } else { qrPage }
+    }
+
+    /// 网页登录: GluSpot takes only the session the page leaves; it never sees what is typed there.
+    private var webPage: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { web = false } label: { Label("扫码登录", systemImage: "chevron.left") }
+                Spacer()
+                Text("网页登录").font(.headline)
+                Spacer()
+                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            NeteaseWebLogin { session in
+                Task { if !(await model.webSignedIn(session)) { web = false; webFailed = true } }
+            }
+        }
+        .frame(width: 560, height: 640)
+    }
+
+    private var qrPage: some View {
         VStack(spacing: 18) {
             Text("登录\(platform.label)").font(.title2.weight(.bold))
             ZStack {
@@ -718,7 +742,12 @@ struct MacLoginSheet: View {
             Text(text).multilineTextAlignment(.center).foregroundStyle(.secondary)
             HStack {
                 if expired { Button("刷新二维码") { round += 1 }.buttonStyle(.borderedProminent) }
+                if platform == .netease { Button("网页登录") { webFailed = false; web = true } }
                 Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if platform == .netease {
+                Text(webFailed ? "网页登录没有成功，请再试一次，或者扫码。" : "网页登录：在网易云的官方网页上用手机号、验证码或密码登录；GluSpot 只取登录后的会话。")
+                    .font(.caption).foregroundStyle(webFailed ? .red : .secondary).multilineTextAlignment(.center)
             }
         }
         .padding(28)
@@ -760,9 +789,6 @@ struct MacLoginSheet: View {
                     }
                 }
             }
-        case .bili:
-            text = "哔哩哔哩登录稍后加入"
-            expired = true
         }
     }
 
@@ -815,6 +841,7 @@ struct MacSettingsSections: View {
     @AppStorage("mac.island.solid") private var islandSolid = false
     @AppStorage("mac.island.screen") private var screen = 0
     @State private var used = -1
+    @State private var providers = false
 
     var body: some View {
         @Bindable var model = model
@@ -829,8 +856,17 @@ struct MacSettingsSections: View {
             if model.djEnabled, !model.djVoices.isEmpty {
                 Picker("DJ 音色", selection: Binding(get: { model.djChosen }, set: { model.djVoice = $0 })) { ForEach(model.djVoices) { Text($0.name).tag($0.id) } }
             }
-            Toggle(isOn: $model.biliFallback) {
-                note("补全音源", "网易云和 QQ 音乐都放不了、或只有试听片段时，从哔哩哔哩找同一首（歌手必须对得上，拿不准就不放）。不登录也能用。")
+            HStack {
+                note("自定义音源", model.providers.smartMatch ? "音源智能匹配已开，\(model.providers.active.count) 个音源启用" : "GluSpot 不提供任何音源；可以添加自己有权使用的音源脚本")
+                Spacer()
+                Button("管理…") { providers = true }
+            }
+            .sheet(isPresented: $providers) {
+                NavigationStack {
+                    ProvidersPage().navigationTitle("自定义音源")
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { providers = false } } }
+                }
+                .frame(minWidth: 560, minHeight: 640)
             }
         } header: { Text("播放") } footer: { Text("网易云按会员等级和版权给出实际音质；播放页显示实际拿到的音质，也可以在那里直接切换。").foregroundStyle(.secondary) }
         Section("性能与存储") {
@@ -849,9 +885,9 @@ struct MacSettingsSections: View {
         }
         .onAppear(perform: measure)
         Section("外观") {
-            Picker("背景样式", selection: Binding(get: { model.background.solidFamily }, set: { solid in
-                if solid != model.background.solidFamily { model.background = solid ? .sea : .dynamic }
-            }).animation()) { Text("纯色").tag(true); Text("灵动").tag(false) }.pickerStyle(.segmented)
+            Picker("背景样式", selection: Binding(get: { model.background.family }, set: { model.background = model.background.with($0) }).animation()) {
+                ForEach(Background.Family.allCases) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
             if model.background.solidFamily {
                 Toggle(isOn: Binding(get: { model.background == .sea }, set: { model.background = $0 ? .sea : .solid }).animation()) {
                     note("随副歌变色", "副歌到来时背景转为第二种颜色，播放页显示海平面效果；关闭后是固定的封面色")
@@ -900,6 +936,7 @@ struct MacSettingsSections: View {
                 }
             }
         }
+        Section("关于") { AboutRows() }
     }
 
     private func measure() { used = URLCache.shared.currentDiskUsage }

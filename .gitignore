@@ -39,3 +39,6 @@ tests/.private-reference/
 *.sqlite
 *.sqlite3
 *.db
+
+# MiSans is fetched at packaging time (packaging/fonts/fetch_misans.py) and never kept in Git.
+apple/GluSpot/Fonts/

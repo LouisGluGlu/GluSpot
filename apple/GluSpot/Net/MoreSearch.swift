@@ -74,7 +74,7 @@ enum MoreSearch {
     /// What makes two songs the same: title without versions, main artist, and the version it names (稻香 and
     /// 稻香(治愈版) are two rows).
     static func key(_ s: Song) -> String {
-        BiliMatch.norm(BiliMatch.coreTitle(s.title)) + "|" + BiliMatch.norm(Hans.of(s.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map(String.init) ?? ""))
+        SourceMatch.norm(SourceMatch.coreTitle(s.title)) + "|" + SourceMatch.norm(Hans.of(s.artist.split(whereSeparator: { "/,、&".contains($0) }).first.map(String.init) ?? ""))
             + "|" + tags(s.title).sorted().joined(separator: ",")
     }
 
@@ -83,7 +83,7 @@ enum MoreSearch {
     /// The version a title names: TrackMatch's version words and every bracketed "…版".
     static func tags(_ title: String) -> Set<String> {
         let t = Hans.of(title)
-        return TrackMatch.versions(t).union(edition.all(t).map { BiliMatch.norm($0.groups[1]) })
+        return TrackMatch.versions(t).union(edition.all(t).map { SourceMatch.norm($0.groups[1]) })
     }
 
     /// A singer as written, for telling 周杰伦 from an upload signed "周杰伦.".
@@ -113,7 +113,7 @@ enum MoreSearch {
     /// order the platforms were taken in turns. A version the query does not ask for (Live, 钢琴, 催泪版…) counts
     /// half for each such word, as TrackMatch marks down versions that differ.
     static func merge(_ lists: [(name: String, songs: [Song])], signedIn: Set<String>, query: String = "") -> [Row] {
-        let asked = BiliMatch.norm(Hans.of(query)) + " " + Hans.of(query).lowercased()
+        let asked = SourceMatch.norm(Hans.of(query)) + " " + Hans.of(query).lowercased()
         var keys: [String] = [], rows: [String: [(name: String, song: Song)]] = [:], score: [String: Double] = [:]
         for i in 0..<(lists.map(\.songs.count).max() ?? 0) {
             for l in lists where i < l.songs.count {
@@ -141,12 +141,12 @@ enum MoreSearch {
     /// The singer card's singer: one found by name or alias, but when the query is the leading song's title only
     /// one who sings among the first ten songs (searching 一路向北 is not looking for 星小北, whose alias it is).
     static func singer(_ q: String, _ found: [ArtistInfo], _ rows: [Row]) -> ArtistInfo? {
-        let k = BiliMatch.norm(q)
+        let k = SourceMatch.norm(q)
         let named = found.filter { a in
-            let n = BiliMatch.norm(a.name)
-            return n == k || a.alias.contains { BiliMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
+            let n = SourceMatch.norm(a.name)
+            return n == k || a.alias.contains { SourceMatch.norm($0) == k } || (a.name.count >= 2 && k.contains(n))
         }
-        let titled = rows.first.map { BiliMatch.norm(BiliMatch.coreTitle($0.song.title)) == k } ?? false
+        let titled = rows.first.map { SourceMatch.norm(SourceMatch.coreTitle($0.song.title)) == k } ?? false
         return named.first { a in !titled || rows.prefix(10).contains { LyricService.sameArtist($0.song.artist, a.name) } }
     }
 }
