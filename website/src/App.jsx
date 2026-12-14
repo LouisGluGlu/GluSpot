@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUpRight, GithubLogo } from "@phosphor-icons/react";
+import { Records } from "./Records.jsx";
 import { ASSET } from "./data.js";
 import { Download, Hero, HomeSection, MacSection, More, Overview, PlayerSection, SourcesSection, Tour } from "./Sections.jsx";
 import { onFrame, useReveal, useSpotlight } from "./lib/motion.js";
 import { REPO, RELEASES_FALLBACK, loadLatestReleases } from "./releases.js";
 
-const NAV = [["what", "介绍"], ["tour", "新版界面"], ["sources", "搜索与播放"], ["player", "播放页"], ["home", "首页"], ["mac", "Mac 岛"], ["more", "更多"], ["download", "下载"]];
+const NAV = [["records", "唱片"], ["what", "介绍"], ["tour", "导览"], ["sources", "搜索与播放"], ["player", "播放页"], ["home", "首页"], ["mac", "Mac 岛"], ["more", "更多"], ["download", "下载"]];
 const INTRO_HOLD_MS = 2400;
 
 /** Opening mark: the shared app icon holds briefly (or until the first gesture), then flies into the header. */
@@ -55,7 +56,7 @@ function IntroLogo({ onComplete }) {
   return <div ref={host} className="intro" role="dialog" aria-modal="true" tabIndex="-1" aria-label="GluSpot 欢迎画面，稍后自动进入，也可按回车继续">
     <div className="intro-veil" />
     <img ref={logo} className="app-icon" src={`${ASSET}icon.png`} alt="GluSpot" />
-    <div className="intro-word"><strong>GluSpot</strong><span>音乐，随心而动</span></div>
+    <div className="intro-word"><strong>GluSpot</strong><span>从一首歌，听到整张</span></div>
   </div>;
 }
 
@@ -128,6 +129,7 @@ export function App() {
     </header>
     <main inert={!introDone}>
       <Hero releases={releases} ready={introDone} motion={motion} />
+      <Records motion={motion} releases={releases} songIndex={songIndex} setSongIndex={setSongIndex} />
       <Overview />
       <Tour motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
       <SourcesSection />
@@ -141,7 +143,7 @@ export function App() {
       <div className="shell">
         <div className="footer-main">
           <a className="brand" href="#top"><img className="app-icon" src={`${ASSET}icon.png`} width="30" height="30" alt="" /><span>GluSpot</span></a>
-          <span>音乐，随心而动。</span>
+          <span>从一首歌，听到整张。</span>
           <a href={REPO} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/releases`} target="_blank" rel="noreferrer">发行记录 <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT 开源</a>

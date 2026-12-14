@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MIRROR_BASE, MIRROR_MANIFEST_URL, RELEASES_API, RELEASES_FALLBACK, RELEASE_FALLBACK, REPO,
-  loadLatestReleases, parseMirrorManifest, pickNewestRelease, selectLatestRelease, selectLatestReleases,
+  RECORDS_VERSION, allPlatformsAt, loadLatestReleases, parseMirrorManifest, pickNewestRelease, selectLatestRelease, selectLatestReleases,
 } from "../src/releases.js";
 
 const file = (name, size = 100) => ({ name, state: "uploaded", size, browser_download_url: `${REPO}/releases/download/x/${name}` });
@@ -198,4 +198,26 @@ test("API errors keep downloads on the release list instead of an old pinned bui
   ]) {
     assert.deepEqual(await loadLatestReleases({ fetchImpl }), RELEASES_FALLBACK);
   }
+});
+
+test("the records preview never promotes draft files over public downloads", () => {
+  const full = (v, overrides) => release(v, { assets: [...WINDOWS_COMMIT_SUFFIX(v), ...APPLE_ANDROID(v)], ...overrides });
+  const old = full("6.53");
+  const draft = full("6.54.0", { draft: true });
+  const current = selectLatestReleases([draft, old]);
+  assert.equal(allPlatformsAt(current, RECORDS_VERSION), false);
+  assert.deepEqual(Object.values(current).map(x => x.version), Array(4).fill("6.53"));
+  assert.equal(parseMirrorManifest({ platforms: { ios: { ...current.ios, draft: true } } }), null);
+
+  const partial = selectLatestReleases([release("6.54.0", { assets: APPLE_ANDROID("6.54.0") }), old]);
+  assert.equal(partial.windows.version, "6.53");
+  assert.equal(allPlatformsAt(partial, RECORDS_VERSION), false);
+  const shipped = selectLatestReleases([old, full("6.54.0")]);
+  assert.equal(allPlatformsAt(shipped, RECORDS_VERSION), true);
+  const windows = shipped.windows;
+  assert.equal(parseMirrorManifest({ platforms: { windows: { ...windows, files: windows.files.slice(1) } } }), null);
+  const reversed = parseMirrorManifest({ platforms: { windows: { ...windows, files: windows.files.toReversed() } } });
+  assert.equal(reversed.windows.file.name, windows.file.name);
+  const patched = selectLatestReleases([full("6.54.9"), full("6.54.10"), full("6.54.1")]);
+  assert.deepEqual(Object.values(patched).map(x => x.version), Array(4).fill("6.54.10"));
 });

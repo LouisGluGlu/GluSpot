@@ -12,17 +12,17 @@ import { PlayerDemo, SleepDemo, SourcesDemo } from "./Demos.jsx";
 import { HERO_PLATFORMS, HeroDevice, MORPH_INTERVAL_MS } from "./HeroDevice.jsx";
 import { TourDuo } from "./TourDuo.jsx";
 import { onFrame, useClock, useMagnetic } from "./lib/motion.js";
-import { EVERGREEN_URLS, REPO, pickNewestRelease } from "./releases.js";
+import { EVERGREEN_URLS, REPO, RECORDS_VERSION, allPlatformsAt, compareVersions, pickNewestRelease } from "./releases.js";
 
 export const PLATFORM_INFO = {
   windows: { name: "Windows", Icon: WindowsLogo, req: "Windows 10 1809+ / 11 · x64", kind: "安装版与便携版",
-    note: "C# + WinUI 3 原生新版，提供玻璃与 Fluent 双风格、顶部灵动岛与多设备合唱，支持原地升级。未签名，首次运行请在 SmartScreen 中点「更多信息 → 仍要运行」。" },
+    note: "安装版支持原地升级。便携版请完整解压后运行 GluSpot.exe。两个版本均未签名。" },
   macos: { name: "macOS", Icon: AppleLogo, req: "macOS 26+ · Apple 芯片", kind: "DMG 安装包",
-    note: "纯 SwiftUI 原生新版，配有自动识别刘海的顶部音乐岛与全套应用图标。未公证，首次打开请在「访达」中右键 → 打开。" },
+    note: "打开 DMG，把 GluSpot 拖进「应用程序」。支持顶部音乐岛。当前安装包未经 Apple 公证。" },
   ios: { name: "iOS", Icon: DeviceMobile, req: "iOS 26+", kind: "未签名 IPA",
-    note: "纯 SwiftUI 原生新版，轻盈贴合系统原生播放控制。提供未签名 IPA，使用自签或侧载工具签名后安装。" },
+    note: "适用于 iPhone 和 iPad。下载 IPA 后，请使用自己的签名或侧载工具完成安装。" },
   android: { name: "Android", Icon: AndroidLogo, req: "Android 8.0+ · 64 位 ARM", kind: "APK 安装包",
-    note: "Compose 原生新版，支持桌面小组件与无线投放。与此前正式版同一签名，直接覆盖即可升级。" },
+    note: "支持桌面小组件与无线投放。请在搭载 64 位 ARM 处理器的设备上安装 APK。" },
 };
 
 /* ---------- Hero: what GluSpot is, with the 4-platform morphing device beside it ---------- */
@@ -67,13 +67,13 @@ export function Hero({ releases, ready, motion }) {
     <div ref={inner} className="hero-inner">
       <div className="hero-copy">
         <a className="badge" href={latest.version ? latest.url : `${REPO}/releases/latest`} target="_blank" rel="noreferrer">
-          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>四端原生新版齐聚 · Windows · macOS · iOS · Android</span>
+          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>公开版 · Windows / macOS / iOS / Android</span>
         </a>
-        <h1 id="hero-title"><span className="line"><span>音乐，</span></span><span className="line"><span>随心而动。</span></span></h1>
-        <p className="hero-sub">一个开源、独立打造的跨平台音乐播放器。一次搜索连起多个在线曲库，放不了的歌可由你自己的音源补上；播放页随封面与副歌换色，歌词逐字亮起；在桌面端，它安静停在屏幕顶缘，陪你听歌从不打扰。</p>
+        <h1 id="hero-title"><span className="line"><span>从一首歌，</span></span><span className="line"><span>听到整张。</span></span></h1>
+        <p className="hero-sub">GluSpot 是一款开源音乐播放器。一次搜索，找遍多个在线曲库。展开播放页，看歌词逐字亮起，或把歌收进桌面顶端的音乐岛。</p>
         <div className="hero-actions">
-          <a ref={primary} className="btn primary" href="#download">免费下载<ArrowDown size={17} /></a>
-          <a ref={ghost} className="btn ghost" href="#what">了解它<ArrowDown size={17} /></a>
+          <a ref={primary} className="btn primary" href="#download">下载公开版<ArrowDown size={17} /></a>
+          <a ref={ghost} className="btn ghost" href="#records">{allPlatformsAt(releases, RECORDS_VERSION) ? "试试唱片" : `${RECORDS_VERSION} 预览`}<ArrowDown size={17} /></a>
         </div>
         <div className="hero-platforms" role="group" aria-label="切换预览平台">
           {Object.entries(PLATFORM_INFO).map(([id, { name, Icon }]) => {
@@ -96,7 +96,7 @@ export function Hero({ releases, ready, motion }) {
 
 /* ---------- Overview: the product in five parts (README: 岛 · 海 · 源 · 声 · DJ) ---------- */
 const PILLARS = [
-  { id: "sources", icon: MusicNotes, name: "源", title: "一次搜索，多源汇流", text: "同时搜遍多个在线曲库，同一首歌合为一行，免登录也能查。放不了或只有试听时，悄悄补上能放的那一版。" },
+  { id: "sources", icon: MusicNotes, name: "源", title: "一次搜索，多源汇流", text: "免登录搜索，重复歌曲合为一行。遇到只有试听的歌曲，可以用自己添加的音源查找完整版。" },
   { id: "player", icon: Waves, name: "海", title: "色随封面，词逐字亮", text: "底色采自专辑封面，副歌到来时整页平滑换色——这就是海平面。逐字歌词、译文、字重与模糊，全按你的眼睛来调。" },
   { id: "home", icon: SquaresFour, name: "库", title: "首页，交给你自己排", text: "每日推荐、漫游、榜单和置顶歌单都是卡片。拖位置、拉大小、换列数；删错了，封面会从垃圾桶里一张张飞回来。" },
   { id: "mac", icon: Island, name: "岛", title: "屏幕顶上的一座小岛", text: "Mac 上开机即认出有无刘海，底沿溶出清透液态玻璃；Windows 上同源呈现顶部灵动岛，全屏时安静收进任务栏。" },
@@ -108,8 +108,8 @@ export function Overview() {
     <div className="shell">
       <div className="head" data-rv>
         <span className="eyebrow">关于 GluSpot</span>
-        <h2 id="what-title">没有多余的打扰。<br />只有你和音乐。</h2>
-        <p>不卖歌，不囤歌，也没有开屏广告和替你做决定的推荐流。按「自己每天都要用」的标准，把四个端用各自原生的样子慢慢打磨出来。全部开源，MIT 许可。</p>
+        <h2 id="what-title">从找歌到播放，<br />一路听下去。</h2>
+        <p>在手机上整理歌单，回到桌前用音乐岛看歌词。下面的演示可以直接操作，试试搜索、切换背景，或重新排列首页。</p>
       </div>
       <ol className="pillars">
         {PILLARS.map((item, i) => <li key={item.id} className="card spot" data-rv style={{ "--d": `${i * 60}ms` }}>
@@ -233,7 +233,7 @@ function Feature({ id, eyebrow, title, text, points, children }) {
 export function SourcesSection() {
   return <Feature id="sources" eyebrow="源 · 搜索与播放" title={<>一次搜索，<br />多源同查。</>}
     text="同时查遍多个在线曲库（香港区曲库自动转简体），同一首歌合为一行。点下播放，GluSpot 按清晰顺位替你挑出最合适的那一条。"
-    points={["不登录就能搜；登录后解锁完整播放、收藏与歌单同步", "自定义音源：添加你有权使用的音源（如自己的 Navidrome），严格核对歌手，拿不准宁可不放；GluSpot 不内置任何第三方音源", "实际音质与来源明明白白写在播放页，随时切换"]}>
+    points={["无需登录即可搜索，登录后按账号权限播放、收藏和同步歌单", "可以添加自己有权使用的音源。开启智能匹配后，GluSpot 会核对歌手和曲名", "实际音质与来源明明白白写在播放页，随时切换"]}>
     <SourcesDemo />
   </Feature>;
 }
@@ -247,7 +247,7 @@ export function PlayerSection({ motion, songIndex, setSongIndex }) {
 }
 
 export function HomeSection() {
-  return <Feature id="home" eyebrow="库 · 首页卡片（6.53）" title={<>卡片想多大，<br />便拉多大。</>}
+  return <Feature id="home" eyebrow="库 · 首页卡片" title={<>卡片想多大，<br />便拉多大。</>}
     text="像整理控制中心一样打理你的音乐首页。点开「编辑首页」，换列数、拉大小、删掉再撤回——看封面怎么从桶里飞回来。"
     points={["宽度可拉满全列，高度最高 4 格；单列最高 2 格", "增删、缩放或换列数时，其余卡片顺势滑入空位", "撤回删除时，封面一张张从垃圾桶飞回原位（可关）"]}>
     <HomeGrid />
@@ -319,9 +319,9 @@ export function Download({ releases, loading, motion }) {
     <div className="shell">
       <div className="head center" data-rv>
         <AppIcon size={88} className="download-icon" />
-        <span className="eyebrow">下载</span>
-        <h2 id="download-title">四端齐聚，即刻开听。</h2>
-        <p>同一枚图标，四端皆原生。全部源码开源在 GitHub，下载由官方镜像加速直连，永远指向各平台最新发行版，并附 GitHub 原源与 SHA-256 校验。</p>
+        <span className="eyebrow">公开发行版</span>
+        <h2 id="download-title">下载 GluSpot。</h2>
+        <p>选择你的设备，查看对应的公开版本。下载优先使用加速镜像，也可前往 GitHub 查看发行说明与文件校验值。</p>
       </div>
       <div className="platforms">
         {Object.entries(PLATFORM_INFO).map(([id, info], i) => {
@@ -332,7 +332,7 @@ export function Download({ releases, loading, motion }) {
           const notesHref = release.version ? release.url : `${REPO}/releases/latest`;
           const sha256 = release.file?.sha256;
           return <article key={id} className="platform card spot" data-rv style={{ "--d": `${i * 70}ms` }}>
-            <header><AppIcon size={52} /><span><b>{info.name}</b><small>{info.req}</small></span><info.Icon size={22} weight="fill" className="os" /></header>
+            <header><AppIcon size={52} /><span><b>{info.name}</b><small>{id === "ios" && release.version && compareVersions(release.version, RECORDS_VERSION) >= 0 ? "iOS 17+" : info.req}</small></span><info.Icon size={22} weight="fill" className="os" /></header>
             <div className="version">
               {loading
                 ? <><CatLoader running={motion} label="正在获取最新版本" /><span>正在获取最新版本…</span></>
@@ -347,7 +347,7 @@ export function Download({ releases, loading, motion }) {
                 </a>
                 <div className="platform-links">
                   {portableZip && <a className="text-link" href={portableZip} target="_blank" rel="noreferrer">便携版 ZIP</a>}
-                  {githubBackup && <a className="text-link" href={githubBackup} target="_blank" rel="noreferrer">GitHub 原源</a>}
+                  {githubBackup && <a className="text-link" href={githubBackup} target="_blank" rel="noreferrer">GitHub 备用</a>}
                   <a className="text-link" href={notesHref} target="_blank" rel="noreferrer">发行说明</a>
                 </div>
               </div>

@@ -127,6 +127,10 @@ export function parseMirrorManifest(manifest) {
   let validCount = 0;
   for (const platform of PLATFORMS) {
     const entry = manifest.platforms[platform];
+    if (entry?.draft) {
+      out[platform] = RELEASE_FALLBACK;
+      continue;
+    }
     const version = typeof entry?.version === "string" && /^\d+(?:\.\d+){1,3}$/.test(entry.version)
       ? entry.version
       : null;
@@ -139,8 +143,10 @@ export function parseMirrorManifest(manifest) {
       : `v${version}`;
     const url = `${REPO}/releases/tag/${tag}`;
     const rawFiles = Array.isArray(entry.files) && entry.files.length ? entry.files : entry?.file ? [entry.file] : [];
-    const files = rawFiles.map(file => sanitizeManifestFile(file, url)).filter(Boolean);
-    if (!files.length) {
+    // Keep Setup and portable ZIP distinct even if the feed lists them in reverse order.
+    const candidates = rawFiles.map(file => sanitizeManifestFile(file, url)).filter(Boolean);
+    const files = PLATFORM_FILES[platform].map(pattern => candidates.find(file => pattern.test(file.name)));
+    if (files.some(file => !file)) {
       out[platform] = RELEASE_FALLBACK;
       continue;
     }
@@ -178,4 +184,11 @@ export async function loadLatestReleases({ signal, fetchImpl = fetch } = {}) {
   } catch {
     return RELEASES_FALLBACK;
   }
+}
+
+// The feature tour describes this release. Downloads always use the live platform feeds.
+export const RECORDS_VERSION = "6.54.0";
+
+export function allPlatformsAt(releases, version) {
+  return PLATFORMS.every(id => releases[id]?.version && compareVersions(releases[id].version, version) >= 0);
 }
