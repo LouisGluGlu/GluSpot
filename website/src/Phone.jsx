@@ -59,7 +59,7 @@ function Words({ text, progress }) {
 }
 
 /** `look`: the app's 歌词字体 sheet — weight (400-900), scale, center, blur. */
-export function Lyrics({ song, seconds, translated = true, className = "", look = {} }) {
+export function Lyrics({ song, seconds, translated = true, className = "", look = {}, onSeek }) {
   const lines = song.lyrics;
   if (!lines.length) return <div className={`lyrics empty ${className}`}><p>演示不提供这首歌的歌词</p></div>;
   const at = seconds / LINE_SECONDS, current = Math.floor(at) % lines.length, progress = Math.min(1, (at % 1) / 0.82);
@@ -69,9 +69,14 @@ export function Lyrics({ song, seconds, translated = true, className = "", look 
     <ol>
       {lines.map(([text, translation], i) => {
         const distance = i - current;
-        return <li key={i} className={distance === 0 ? "now" : distance < 0 ? "past" : "next"} style={{ "--d": Math.abs(distance) }}>
+        const content = <>
           <span className="orig">{distance === 0 ? <Words text={text} progress={progress} /> : text}</span>
           {translated && <span className="trans">{translation}</span>}
+        </>;
+        return <li key={i} className={distance === 0 ? "now" : distance < 0 ? "past" : "next"} style={{ "--d": Math.abs(distance) }}>
+          {onSeek
+            ? <button type="button" onClick={() => onSeek(i)} aria-label={`跳到第 ${i + 1} 句`}>{content}</button>
+            : content}
         </li>;
       })}
     </ol>

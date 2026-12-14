@@ -22,7 +22,7 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 | --- | --- | --- | --- |
 | **Windows** | [安装版](https://dl.gluspot.top/latest/windows) · [便携版](https://dl.gluspot.top/latest/windows-zip) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | C# + WinUI 3 原生 · Windows 10 1809+ / 11 x64 | 新版统一界面、玻璃 / Fluent 双风格、顶部灵动岛（全屏收进任务栏）、桌面播放器双向进度跟随与多设备合唱；支持从旧版原地升级 |
 | **macOS** | [DMG 下载](https://dl.gluspot.top/latest/macos) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
-| **iOS** | [IPA 下载](https://dl.gluspot.top/latest/ios) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · iOS 26+ | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；提供未签名 IPA，供自签 / 侧载工具签名安装 |
+| **iOS** | [IPA 下载](https://dl.gluspot.top/latest/ios) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · iOS / iPadOS 17.0+（6.54.0 起） | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；iPhone 和 iPad 共用一个未签名 IPA，需自行签名安装 |
 | **Android** | [APK 下载](https://dl.gluspot.top/latest/android) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | Kotlin + Jetpack Compose · Android 8.0+（64 位 ARM） | 新版统一界面、桌面小组件、AirPlay 2 / DLNA 投放；正式签名 APK，可直接覆盖升级 |
 
 ## 源 · 多源汇流，缺源补全
@@ -69,7 +69,7 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 
 - **快速体验与加速下载**：访问官网 [gluspot.top](https://gluspot.top/#download)（由 Cloudflare R2 官方镜像 `dl.gluspot.top` 提供加速直连与 SHA-256 校验，始终自动跟随各平台最新公开发行版），或前往 [GitHub Releases](https://github.com/LouisGluGlu/GluSpot/releases/latest)。
 - **固定最新版直链**：[Windows 安装版](https://dl.gluspot.top/latest/windows) · [Windows 便携版](https://dl.gluspot.top/latest/windows-zip) · [macOS DMG](https://dl.gluspot.top/latest/macos) · [iOS IPA](https://dl.gluspot.top/latest/ios) · [Android APK](https://dl.gluspot.top/latest/android)
-- **发行说明**：[最新发行说明](https://github.com/LouisGluGlu/GluSpot/releases/latest) · [6.53](docs/release-6.53.md) · [6.52](docs/release-6.52.md)
+- **发行说明**：[最新发行说明](https://github.com/LouisGluGlu/GluSpot/releases/latest) · [6.54.0](docs/release-6.54.0.md) · [6.53](docs/release-6.53.md) · [6.52](docs/release-6.52.md)
 - **源码目录**：
   - `apple/`：macOS 与 iOS 原生 SwiftUI 工程（`GluSpot.xcodeproj`）
   - `windows/`（以及历史 Python 分支 `local/`、`api/`）：Windows 桌面版（6.53 起采用 C# + WinUI 3 原生实现）

@@ -60,6 +60,26 @@ export function useInView(options) {
   return [ref, visible];
 }
 
+/** Share the horizontal gesture between the two record views. Vertical drags scroll the page. */
+export function useRecordSwipe(move) {
+  const start = useRef(null);
+  return {
+    onPointerDown(event) {
+      if (!event.isPrimary || event.button !== 0) return;
+      start.current = { x: event.clientX, y: event.clientY };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerCancel() { start.current = null; },
+    onPointerUp(event) {
+      if (!start.current || !event.isPrimary) return;
+      const dx = event.clientX - start.current.x;
+      const dy = event.clientY - start.current.y;
+      start.current = null;
+      if (Math.abs(dx) > Math.max(36, Math.abs(dy))) move(dx > 0 ? -1 : 1);
+    },
+  };
+}
+
 /**
  * Native-scroll pinned scene. `section` is the tall runway, `sticky` its pinned child.
  * `render(progress)` receives eased progress whenever it changes. With `enabled`

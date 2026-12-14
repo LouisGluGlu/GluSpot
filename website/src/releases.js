@@ -192,3 +192,9 @@ export const RECORDS_VERSION = "6.54.0";
 export function allPlatformsAt(releases, version) {
   return PLATFORMS.every(id => releases[id]?.version && compareVersions(releases[id].version, version) >= 0);
 }
+
+// The same unsigned IPA serves iPhone and iPad. 6.53 required a newer OS.
+export function iosRequirement(version) {
+  if (!version) return "系统要求见发行说明";
+  return compareVersions(version, "6.54.0") >= 0 ? "iOS / iPadOS 17.0 及以上" : "iOS 26+ / iPadOS 26+";
+}

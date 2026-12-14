@@ -149,6 +149,6 @@ export function HomeGrid() {
       <span ref={trash} className={`bin${returning ? " open" : ""}`}><Trash size={22} weight="fill" /></span>
       {removed && <><span>已移除「{removed.card.title}」</span><button type="button" onClick={undo}><ArrowCounterClockwise size={16} weight="bold" />撤回</button></>}
     </div>
-    <p className="demo-note">{editing ? "点卡片右下角换大小，左上角移除；移除后点「撤回」。" : "点「编辑首页」开始排列。"} · 网页示意</p>
+    <p className="demo-note">{editing ? "点右下角换大小，左上角移除。移除后可以撤回。" : "点「编辑首页」开始排列。"} · 网页示意</p>
   </div>;
 }

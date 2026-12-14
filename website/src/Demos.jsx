@@ -4,7 +4,8 @@ import {
   Queue, SkipBack, SkipForward, Sparkle, Translate, XCircle,
 } from "@phosphor-icons/react";
 import { SONGS, coverAlt } from "./data.js";
-import { Backdrop, Cover, Fit, Lyrics } from "./Phone.jsx";
+import { AlbumPreview } from "./AlbumPreview.jsx";
+import { Backdrop, Cover, Fit, LINE_SECONDS, Lyrics } from "./Phone.jsx";
 import { useClock } from "./lib/motion.js";
 
 /* ============ 源 · 聚合搜索 and the playback order ============ */
@@ -27,21 +28,21 @@ function fuzzy(query, text) {
   return at === needle.length;
 }
 
-export function SourcesDemo() {
+export function SourcesDemo({ setSongIndex }) {
   const [query, setQuery] = useState("rain");
   const [pick, setPick] = useState("chace");
   const [scenario, setScenario] = useState("full");
   const [round, setRound] = useState(0);
-  const results = useMemo(() => SONGS.filter(song => fuzzy(query, `${song.title}${song.artist}${song.album}`)), [query]);
+  const results = useMemo(() => SONGS.filter(song => [song.title, song.artist, song.album].some(field => fuzzy(query, field))), [query]);
   useEffect(() => { setRound(r => r + 1); if (results.length && !results.some(s => s.tone === pick)) setPick(results[0].tone); }, [query]);
-  const song = SONGS.find(s => s.tone === pick) ?? results[0];
+  const song = results.find(s => s.tone === pick) ?? results[0];
   const direct = scenario === "full";
   const steps = [
-    { title: "已登录平台里能放的版本", text: "优先用你登录过的在线音乐平台，整首可放就直接播放。", state: direct ? "used" : "skipped",
+    { title: "已登录平台里能放的版本", text: "优先播放账号有权收听的完整版本。", state: direct ? "used" : "skipped",
       why: scenario === "guest" ? "未登录任何平台" : scenario === "trial" ? "这首只有试听片段" : "整首可放" },
-    { title: "自定义音源", text: "放不了或只有试听时，到你自己添加的音源里找同一首：歌手必须对得上，拿不准就不放。", state: direct ? "idle" : "used",
+    { title: "自定义音源", text: "开启智能匹配后，再从已授权的音源里核对歌名和歌手。", state: direct ? "idle" : "used",
       why: direct ? "不需要" : "找到同一首，歌手一致" },
-    { title: "挑音质最高的音轨", text: "同一首有多个音轨时选最好的那条；播放页里随时可以换。", state: "used", why: "已选" },
+    { title: "挑音质最高的音轨", text: "从可用音轨中选择，也能在播放页切换。", state: "used", why: "已选" },
   ];
   return <div className="demo sources-demo">
     <div className="sources-left">
@@ -58,14 +59,15 @@ export function SourcesDemo() {
       </div>
       <ul className="results" aria-label="合并后的结果">
         {results.length ? results.map(item => <li key={item.tone}>
-          <button type="button" aria-pressed={item.tone === song?.tone} onClick={() => setPick(item.tone)}>
+          <button type="button" aria-pressed={item.tone === song?.tone} onClick={() => { setPick(item.tone); setSongIndex(SONGS.indexOf(item)); }}>
             <Cover song={item} alt={coverAlt(item)} />
             <span className="meta"><b>{item.title}</b><small>{item.artist} · {item.album}</small></span>
             <span className="dots" aria-label={`${FOUND[item.tone].filter(Boolean).length} 个曲库有这首`}>{FOUND[item.tone].map((on, i) => <i key={i} className={on ? "on" : ""} />)}</span>
           </button>
-        </li>) : <li className="none">没有找到，试试漏打几个字母</li>}
+        </li>) : <li className="none">没有找到。试试 rain 或 alicks。</li>}
       </ul>
-      <p className="demo-note left">四个曲库同时查，同一首歌合并成一行，圆点表示哪些曲库有它。示意数据。</p>
+      {song && <AlbumPreview song={song} onSelect={() => setSongIndex(SONGS.indexOf(song))} />}
+      <p className="demo-note left">网页示意 · 圆点代表找到这首歌的曲库。演示假设已开启智能匹配。</p>
     </div>
     <div className="order" aria-live="polite">
       <div className="order-head">
@@ -74,13 +76,13 @@ export function SourcesDemo() {
       <div className="seg small scenario-seg" role="group" aria-label="切换播放条件">
         {SCENARIOS.map(([value, label]) => <button key={value} type="button" aria-pressed={scenario === value} onClick={() => setScenario(value)}>{label}</button>)}
       </div>
-      <ol className="steps">
+      {song && <ol className="steps">
         {steps.map((step, i) => <li key={step.title} className={step.state}>
           <span className="num">{step.state === "skipped" ? <XCircle size={22} weight="fill" /> : step.state === "used" ? <CheckCircle size={22} weight="fill" /> : i + 1}</span>
           <span><b>{step.title}</b><small>{step.text}</small><em>{step.why}</em></span>
         </li>)}
-      </ol>
-      <p className="order-result"><ArrowRight size={16} weight="bold" />{song ? `播放「${song.title}」· 来自${direct ? "已登录平台" : "自定义音源"} · 最高音质` : "—"}</p>
+      </ol>}
+      <p className="order-result"><ArrowRight size={16} weight="bold" />{song ? `播放「${song.title}」· 来自${direct ? "已登录平台" : "自定义音源"} · 最高音质` : "换个关键词试试"}</p>
     </div>
   </div>;
 }
@@ -98,7 +100,10 @@ export function PlayerDemo({ motion, songIndex, setSongIndex }) {
   const [blur, setBlur] = useState(true);
   const [translated, setTranslated] = useState(true);
   const [playing, setPlaying] = useState(true);
-  const [host, seconds] = useClock(motion && playing);
+  const [host, clock] = useClock(motion && playing);
+  const [offset, setOffset] = useState(0);
+  const seconds = clock + offset;
+  const seekLine = index => setOffset(index * LINE_SECONDS + (motion ? .05 : LINE_SECONDS * .9) - clock);
   const song = SONGS[songIndex];
   const length = 184, elapsed = (42 + Math.floor(seconds)) % length;
   return <div ref={host} className="demo player-demo">
@@ -109,13 +114,13 @@ export function PlayerDemo({ motion, songIndex, setSongIndex }) {
         <div className="land-right">
           <div className="land-head">
             <span><b>{song.title}</b><small>{song.artist}</small></span>
-            <button type="button" className={`land-icon-btn${translated ? " on" : ""}`} aria-pressed={translated} aria-label="切换译文显示" onClick={() => setTranslated(v => !v)}><Translate size={22} /></button>
+            <button type="button" className={`land-icon-btn${translated && song.lyrics.length ? " on" : ""}`} disabled={!song.lyrics.length} aria-pressed={translated && !!song.lyrics.length} aria-label="切换译文显示" onClick={() => setTranslated(v => !v)}><Translate size={22} /></button>
             <Queue size={22} /><Heart size={22} weight="fill" /><DotsThree size={26} weight="bold" />
           </div>
-          <Lyrics song={song} seconds={seconds} translated={translated} className="land-lyrics"
+          <Lyrics song={song} seconds={seconds} translated={translated} className="land-lyrics" onSeek={seekLine}
             look={{ weight, scale: scale / 100, center, blur }} />
           <div className="land-bar glass">
-            <span className="land-keys"><SkipBack size={24} weight="fill" /><button type="button" onClick={() => setPlaying(v => !v)} aria-label={playing ? "暂停演示" : "播放演示"}>{playing ? <Pause size={30} weight="fill" /> : <Play size={30} weight="fill" />}</button><SkipForward size={24} weight="fill" /></span>
+            <span className="land-keys"><button type="button" onClick={() => setSongIndex(i => (i + SONGS.length - 1) % SONGS.length)} aria-label="上一首"><SkipBack size={24} weight="fill" /></button><button type="button" onClick={() => setPlaying(v => !v)} aria-label={playing ? "暂停演示" : "播放演示"}>{playing ? <Pause size={30} weight="fill" /> : <Play size={30} weight="fill" />}</button><button type="button" onClick={() => setSongIndex(i => (i + 1) % SONGS.length)} aria-label="下一首"><SkipForward size={24} weight="fill" /></button></span>
             <span className="land-seek"><i style={{ "--at": `${elapsed / length * 100}%` }} /><small>{`${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`}</small></span>
           </div>
         </div>
@@ -142,11 +147,11 @@ export function PlayerDemo({ motion, songIndex, setSongIndex }) {
       <div className="setting"><span>画面细节</span>
         <div className="pill-row">
           <button type="button" className="action-pill" aria-pressed={blur} onClick={() => setBlur(v => !v)}><Sparkle size={15} weight={blur ? "fill" : "regular"} />景深模糊</button>
-          <button type="button" className="action-pill" aria-pressed={translated} onClick={() => setTranslated(v => !v)}><Translate size={15} weight={translated ? "bold" : "regular"} />双语译文</button>
+          <button type="button" className="action-pill" disabled={!song.lyrics.length} aria-pressed={translated && !!song.lyrics.length} onClick={() => setTranslated(v => !v)}><Translate size={15} weight={translated ? "bold" : "regular"} />双语译文</button>
         </div>
       </div>
     </div>
-    <p className="demo-note">横屏布局：左边是封面，右边是歌词，控制是压在歌词下沿的一条玻璃。网页示意，歌词为用户提供的片段，静音演示。</p>
+    <p className="demo-note">网页示意 · 切换下方选项，预览歌词排版。演示仅显示歌词节选，不播放声音。</p>
   </div>;
 }
 

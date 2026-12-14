@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  AndroidLogo, AppleLogo, ArrowDown, ArrowUpRight, Broadcast, ChartBar, Check, CloudArrowUp, Columns, Copy, DeviceMobile,
+  AndroidLogo, AppleLogo, ArrowDown, Broadcast, VinylRecord, ChartBar, Check, CloudArrowUp, Columns, Copy, DeviceMobile,
   Island, Microphone, MoonStars, MusicNotes, SquaresFour, UserFocus, Waves, WindowsLogo,
 } from "@phosphor-icons/react";
+import { FirstRecord } from "./FirstRecord.jsx";
 import { SONGS } from "./data.js";
 import { AppIcon, CatLoader } from "./Cat.jsx";
 import { Cover } from "./Phone.jsx";
@@ -11,70 +12,75 @@ import { MacIsland } from "./MacIsland.jsx";
 import { PlayerDemo, SleepDemo, SourcesDemo } from "./Demos.jsx";
 import { HERO_PLATFORMS, HeroDevice, MORPH_INTERVAL_MS } from "./HeroDevice.jsx";
 import { TourDuo } from "./TourDuo.jsx";
-import { onFrame, useClock, useMagnetic } from "./lib/motion.js";
-import { EVERGREEN_URLS, REPO, RECORDS_VERSION, allPlatformsAt, compareVersions, pickNewestRelease } from "./releases.js";
+import { onFrame, useClock, useInView, useMagnetic } from "./lib/motion.js";
+import { EVERGREEN_URLS, REPO, RECORDS_VERSION, allPlatformsAt, iosRequirement, pickNewestRelease } from "./releases.js";
 
 export const PLATFORM_INFO = {
-  windows: { name: "Windows", Icon: WindowsLogo, req: "Windows 10 1809+ / 11 · x64", kind: "安装版与便携版",
-    note: "安装版支持原地升级。便携版请完整解压后运行 GluSpot.exe。两个版本均未签名。" },
-  macos: { name: "macOS", Icon: AppleLogo, req: "macOS 26+ · Apple 芯片", kind: "DMG 安装包",
-    note: "打开 DMG，把 GluSpot 拖进「应用程序」。支持顶部音乐岛。当前安装包未经 Apple 公证。" },
-  ios: { name: "iOS", Icon: DeviceMobile, req: "iOS 26+", kind: "未签名 IPA",
-    note: "适用于 iPhone 和 iPad。下载 IPA 后，请使用自己的签名或侧载工具完成安装。" },
-  android: { name: "Android", Icon: AndroidLogo, req: "Android 8.0+ · 64 位 ARM", kind: "APK 安装包",
-    note: "支持桌面小组件与无线投放。请在搭载 64 位 ARM 处理器的设备上安装 APK。" },
+  windows: { name: "Windows", Icon: WindowsLogo, req: "Windows 10 1809+ / 11 · x64", kind: "安装版 EXE",
+    note: "安装版可覆盖升级。便携版请完整解压，再运行 GluSpot.exe。两版均未签名。" },
+  macos: { name: "macOS", Icon: AppleLogo, req: "macOS 26+ · Apple 芯片", kind: "DMG",
+    note: "打开 DMG，将 GluSpot 拖入「应用程序」。该版本未经 Apple 公证。" },
+  ios: { name: "iOS", Icon: DeviceMobile, kind: "IPA",
+    note: "iPhone 和 iPad 共用一个未签名 IPA。安装前，请使用自签或侧载工具完成签名。" },
+  android: { name: "Android", Icon: AndroidLogo, req: "Android 8.0+ · 64 位 ARM", kind: "APK",
+    note: "下载后在设备上打开 APK，按系统提示安装。支持桌面小组件和无线投放。" },
 };
 
-/* ---------- Hero: what GluSpot is, with the 4-platform morphing device beside it ---------- */
+/* ---------- Cover, record and platform gallery ---------- */
 const MORPH_ORDER = HERO_PLATFORMS.map(p => p.id);
 
-export function Hero({ releases, ready, motion }) {
-  const inner = useRef(null);
+export function Hero({ releases, ready, motion, songIndex, setSongIndex }) {
   const primary = useMagnetic(), ghost = useMagnetic(0.18);
-  const [clockHost, seconds] = useClock(motion && ready);
+  const song = SONGS[songIndex];
+  const latest = pickNewestRelease(releases);
+  const released = allPlatformsAt(releases, RECORDS_VERSION);
+  return <section className={`hero${ready ? " ready" : ""}`} aria-labelledby="hero-title"
+    style={{ "--press-light": song.glow, "--press-dark": song.sea[0] }}>
+    <div className="hero-inner">
+      <div className="hero-copy">
+        <a className="issue" href={latest.version ? latest.url : `${REPO}/releases/latest`} target="_blank" rel="noreferrer">
+          <span>GluSpot {latest.version || ""}</span><i/>开源音乐播放器
+        </a>
+        <h1 id="hero-title"><span className="line"><span>喜欢这一首，</span></span><span className="line"><span>就听一整张。</span></span></h1>
+        <p className="hero-sub">一次搜索，找到散落在不同曲库的歌。<br/>翻开专辑，黑胶转起来，歌词写上封面。</p>
+        <div className="hero-actions">
+          <a ref={primary} className="btn primary" href="#download"><ArrowDown size={19} weight="bold" />下载 GluSpot</a>
+          <a ref={ghost} className="btn ghost" href="#records"><VinylRecord size={20} />{released ? "试试唱片" : `${RECORDS_VERSION} 预览`}</a>
+        </div>
+        <a href="#what" className="hero-systems">Windows <i/> macOS <i/> iOS <i/> Android</a>
+      </div>
+      <FirstRecord motion={motion && ready} songIndex={songIndex} setSongIndex={setSongIndex} />
+    </div>
+    <div className="hero-edge shell"><a href="#records"><ArrowDown size={14}/>向下探索</a><span>网页示意 · 无声演示</span></div>
+  </section>;
+}
+
+function DeviceGallery({ motion, songIndex }) {
+  const [stage, visible] = useInView();
+  const [clockHost, seconds] = useClock(motion);
   const [platform, setPlatform] = useState("ios");
   const [paused, setPaused] = useState(false);
-  const [cycleKey, setCycleKey] = useState(0);
+  const [manual, setManual] = useState(false);
 
   useEffect(() => {
-    if (!motion || !ready || paused) return;
+    if (!motion || !visible || paused || manual) return;
     const timer = window.setTimeout(() => {
       setPlatform(prev => MORPH_ORDER[(MORPH_ORDER.indexOf(prev) + 1) % MORPH_ORDER.length]);
     }, MORPH_INTERVAL_MS);
     return () => clearTimeout(timer);
-  }, [platform, motion, ready, paused, cycleKey]);
+  }, [platform, motion, visible, paused, manual]);
 
   const pickPlatform = id => {
     setPlatform(id);
-    setCycleKey(k => k + 1);
+    setManual(true);
   };
 
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    return onFrame(() => {
-      const node = inner.current;
-      if (!node) return false;
-      const p = Math.min(1, window.scrollY / Math.max(1, window.innerHeight * 0.9));
-      node.style.opacity = (1 - p * 1.1).toFixed(3);
-      node.style.transform = `translate3d(0,${(-p * 60).toFixed(1)}px,0)`;
-      return false;
-    });
-  }, []);
-  const latest = pickNewestRelease(releases);
-  const autoRunning = motion && ready && !paused;
-  return <section className={`hero${ready ? " ready" : ""}`} aria-labelledby="hero-title">
-    <div className="aurora" aria-hidden="true"><i /><i /><i /><b /></div>
-    <div ref={inner} className="hero-inner">
-      <div className="hero-copy">
-        <a className="badge" href={latest.version ? latest.url : `${REPO}/releases/latest`} target="_blank" rel="noreferrer">
-          <b>{latest.version ? `v${latest.version}` : "最新版"}</b><span>公开版 · Windows / macOS / iOS / Android</span>
-        </a>
-        <h1 id="hero-title"><span className="line"><span>从一首歌，</span></span><span className="line"><span>听到整张。</span></span></h1>
-        <p className="hero-sub">GluSpot 是一款开源音乐播放器。一次搜索，找遍多个在线曲库。展开播放页，看歌词逐字亮起，或把歌收进桌面顶端的音乐岛。</p>
-        <div className="hero-actions">
-          <a ref={primary} className="btn primary" href="#download">下载公开版<ArrowDown size={17} /></a>
-          <a ref={ghost} className="btn ghost" href="#records">{allPlatformsAt(releases, RECORDS_VERSION) ? "试试唱片" : `${RECORDS_VERSION} 预览`}<ArrowDown size={17} /></a>
-        </div>
+  const autoRunning = motion && visible && !paused && !manual;
+  return <div className="device-gallery" ref={stage}>
+      <div className="head" data-rv>
+        <span className="eyebrow">设备</span>
+        <h2 id="what-title">小到一座岛。<br/>大到一整屏。</h2>
+        <p>手机上，轻点播放条，封面铺开。电脑上，收起播放器，留一句歌词在眼前。</p>
         <div className="hero-platforms" role="group" aria-label="切换预览平台">
           {Object.entries(PLATFORM_INFO).map(([id, { name, Icon }]) => {
             const active = platform === id;
@@ -82,40 +88,33 @@ export function Hero({ releases, ready, motion }) {
               aria-pressed={active} onClick={() => pickPlatform(id)}>
               <Icon size={16} weight="fill" />
               <span>{name}</span>
-              {active && autoRunning && <i key={`${id}-${cycleKey}`} className="pill-bar" style={{ "--ms": `${MORPH_INTERVAL_MS}ms` }} aria-hidden="true" />}
+              {active && autoRunning && <i key={id} className="pill-bar" style={{ "--ms": `${MORPH_INTERVAL_MS}ms` }} aria-hidden="true" />}
             </button>;
           })}
         </div>
       </div>
       <div className="hero-device" ref={clockHost}>
-        <HeroDevice platform={platform} seconds={seconds} onHoverChange={setPaused} />
+        <HeroDevice song={SONGS[songIndex]} platform={platform} seconds={seconds} onHoverChange={setPaused} />
       </div>
-    </div>
-  </section>;
+  </div>;
 }
 
 /* ---------- Overview: the product in five parts (README: 岛 · 海 · 源 · 声 · DJ) ---------- */
 const PILLARS = [
-  { id: "sources", icon: MusicNotes, name: "源", title: "一次搜索，多源汇流", text: "免登录搜索，重复歌曲合为一行。遇到只有试听的歌曲，可以用自己添加的音源查找完整版。" },
-  { id: "player", icon: Waves, name: "海", title: "色随封面，词逐字亮", text: "底色采自专辑封面，副歌到来时整页平滑换色——这就是海平面。逐字歌词、译文、字重与模糊，全按你的眼睛来调。" },
-  { id: "home", icon: SquaresFour, name: "库", title: "首页，交给你自己排", text: "每日推荐、漫游、榜单和置顶歌单都是卡片。拖位置、拉大小、换列数；删错了，封面会从垃圾桶里一张张飞回来。" },
-  { id: "mac", icon: Island, name: "岛", title: "屏幕顶上的一座小岛", text: "Mac 上开机即认出有无刘海，底沿溶出清透液态玻璃；Windows 上同源呈现顶部灵动岛，全屏时安静收进任务栏。" },
-  { id: "more", icon: Broadcast, name: "声", title: "听歌之外，一样顺手", text: "AirPlay 2 与 DLNA 随手投放；私人 DJ 在曲间轻声说话；睡眠定时拉到顺手的时长，临近结束温柔渐弱。" },
+  { id: "sources", icon: MusicNotes, name: "源", title: "搜索", text: "记得几个字，也能找歌。" },
+  { id: "player", icon: Waves, name: "海", title: "歌词", text: "一句唱起，一行亮起。" },
+  { id: "home", icon: SquaresFour, name: "库", title: "首页", text: "把常听的，放在手边。" },
+  { id: "mac", icon: Island, name: "岛", title: "音乐岛", text: "不用切窗口，就能切歌。" },
+  { id: "more", icon: Broadcast, name: "声", title: "睡眠定时", text: "听完这首，再说晚安。" },
 ];
 
-export function Overview() {
+export function Overview({ motion, songIndex }) {
   return <section className="section overview" id="what" aria-labelledby="what-title">
     <div className="shell">
-      <div className="head" data-rv>
-        <span className="eyebrow">关于 GluSpot</span>
-        <h2 id="what-title">从找歌到播放，<br />一路听下去。</h2>
-        <p>在手机上整理歌单，回到桌前用音乐岛看歌词。下面的演示可以直接操作，试试搜索、切换背景，或重新排列首页。</p>
-      </div>
+      <DeviceGallery motion={motion} songIndex={songIndex} />
       <ol className="pillars">
-        {PILLARS.map((item, i) => <li key={item.id} className="card spot" data-rv style={{ "--d": `${i * 60}ms` }}>
-          <span className="pillar-top"><span className="point-icon"><item.icon size={20} /></span><em>{item.name}</em></span>
-          <h3>{item.title}</h3><p>{item.text}</p>
-          <a className="text-link" href={`#${item.id}`}>看演示</a>
+        {PILLARS.map(item => <li key={item.id}>
+          <a href={`#${item.id}`}><item.icon size={21} /><em>{item.name}</em><b>{item.title}</b><span>{item.text}</span></a>
         </li>)}
       </ol>
     </div>
@@ -125,11 +124,11 @@ export function Overview() {
 /* ---------- Tour: the new interface on Tablet + Phone, step by step ---------- */
 const BACKGROUNDS = [["sea", "纯色 · 随副歌变色"], ["solid", "纯色"], ["flow", "灵动"]];
 const STEPS = [
-  { id: "home", eyebrow: "推荐", title: "首页是一组活卡片", text: "每日推荐、漫游、榜单与置顶歌单错落排开。长按即可拖动、缩放，4 / 3 / 2 列随屏幕变化。" },
-  { id: "bars", eyebrow: "标签栏", title: "往下翻，底栏自觉让路", text: "浏览时，四个标签收拢成一枚小圆钮，播放条顺势退到一旁；回滑一瞬即刻复原。" },
-  { id: "player", eyebrow: "播放页", title: "一点，步入整片海", text: "底色采自当前封面；五秒不动后按键静静退场，只留封面、歌词与一线进度微光。" },
-  { id: "lyrics", eyebrow: "歌词", title: "轻点歌名，词铺满屏", text: "封面退至一侧，当前句逐字点亮，译文轻衬其下，远句自然虚化，间奏还有律动圆点。" },
-  { id: "sea", eyebrow: "背景", title: "纯色、灵动，与海平面", text: "纯色沉静耐看；打开「随副歌变色」，副歌响起时整页漫过第二主题色；灵动则让封面光影缓缓流动。", backgrounds: true },
+  { id: "home", eyebrow: "推荐", title: "打开就有想听的。", text: "今天的推荐、昨天的单曲循环，还有你置顶的歌单，都在首页。" },
+  { id: "bars", eyebrow: "标签栏", title: "往下翻，底栏让一让。", text: "标签收成一个小圆点，给歌单多留一行。往回滑，它又回来了。" },
+  { id: "player", eyebrow: "播放页", title: "封面，从指尖展开。", text: "点一下播放条，小小的圆形封面展开成方形，背景也染上它的颜色。" },
+  { id: "lyrics", eyebrow: "歌词", title: "唱到哪，亮到哪。", text: "当前这句清晰，远处的渐渐虚化。想看译文，就让它跟在原文下面。" },
+  { id: "sea", eyebrow: "海平面", title: "副歌来了，换个颜色。", text: "从封面取两种颜色，让主歌和副歌各有一片天。也可以选一个安静的纯色背景。", backgrounds: true },
 ];
 
 export function Tour({ motion, songIndex, setSongIndex }) {
@@ -174,15 +173,15 @@ export function Tour({ motion, songIndex, setSongIndex }) {
   const jumpToStep = i => {
     setStep(i);
     const node = stepsRef.current?.querySelectorAll(".tour-step")?.[i];
-    if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (node) node.scrollIntoView({ behavior: motion ? "smooth" : "instant", block: "center" });
   };
 
   return <section className="section tour" id="tour" aria-labelledby="tour-title">
     <div className="shell">
       <div className="head" data-rv>
-        <span className="eyebrow">新版界面 · iOS · Android · macOS</span>
-        <h2 id="tour-title">五步，看清新版界面。</h2>
-        <p>macOS 与 iOS 用纯 SwiftUI 写就，Android 用 Compose 同源呈现。向下滚动，平板与手机在右侧同步演示每一处巧思。</p>
+        <span className="eyebrow">手机与平板</span>
+        <h2 id="tour-title">从播放条，到播放页。</h2>
+        <p>往下滑，看同一首歌在两块屏幕上展开。</p>
       </div>
       <div className="tour-body">
         <div className="tour-steps" ref={stepsRef}>
@@ -205,7 +204,7 @@ export function Tour({ motion, songIndex, setSongIndex }) {
             <div className="song-picks" role="group" aria-label="切换演示歌曲">
               {SONGS.map((item, i) => <button key={item.tone} type="button" aria-pressed={i === songIndex} aria-label={`${item.artist} · ${item.title}`} onClick={() => setSongIndex(i)}><Cover song={item} /></button>)}
             </div>
-            <small>平板与手机同步示意 · 静音演示</small>
+            <small>网页示意 · 静音</small>
           </div>
         </div>
       </div>
@@ -230,89 +229,93 @@ function Feature({ id, eyebrow, title, text, points, children }) {
   </section>;
 }
 
-export function SourcesSection() {
-  return <Feature id="sources" eyebrow="源 · 搜索与播放" title={<>一次搜索，<br />多源同查。</>}
-    text="同时查遍多个在线曲库（香港区曲库自动转简体），同一首歌合为一行。点下播放，GluSpot 按清晰顺位替你挑出最合适的那一条。"
-    points={["无需登录即可搜索，登录后按账号权限播放、收藏和同步歌单", "可以添加自己有权使用的音源。开启智能匹配后，GluSpot 会核对歌手和曲名", "实际音质与来源明明白白写在播放页，随时切换"]}>
-    <SourcesDemo />
+export function SourcesSection({ setSongIndex }) {
+  return <Feature id="sources" eyebrow="搜索" title={<>歌名记一半，<br />也能搜。</>}
+    text="输入几个字，多个在线曲库一起找。同一首歌，只出现一次。"
+    points={["免登录搜索歌曲、歌手和专辑", "播放和收藏依账号权限而定", "添加已获授权的自定义音源后，可开启智能匹配"]}>
+    <SourcesDemo setSongIndex={setSongIndex} />
   </Feature>;
 }
 
 export function PlayerSection({ motion, songIndex, setSongIndex }) {
-  return <Feature id="player" eyebrow="海 · 播放页" title={<>色采封面，<br />词逐字亮。</>}
-    text="横屏与大屏上，封面与逐字歌词左右分庭，播放条收成歌词下沿的一道玻璃。下面的选项与客户端同步，点一下立刻看见变化。"
-    points={["纯色与灵动双背景；纯色可开「随副歌变色」", "字重、字号、对齐、远处景深模糊都能细调", "译文随点随开，字号单独控制"]}>
+  return <Feature id="player" eyebrow="歌词与海平面" title={<>把这一句，<br />再看一遍。</>}
+    text="点一句歌词，回到唱起它的那一秒。横过来，封面和歌词各占一边。"
+    points={["跟着副歌，换一种封面里的颜色", "把字放大一点，或让远处的歌词模糊一点", "有译文或注音的歌，可以在原文下方对照着看"]}>
     <PlayerDemo motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
   </Feature>;
 }
 
 export function HomeSection() {
-  return <Feature id="home" eyebrow="库 · 首页卡片" title={<>卡片想多大，<br />便拉多大。</>}
-    text="像整理控制中心一样打理你的音乐首页。点开「编辑首页」，换列数、拉大小、删掉再撤回——看封面怎么从桶里飞回来。"
-    points={["宽度可拉满全列，高度最高 4 格；单列最高 2 格", "增删、缩放或换列数时，其余卡片顺势滑入空位", "撤回删除时，封面一张张从垃圾桶飞回原位（可关）"]}>
+  return <Feature id="home" eyebrow="首页" title={<>常听的，<br />放在手边。</>}
+    text="给喜欢的歌单多留一格。让每天都要看的榜单，排到前面。"
+    points={["按屏幕大小选两列、三列或四列", "点「编辑首页」，试着换一张卡片的大小", "删错了，点「撤回」就能找回来"]}>
     <HomeGrid />
   </Feature>;
 }
 
 export function MacSection({ motion }) {
-  return <Feature id="mac" eyebrow="岛 · macOS" title={<>顶缘之上，<br />栖着一座岛。</>}
-    text="贴着屏幕顶缘安静收起，点一下顺势向下展开。玻璃外观在底沿溶出清透液态玻璃，纯色外观则随副歌整块变色；有刘海时，歌词还能停在岛左、岛下或岛右。"
-    points={["玻璃：主体实色向底沿渐变溶出玻璃边；纯色：无玻璃边，顶沿细黑线过渡至全实色", "开机自动识别这台 Mac 有无刘海，手动偏好同样记住", "切歌从封面泛起涟漪光，按下播放自带按压光环"]}>
+  return <Feature id="mac" eyebrow="桌面音乐岛" title={<>抬眼看词。<br />顺手切歌。</>}
+    text="在 Mac 和 Windows 上，把音乐留在屏幕边缘。点开小岛，切一首歌，手头的事不用停。"
+    points={["在 Mac 上，可把歌词放在刘海左边、右边或下方", "在 Windows 上，也能把小岛放进任务栏", "试试玻璃和纯色两种外观"]}>
     <MacIsland motion={motion} />
   </Feature>;
 }
 
 /* ---------- More ---------- */
 const MORE = [
-  { icon: UserFocus, title: "歌手主页", text: "跨平台归并同一歌手的作品，可加载完整曲目；专辑、简介与 MV 一应俱全，配色取自歌手头像。" },
-  { icon: ChartBar, title: "综合排行榜", text: "歌曲榜与歌手榜合并多源排名，每行标出各平台名次，也能直接钉在首页做卡片。" },
-  { icon: Microphone, title: "私人 DJ", text: "漫游时，歌与歌之间有人轻声串场；多种音色在播放页随时试听切换。" },
-  { icon: Broadcast, title: "无线投放", text: "支持 AirPlay 2（HomePod、Apple TV、Mac）与 DLNA，把声音交给房间里顺手的音箱。" },
-  { icon: CloudArrowUp, title: "自有歌单与同步", text: "跨平台收拢喜欢的歌，通过 WebDAV（如坚果云）在你的设备之间保持一致。" },
-  { icon: Columns, title: "横屏与平板两栏", text: "左侧留住来路，右侧展开内容；标签栏与播放条自然并排，不浪费一寸大屏。" },
+  { icon: UserFocus, title: "歌手主页", text: "从新作一路往回翻，找找你最早听过的那张专辑。" },
+  { icon: ChartBar, title: "综合排行榜", text: "歌曲和歌手都有榜。把常看的那张榜放在首页。" },
+  { icon: Microphone, title: "私人 DJ", text: "漫游时，歌与歌之间也有人说说话。声音由你来选。" },
+  { icon: Broadcast, title: "无线投放", text: "回到家，把声音交给音箱。Android 支持 AirPlay 和 DLNA。" },
+  { icon: CloudArrowUp, title: "歌单同步", text: "把散在各处的歌收进一张歌单。在支持的设备上，用 WebDAV 同步歌单。" },
+  { icon: Columns, title: "横屏与平板两栏", text: "一边翻歌单，一边看专辑。选下一张，不用退回去。" },
 ];
 
 export function More() {
   return <section className="section more" id="more" aria-labelledby="more-title">
     <div className="shell">
       <div className="head" data-rv>
-        <span className="eyebrow">声 · 细节之处</span>
-        <h2 id="more-title">细节，藏在每天听歌里。</h2>
+        <span className="eyebrow">更多</span>
+        <h2 id="more-title">睡前，听完这一首。</h2>
       </div>
       <div className="more-grid">
         <article className="card sleep-card spot" data-rv>
           <span className="point-icon"><MoonStars size={20} /></span>
           <h3>睡眠定时</h3>
-          <p>与应用同款非线性曲线：1 分钟到 6 小时 41 分，短时精准、长时顺手。选个预设，或者顺着滑轨往右拉到底试试。</p>
+          <p>拉一拉，定好时间。舍不得停在副歌，就选「播完本首再停止」。</p>
           <SleepDemo />
         </article>
         {MORE.map((item, i) => <article key={item.title} className="card spot" data-rv style={{ "--d": `${(i % 3) * 60}ms` }}>
           <span className="point-icon"><item.icon size={20} /></span><h3>{item.title}</h3><p>{item.text}</p>
         </article>)}
       </div>
-      <p className="fine more-note">以上为 Windows、macOS、iOS 与 Android 四端原生界面的主要能力，部分特性依系统而异（桌面小组件与入睡检测见 Android；Fluent 风格、桌面播放器跟随与多设备合唱见 Windows），详见各版本发行说明。</p>
+      <p className="fine more-note">睡眠定时为手机端网页示意。投放、同步和私人 DJ 等功能依设备与账号而异。</p>
     </div>
   </section>;
 }
 
 /* ---------- Download ---------- */
-function bytes(size) {
-  return size ? `${(size / 1048576).toFixed(size > 10485760 ? 0 : 1)} MB` : "";
+function fileSize(file) {
+  return file?.size ? ` · ${(file.size / 1e6).toFixed(file.size > 1e7 ? 0 : 1)} MB` : "";
 }
 
 export function Download({ releases, loading, motion }) {
-  const [copiedId, setCopiedId] = useState(null);
+  const [copyResult, setCopyResult] = useState(null);
   const copyTimer = useRef(null);
 
   useEffect(() => () => clearTimeout(copyTimer.current), []);
 
-  const copySha = (id, sha256) => {
-    if (!sha256 || !navigator.clipboard?.writeText) return;
-    navigator.clipboard.writeText(sha256).then(() => {
-      setCopiedId(id);
-      clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopiedId(prev => (prev === id ? null : prev)), 1800);
-    }).catch(() => {});
+  const copySha = async (id, sha256) => {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(sha256);
+      copied = true;
+    } catch {
+      // Keep the entire digest selectable if clipboard access isn't available.
+    }
+    setCopyResult({ id, copied });
+    clearTimeout(copyTimer.current);
+    if (copied) copyTimer.current = window.setTimeout(() => setCopyResult(null), 1800);
   };
 
   return <section className="section download" id="download" aria-labelledby="download-title">
@@ -320,8 +323,8 @@ export function Download({ releases, loading, motion }) {
       <div className="head center" data-rv>
         <AppIcon size={88} className="download-icon" />
         <span className="eyebrow">公开发行版</span>
-        <h2 id="download-title">下载 GluSpot。</h2>
-        <p>选择你的设备，查看对应的公开版本。下载优先使用加速镜像，也可前往 GitHub 查看发行说明与文件校验值。</p>
+        <h2 id="download-title">下载 GluSpot</h2>
+        <p>一款开源播放器，四个平台。</p>
       </div>
       <div className="platforms">
         {Object.entries(PLATFORM_INFO).map(([id, info], i) => {
@@ -330,34 +333,45 @@ export function Download({ releases, loading, motion }) {
           const portableZip = id === "windows" ? (release.files?.[1]?.url ?? EVERGREEN_URLS.windowsZip) : null;
           const githubBackup = release.file?.githubUrl && release.file.githubUrl !== release.file.url ? release.file.githubUrl : null;
           const notesHref = release.version ? release.url : `${REPO}/releases/latest`;
-          const sha256 = release.file?.sha256;
+          const files = release.files ?? [release.file];
+          const requirement = id === "ios" ? iosRequirement(release.version) : info.req;
           return <article key={id} className="platform card spot" data-rv style={{ "--d": `${i * 70}ms` }}>
-            <header><AppIcon size={52} /><span><b>{info.name}</b><small>{id === "ios" && release.version && compareVersions(release.version, RECORDS_VERSION) >= 0 ? "iOS 17+" : info.req}</small></span><info.Icon size={22} weight="fill" className="os" /></header>
+            <header><info.Icon size={29} weight="fill" /><h3>{info.name}</h3></header>
+            <p className="requirement">{requirement}</p>
             <div className="version">
               {loading
-                ? <><CatLoader running={motion} label="正在获取最新版本" /><span>正在获取最新版本…</span></>
-                : release.version ? <><b>{release.version}</b><span>{info.kind}{release.file?.size ? ` · ${bytes(release.file.size)}` : ""}</span></>
-                  : <span>实时直连最新发行版</span>}
+                ? <><CatLoader running={motion} label="正在获取最新版本" />正在获取版本…</>
+                : release.version ? <b>{release.version}</b> : "最新发行版"}
             </div>
             <p className="fine">{info.note}</p>
             <div className="platform-footer">
-              <div className="platform-actions">
-                <a className="btn small" href={primaryHref} target="_blank" rel="noreferrer" aria-label={`下载 ${info.name} 版 GluSpot${release.version ? ` ${release.version}` : " 最新版"}`}>
-                  下载{release.version ? ` ${release.version}` : "最新版"}<ArrowUpRight size={15} />
-                </a>
-                <div className="platform-links">
-                  {portableZip && <a className="text-link" href={portableZip} target="_blank" rel="noreferrer">便携版 ZIP</a>}
-                  {githubBackup && <a className="text-link" href={githubBackup} target="_blank" rel="noreferrer">GitHub 备用</a>}
-                  <a className="text-link" href={notesHref} target="_blank" rel="noreferrer">发行说明</a>
-                </div>
+              <a className="btn small" href={primaryHref} target="_blank" rel="noreferrer"
+                aria-label={`下载 ${info.name} 版 GluSpot ${release.version || "最新版"} ${info.kind}`}>
+                <ArrowDown size={16} weight="bold" />下载 {info.kind}{fileSize(release.file)}
+              </a>
+              <div className="platform-links">
+                {portableZip && <a className="text-link" href={portableZip} target="_blank" rel="noreferrer">便携版 ZIP{fileSize(files[1])}</a>}
+                {githubBackup && <a className="text-link" href={githubBackup} target="_blank" rel="noreferrer">GitHub 备用</a>}
+                <a className="text-link" href={notesHref} target="_blank" rel="noreferrer">发行说明</a>
               </div>
-              {sha256 && <button type="button" className={`sha-line${copiedId === id ? " copied" : ""}`}
-                onClick={() => copySha(id, sha256)} title={`点击复制完整 SHA-256：${sha256}`}
-                aria-label={`复制 ${info.name} 安装包 SHA-256 校验值`}>
-                <span>SHA-256</span>
-                <code>{copiedId === id ? "已复制完整校验值" : `${sha256.slice(0, 10)}…${sha256.slice(-8)}`}</code>
-                {copiedId === id ? <Check size={12} weight="bold" /> : <Copy size={12} />}
-              </button>}
+              <div className="digests">
+                {files.map((file, index) => {
+                  if (!file?.sha256) return null;
+                  const key = file.name;
+                  const kind = index ? "ZIP" : info.kind;
+                  const copied = copyResult?.id === key && copyResult.copied;
+                  return <div key={key}>
+                    <button type="button" className={`sha-line${copied ? " copied" : ""}`}
+                      onClick={() => copySha(key, file.sha256)} title={file.sha256}
+                      aria-label={`复制 ${info.name} ${kind} SHA-256 校验值`}>
+                      <span>{files.length > 1 ? (index ? "ZIP" : "EXE") : "SHA-256"}</span>
+                      <code aria-live="polite">{copied ? "已复制 SHA-256" : `${file.sha256.slice(0, 9)}…${file.sha256.slice(-7)}`}</code>
+                      {copied ? <Check size={14} weight="bold" /> : <Copy size={14} />}
+                    </button>
+                    {copyResult?.id === key && !copied && <code className="manual-sha">{file.sha256}</code>}
+                  </div>;
+                })}
+              </div>
             </div>
           </article>;
         })}

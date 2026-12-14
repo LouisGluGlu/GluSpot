@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MIRROR_BASE, MIRROR_MANIFEST_URL, RELEASES_API, RELEASES_FALLBACK, RELEASE_FALLBACK, REPO,
-  RECORDS_VERSION, allPlatformsAt, loadLatestReleases, parseMirrorManifest, pickNewestRelease, selectLatestRelease, selectLatestReleases,
+  RECORDS_VERSION, allPlatformsAt, iosRequirement, loadLatestReleases, parseMirrorManifest, pickNewestRelease, selectLatestRelease, selectLatestReleases,
 } from "../src/releases.js";
 
 const file = (name, size = 100) => ({ name, state: "uploaded", size, browser_download_url: `${REPO}/releases/download/x/${name}` });
@@ -220,4 +220,23 @@ test("the records preview never promotes draft files over public downloads", () 
   assert.equal(reversed.windows.file.name, windows.file.name);
   const patched = selectLatestReleases([full("6.54.9"), full("6.54.10"), full("6.54.1")]);
   assert.deepEqual(Object.values(patched).map(x => x.version), Array(4).fill("6.54.10"));
+});
+
+test("the 17.0 minimum follows the iOS package, independent of the newest desktop release", () => {
+  assert.equal(iosRequirement(null), "系统要求见发行说明");
+  const mixed = selectLatestReleases([
+    release("6.54.0"),
+    release("6.53", { assets: APPLE_ANDROID("6.53") }),
+  ]);
+  assert.equal(iosRequirement(mixed.ios.version), "iOS 26+ / iPadOS 26+");
+  assert.equal(iosRequirement("6.54.0"), "iOS / iPadOS 17.0 及以上");
+  assert.equal(iosRequirement("6.54.1"), "iOS / iPadOS 17.0 及以上");
+});
+
+test("the four 6.54.0 packages and the portable ZIP match the reviewed filenames", () => {
+  const names = ["Setup-x64-r15.exe", "windows-x64-r15.zip", "ios-unsigned-r14.ipa", "macos-arm64-r14.dmg", "android-arm64-r14.apk"];
+  const versions = selectLatestReleases([release("6.54.0", { assets: names.map(suffix => file(`GluSpot-6.54.0-${suffix}`)) })]);
+  assert.ok(allPlatformsAt(versions, RECORDS_VERSION));
+  assert.match(versions.windows.files[1].name, /-r15\.zip$/);
+  assert.equal(versions.ios.file.name, "GluSpot-6.54.0-ios-unsigned-r14.ipa");
 });

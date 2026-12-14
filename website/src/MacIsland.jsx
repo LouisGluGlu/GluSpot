@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pause, Play, SkipForward } from "@phosphor-icons/react";
 import { ASSET, SONGS } from "./data.js";
-import { CHORUS_LOOP, Cover, Fit, LINE_SECONDS, chorusOn } from "./Phone.jsx";
+import { Cover, Fit, LINE_SECONDS, chorusOn } from "./Phone.jsx";
 import { useClock, useNarrow } from "./lib/motion.js";
 
 /*
@@ -133,6 +133,6 @@ export function MacIsland({ motion }) {
         {SONGS.map((s, i) => <button key={s.tone} type="button" aria-pressed={i === song} aria-label={`${s.artist} · ${s.title}`} onClick={() => pickSong(i)}><Cover song={s} /></button>)}
       </div>
     </div>
-    <p className="demo-note">点岛体展开或收起 · 玻璃材质底沿渐变溶出液态玻璃，实底材质无玻璃边；纯色主题每 {CHORUS_LOOP / 2} 秒模拟副歌换色 · 网页示意</p>
+    <p className="demo-note">Mac 网页示意 · 点一下音乐岛，展开或收起。</p>
   </div>;
 }

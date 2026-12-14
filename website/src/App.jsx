@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUpRight, GithubLogo } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUpRight, CaretDown, GithubLogo } from "@phosphor-icons/react";
 import { Records } from "./Records.jsx";
 import { ASSET } from "./data.js";
 import { Download, Hero, HomeSection, MacSection, More, Overview, PlayerSection, SourcesSection, Tour } from "./Sections.jsx";
-import { onFrame, useReveal, useSpotlight } from "./lib/motion.js";
+import { onFrame, useReducedMotion, useReveal, useSpotlight } from "./lib/motion.js";
 import { REPO, RELEASES_FALLBACK, loadLatestReleases } from "./releases.js";
 
-const NAV = [["records", "唱片"], ["what", "介绍"], ["tour", "导览"], ["sources", "搜索与播放"], ["player", "播放页"], ["home", "首页"], ["mac", "Mac 岛"], ["more", "更多"], ["download", "下载"]];
-const INTRO_HOLD_MS = 2400;
+const NAV = [["records", "唱片"], ["what", "设备"], ["tour", "导览"], ["sources", "搜索"], ["player", "歌词"], ["home", "首页"], ["mac", "音乐岛"], ["more", "更多"]];
+const INTRO_HOLD_MS = 950;
 
 /** Opening mark: the shared app icon holds briefly (or until the first gesture), then flies into the header. */
 function IntroLogo({ onComplete }) {
@@ -56,7 +56,7 @@ function IntroLogo({ onComplete }) {
   return <div ref={host} className="intro" role="dialog" aria-modal="true" tabIndex="-1" aria-label="GluSpot 欢迎画面，稍后自动进入，也可按回车继续">
     <div className="intro-veil" />
     <img ref={logo} className="app-icon" src={`${ASSET}icon.png`} alt="GluSpot" />
-    <div className="intro-word"><strong>GluSpot</strong><span>从一首歌，听到整张</span></div>
+    <div className="intro-word"><strong>GluSpot</strong><span>喜欢这一首，就听一整张</span></div>
   </div>;
 }
 
@@ -77,12 +77,15 @@ export function App() {
   const [introDone, setIntroDone] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches || !["", "#top"].includes(window.location.hash));
   const finishIntro = useCallback(() => setIntroDone(true), []);
   const [songIndex, setSongIndex] = useState(0);
-  const [motionPref] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const motionPref = !useReducedMotion();
   const [pageVisible, setPageVisible] = useState(!document.hidden);
   const [current, setCurrent] = useState("");
   const [scrolled, setScrolled] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef(null);
   const meter = useRef(null);
   const motion = motionPref && pageVisible;
+  useEffect(() => { if (!motionPref) finishIntro(); }, [motionPref, finishIntro]);
 
   useReveal();
   useSpotlight();
@@ -104,21 +107,43 @@ export function App() {
     setScrolled(window.scrollY > 24);
     return false;
   }), []);
-  // Scroll spy for the navigation.
+  // Also clear the previous chapter at either end of the page.
   useEffect(() => {
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (entry.isIntersecting) setCurrent(entry.target.id);
-    }), { rootMargin: "-45% 0px -50% 0px" });
-    NAV.forEach(([id]) => { const node = document.getElementById(id); if (node) observer.observe(node); });
-    return () => observer.disconnect();
+    const chapters = NAV.map(([id]) => document.getElementById(id));
+    return onFrame(() => {
+      const middle = window.innerHeight / 2;
+      const active = chapters.find(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.top <= middle && rect.bottom > middle;
+      });
+      setCurrent(active?.id ?? "");
+    });
   }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = event => {
+      if (!event.target.closest(".site-header")) setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("focusin", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("focusin", close);
+    };
+  }, [menuOpen]);
 
   return <div id="top" className={`site ${motionPref ? "motion-on" : "motion-off"} ${introDone ? "intro-done" : "intro-playing"}`}>
     {!introDone && <IntroLogo onComplete={finishIntro} />}
     <a className="skip-link" href="#what" inert={!introDone}>跳到产品介绍</a>
-    <header className={`site-header${scrolled ? " scrolled" : ""}`} inert={!introDone}>
+    <header className={`site-header${scrolled || menuOpen ? " scrolled" : ""}`} inert={!introDone}
+      onClick={event => { if (event.target.closest("a")) setMenuOpen(false); }}
+      onKeyDown={event => {
+        if (event.key === "Escape" && menuOpen) { setMenuOpen(false); menuButton.current?.focus(); }
+      }}>
       <a className="brand" href="#top" aria-label="GluSpot 首页"><img className="app-icon" src={`${ASSET}icon.png`} alt="" width="34" height="34" /><span>GluSpot</span></a>
-      <nav aria-label="主导航">
+      <button type="button" ref={menuButton} className="menu-toggle" aria-controls="chapters" aria-label="页面导航"
+        aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}><CaretDown size={18} /></button>
+      <nav id="chapters" className={menuOpen ? "is-open" : ""} aria-label="主导航">
         {NAV.map(([id, label]) => <a key={id} href={`#${id}`} aria-current={current === id ? "true" : undefined}>{label}</a>)}
       </nav>
       <div className="header-actions">
@@ -128,11 +153,11 @@ export function App() {
       <span ref={meter} className="read-meter" aria-hidden="true" />
     </header>
     <main inert={!introDone}>
-      <Hero releases={releases} ready={introDone} motion={motion} />
+      <Hero releases={releases} ready={introDone} motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
       <Records motion={motion} releases={releases} songIndex={songIndex} setSongIndex={setSongIndex} />
-      <Overview />
+      <Overview motion={motion} songIndex={songIndex} />
       <Tour motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
-      <SourcesSection />
+      <SourcesSection setSongIndex={setSongIndex} />
       <PlayerSection motion={motion} songIndex={songIndex} setSongIndex={setSongIndex} />
       <HomeSection />
       <MacSection motion={motion} />
@@ -143,7 +168,7 @@ export function App() {
       <div className="shell">
         <div className="footer-main">
           <a className="brand" href="#top"><img className="app-icon" src={`${ASSET}icon.png`} width="30" height="30" alt="" /><span>GluSpot</span></a>
-          <span>从一首歌，听到整张。</span>
+          <span>喜欢这一首，就听一整张。</span>
           <a href={REPO} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/releases`} target="_blank" rel="noreferrer">发行记录 <ArrowUpRight size={13} /></a>
           <a href={`${REPO}/blob/main/LICENSE`} target="_blank" rel="noreferrer">MIT 开源</a>

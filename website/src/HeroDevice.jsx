@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   DotsThree, Heart, House, MagnifyingGlass, Minus, Pause, Playlist, Queue,
   SkipBack, SkipForward, Square, SquaresFour, Translate, UserCircle, X,
@@ -18,7 +18,7 @@ export const HERO_PLATFORMS = [
   { id: "ios", label: "iOS", caption: "iOS · 逐字歌词与海平面" },
   { id: "android", label: "Android", caption: "Android · 卡片首页与悬浮播放条" },
   { id: "macos", label: "macOS", caption: "macOS · 刘海顶部音乐岛" },
-  { id: "windows", label: "Windows", caption: "Windows · 桌面海平面与任务栏沉浸岛" },
+  { id: "windows", label: "Windows", caption: "Windows · 播放页与任务栏音乐岛" },
 ];
 
 export const MORPH_INTERVAL_MS = 4600;
@@ -128,7 +128,7 @@ function MacView({ song, seconds }) {
 
 function WindowsView({ song, seconds }) {
   const lines = song.lyrics;
-  const at = Math.floor(seconds / LINE_SECONDS) % lines.length;
+  const at = lines.length ? Math.floor(seconds / LINE_SECONDS) % lines.length : 0;
   const currentLine = lines[at]?.[0] ?? song.title;
   return <div className="screen hero-win-screen">
     <img className="hero-wall" src={`${ASSET}hero-wallpaper.jpg`} alt="" />
@@ -150,10 +150,9 @@ function WindowsView({ song, seconds }) {
   </div>;
 }
 
-export function HeroDevice({ platform, seconds, onHoverChange }) {
+export function HeroDevice({ platform, song, seconds, onHoverChange }) {
   const stageRef = useRef(null);
   const [scale, setScale] = useState(1);
-  const song = SONGS[0];
   const info = HERO_PLATFORMS.find(p => p.id === platform) ?? HERO_PLATFORMS[0];
 
   useLayoutEffect(() => {
