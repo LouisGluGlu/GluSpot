@@ -1,5 +1,6 @@
 # 部署记录
 
+- 2026-12-13 · [6.54.0 唱片预览](https://gluspot.top/#records) 已上线。官网源码 [518cc7a](https://github.com/LouisGluGlu/GluSpot/commit/518cc7a57ab46f753023afeae3f2889773147518) 通过 [Cloudflare Pages 部署检查](https://github.com/LouisGluGlu/GluSpot/runs/151340618203)。线上 `index-yzpNXPXD.js` 和 `index-JGDfaOjA.css` 与本地正式构建逐字节一致。31 项测试和 Wrangler dry-run 通过。本地 Chrome 检查了 320、375、600、800、1024、1440 像素六种宽度，线上复测了手机及桌面宽度的切歌、滑动、唱片样式和减少动态效果。验收草稿未公开，四张下载卡仍显示 6.53，R2 清单保留五个公开安装文件。
 - 当前产品与镜像策略（2026-12-09）：Windows、macOS、iOS、Android 四端均已进入原生新版（当前最高公开发行版 6.53，后续任意新版本自动接管，不在代码或文档链接中写死固定版本）。官网与仓库下载入口统一优先读取 Cloudflare R2 镜像清单 `https://dl.gluspot.top/latest.json`，并提供永久指向最新版的跳转入口 `https://dl.gluspot.top/latest/{windows,windows-zip,macos,ios,android}`。
 - R2 零成本加速镜像（2026-12-09）：R2 存储桶绑定自定义域 `dl.gluspot.top`，由同步 Worker（源码 `website/r2-sync-worker/worker.js`，挂载 `sync-dl.gluspot.top` 与 `dl.gluspot.top/latest/*` 路由及 15 分钟 Cron）流式拉取官方 GitHub Release 安装包与 `.sha256`，自动校验字节数与哈希、发布 `latest.json` 并按 6.5 GiB 上限淘汰旧版，严格保持在 Cloudflare 免费额度内。GitHub Actions 工作流 `.github/workflows/sync-r2-releases.yml` 通过 GitHub OIDC 无密钥触发同步。
 - 下载规则：前端优先查询 `https://dl.gluspot.top/latest.json`（避开国内访问 `api.github.com` 超时与匿名限流），不可用时自动回退至公开 GitHub Releases API 与发行列表；卡片同时提供镜像主下载、Windows 便携版 ZIP、GitHub 原源备用链接与 SHA-256 校验复制，严格校验所有下载地址仅归属 `dl.gluspot.top/releases/` 或本仓库 `releases/download/`。
