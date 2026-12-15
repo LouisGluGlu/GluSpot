@@ -14,6 +14,12 @@
   </p>
 </div>
 
+## [GluSpot 6.54.1](docs/release-6.54.1.md)
+
+从「歌单 → 管理 → 导入本地音乐」开始，把设备里的歌收进歌单，随歌读取封面和同名 LRC 歌词。开启进度记忆，下次打开就能从上次停下的地方接着听。
+
+Android 新增可锁定的桌面歌词和可选的游戏同播。iPhone 可在播放器的「更多」中试用画中画歌词。[下载四端新版](https://gluspot.top/#download)
+
 ## 跨平台一览
 
 GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音乐串连进同一套克制、流畅的播放器里。**Windows、macOS、iOS 与 Android** 四端全面采用统一的新版原生架构与视觉动效，所有下载入口均实时指向各平台最新发行版：
@@ -69,7 +75,7 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 
 - **快速体验与加速下载**：访问官网 [gluspot.top](https://gluspot.top/#download)（由 Cloudflare R2 官方镜像 `dl.gluspot.top` 提供加速直连与 SHA-256 校验，始终自动跟随各平台最新公开发行版），或前往 [GitHub Releases](https://github.com/LouisGluGlu/GluSpot/releases/latest)。
 - **固定最新版直链**：[Windows 安装版](https://dl.gluspot.top/latest/windows) · [Windows 便携版](https://dl.gluspot.top/latest/windows-zip) · [macOS DMG](https://dl.gluspot.top/latest/macos) · [iOS IPA](https://dl.gluspot.top/latest/ios) · [Android APK](https://dl.gluspot.top/latest/android)
-- **发行说明**：[最新发行说明](https://github.com/LouisGluGlu/GluSpot/releases/latest) · [6.54.0](docs/release-6.54.0.md) · [6.53](docs/release-6.53.md) · [6.52](docs/release-6.52.md)
+- **发行说明**：[最新发行说明](https://github.com/LouisGluGlu/GluSpot/releases/latest) · [6.54.1](docs/release-6.54.1.md) · [6.54.0](docs/release-6.54.0.md) · [6.53](docs/release-6.53.md) · [6.52](docs/release-6.52.md)
 - **源码目录**：
   - `apple/`：macOS 与 iOS 原生 SwiftUI 工程（`GluSpot.xcodeproj`）
   - `windows/`（以及历史 Python 分支 `local/`、`api/`）：Windows 桌面版（6.53 起采用 C# + WinUI 3 原生实现）

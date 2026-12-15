@@ -817,7 +817,6 @@
 @media (max-width: 1023px) {
   .tour-body { grid-template-columns: minmax(210px, .72fr) minmax(320px, 1.28fr); gap: 24px; }
   .more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sleep-card { grid-row: span 2; }
   .split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {

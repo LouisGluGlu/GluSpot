@@ -240,3 +240,15 @@ test("the four 6.54.0 packages and the portable ZIP match the reviewed filenames
   assert.match(versions.windows.files[1].name, /-r15\.zip$/);
   assert.equal(versions.ios.file.name, "GluSpot-6.54.0-ios-unsigned-r14.ipa");
 });
+
+test("6.54.1 selects the five installers and ignores sidecar checksums", () => {
+  const names = ["Setup-x64.exe", "windows-x64.zip", "macos-arm64.dmg", "ios-unsigned.ipa", "android-arm64.apk"]
+    .map(suffix => `GluSpot-6.54.1-${suffix}`);
+  const assets = names.flatMap(name => [file(name + ".sha256"), file(name)]);
+  const versions = selectLatestReleases([
+    release("6.54.0", { assets: [...WINDOWS_COMMIT_SUFFIX("6.54.0"), ...APPLE_ANDROID("6.54.0")] }),
+    release("6.54.1", { prerelease: false, assets }),
+  ]);
+  assert.ok(allPlatformsAt(versions, "6.54.1"));
+  assert.deepEqual([...versions.windows.files, versions.macos.file, versions.ios.file, versions.android.file].map(f => f.name), names);
+});

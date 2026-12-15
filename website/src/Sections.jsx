@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AndroidLogo, AppleLogo, ArrowDown, Broadcast, VinylRecord, ChartBar, Check, CloudArrowUp, Columns, Copy, DeviceMobile,
-  Island, Microphone, MoonStars, MusicNotes, SquaresFour, UserFocus, Waves, WindowsLogo,
+  ClockCounterClockwise, FolderOpen, Island, Microphone, MoonStars, PictureInPicture, MusicNotes, SquaresFour, UserFocus, Waves, WindowsLogo,
 } from "@phosphor-icons/react";
 import { FirstRecord } from "./FirstRecord.jsx";
 import { SONGS } from "./data.js";
@@ -23,7 +23,7 @@ export const PLATFORM_INFO = {
   ios: { name: "iOS", Icon: DeviceMobile, kind: "IPA",
     note: "iPhone 和 iPad 共用一个未签名 IPA。安装前，请使用自签或侧载工具完成签名。" },
   android: { name: "Android", Icon: AndroidLogo, req: "Android 8.0+ · 64 位 ARM", kind: "APK",
-    note: "下载后在设备上打开 APK，按系统提示安装。支持桌面小组件和无线投放。" },
+    note: "打开 APK 按提示安装。想边玩边听，可在「我的 → 播放与启动」打开游戏同播。" },
 };
 
 /* ---------- Cover, record and platform gallery ---------- */
@@ -42,7 +42,7 @@ export function Hero({ releases, ready, motion, songIndex, setSongIndex }) {
           <span>GluSpot {latest.version || ""}</span><i/>开源音乐播放器
         </a>
         <h1 id="hero-title"><span className="line"><span>喜欢这一首，</span></span><span className="line"><span>就听一整张。</span></span></h1>
-        <p className="hero-sub">一次搜索，找到散落在不同曲库的歌。<br/>翻开专辑，黑胶转起来，歌词写上封面。</p>
+        <p className="hero-sub">导入本地音乐，或一次搜索多个曲库。<br/>翻开专辑，黑胶转起来，歌词写上封面。</p>
         <div className="hero-actions">
           <a ref={primary} className="btn primary" href="#download"><ArrowDown size={19} weight="bold" />下载 GluSpot</a>
           <a ref={ghost} className="btn ghost" href="#records"><VinylRecord size={20} />{released ? "试试唱片" : `${RECORDS_VERSION} 预览`}</a>
@@ -263,6 +263,9 @@ export function MacSection({ motion }) {
 
 /* ---------- More ---------- */
 const MORE = [
+  { icon: FolderOpen, title: "导入本地音乐", text: "打开「歌单 → 管理」，选好音乐文件。封面和同名 LRC 歌词会一起读进来。" },
+  { icon: ClockCounterClockwise, title: "从上次停下的地方听", text: "开启进度记忆，重新打开时，播放队列和进度都在。点播放，接着听。" },
+  { icon: PictureInPicture, title: "切出应用，也能看词", text: "Android 桌面歌词可以拖动、锁定。iPhone 在播放器「更多」里试用画中画歌词。" },
   { icon: UserFocus, title: "歌手主页", text: "从新作一路往回翻，找找你最早听过的那张专辑。" },
   { icon: ChartBar, title: "综合排行榜", text: "歌曲和歌手都有榜。把常看的那张榜放在首页。" },
   { icon: Microphone, title: "私人 DJ", text: "漫游时，歌与歌之间也有人说说话。声音由你来选。" },
