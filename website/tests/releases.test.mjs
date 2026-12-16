@@ -252,3 +252,18 @@ test("6.54.1 selects the five installers and ignores sidecar checksums", () => {
   assert.ok(allPlatformsAt(versions, "6.54.1"));
   assert.deepEqual([...versions.windows.files, versions.macos.file, versions.ios.file, versions.android.file].map(f => f.name), names);
 });
+
+test("6.54.2 upgrades the phones and keeps both desktop releases on 6.54.1", () => {
+  const desktop = ["Setup-x64.exe", "windows-x64.zip", "macos-arm64.dmg"];
+  const phones = ["ios-unsigned.ipa", "android-arm64.apk"];
+  const assets = (v, suffixes) => suffixes.flatMap(s => [file(`GluSpot-${v}-${s}`), file(`GluSpot-${v}-${s}.sha256`)]);
+  const versions = selectLatestReleases([
+    release("6.54.2", { prerelease: false, assets: assets("6.54.2", phones) }),
+    release("6.54.1", { prerelease: false, assets: assets("6.54.1", [...desktop, ...phones]) }),
+  ]);
+  assert.equal(versions.windows.files.length, 2);
+  assert.equal(versions.windows.version, "6.54.1");
+  assert.equal(versions.macos.version, "6.54.1");
+  assert.equal(versions.ios.file.name, "GluSpot-6.54.2-ios-unsigned.ipa");
+  assert.equal(versions.android.file.name, "GluSpot-6.54.2-android-arm64.apk");
+});

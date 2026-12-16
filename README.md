@@ -14,11 +14,11 @@
   </p>
 </div>
 
-## [GluSpot 6.54.1](docs/release-6.54.1.md)
+## [GluSpot 6.54.2 · 手机端更新](docs/release-6.54.2.md)
 
-从「歌单 → 管理 → 导入本地音乐」开始，把设备里的歌收进歌单，随歌读取封面和同名 LRC 歌词。开启进度记忆，下次打开就能从上次停下的地方接着听。
+竖屏展开 CD，封面上的文字保持正向。Android 桌面歌词可以直接调样式、拖动和固定，长句换行居中。在「我的 → 播放与启动」给游戏选「混合」，给视频应用选「打断」。
 
-Android 新增可锁定的桌面歌词和可选的游戏同播。iPhone 可在播放器的「更多」中试用画中画歌词。[下载四端新版](https://gluspot.top/#download)
+[下载各端最新版](https://gluspot.top/#download) · [Windows 和 macOS 继续使用 6.54.1](docs/release-6.54.1.md)
 
 ## 跨平台一览
 
@@ -26,8 +26,8 @@ GluSpot 不自建曲库，也不囤积音频文件；它把你在用的在线音
 
 | 平台 | 最新版直链（国内加速 / GitHub） | 技术栈与系统要求 | 形态与特色 |
 | --- | --- | --- | --- |
-| **Windows** | [安装版](https://dl.gluspot.top/latest/windows) · [便携版](https://dl.gluspot.top/latest/windows-zip) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | C# + WinUI 3 原生 · Windows 10 1809+ / 11 x64 | 新版统一界面、玻璃 / Fluent 双风格、顶部灵动岛（全屏收进任务栏）、桌面播放器双向进度跟随与多设备合唱；支持从旧版原地升级 |
-| **macOS** | [DMG 下载](https://dl.gluspot.top/latest/macos) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
+| **Windows** | [安装版](https://dl.gluspot.top/latest/windows) · [便携版](https://dl.gluspot.top/latest/windows-zip) · [发行记录](https://github.com/LouisGluGlu/GluSpot/releases) | C# + WinUI 3 原生 · Windows 10 1809+ / 11 x64 | 新版统一界面、玻璃 / Fluent 双风格、顶部灵动岛（全屏收进任务栏）、桌面播放器双向进度跟随与多设备合唱；支持从旧版原地升级 |
+| **macOS** | [DMG 下载](https://dl.gluspot.top/latest/macos) · [发行记录](https://github.com/LouisGluGlu/GluSpot/releases) | SwiftUI 原生 · macOS 26+（Apple 芯片） | 新版统一界面 + 自动识别刘海的桌面顶部岛（玻璃 / 纯色外观），已配齐完整应用图标；未公证 DMG，首次打开请右键 → 打开 |
 | **iOS** | [IPA 下载](https://dl.gluspot.top/latest/ios) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | SwiftUI 原生 · iOS / iPadOS 17.0+（6.54.0 起） | 新版统一界面、可折叠底栏、横屏两栏与系统原生播放控制；iPhone 和 iPad 共用一个未签名 IPA，需自行签名安装 |
 | **Android** | [APK 下载](https://dl.gluspot.top/latest/android) · [发行页](https://github.com/LouisGluGlu/GluSpot/releases/latest) | Kotlin + Jetpack Compose · Android 8.0+（64 位 ARM） | 新版统一界面、桌面小组件、AirPlay 2 / DLNA 投放；正式签名 APK，可直接覆盖升级 |
 
